@@ -1,2 +1,2 @@
-export const APP_VERSION = 'v1.5';
-export const APP_BUILD_LABEL = '3D Roster & Studio Audio';
+export const APP_VERSION = 'v2.0';
+export const APP_BUILD_LABEL = 'Sculpted Drivers, Formula Karts & Studio Audio';

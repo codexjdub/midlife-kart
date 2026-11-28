@@ -8,6 +8,7 @@ import {
   createRainbowRoadShaderMaterial,
   createWaterfallMaterial,
 } from '../effects/WorldShaders';
+import { makeGlowSprite } from '../entities/KartBody';
 
 export interface BoostPadInstance {
   t: number;
@@ -348,36 +349,83 @@ function createBowserRoadEmissiveMap(): THREE.CanvasTexture {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Glowing molten magma cracks running between dark volcanic flagstones + fiery borders!
-  ctx.strokeStyle = '#ff5500';
-  ctx.lineWidth = 5;
-  for (let r = 0; r < 8; r++) {
-    const y = r * 64;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
-    ctx.stroke();
-    const off = (r % 2) * 64;
-    for (let x = 0; x < 512; x += 128) {
-      ctx.beginPath();
-      ctx.moveTo(x + off, y);
-      ctx.lineTo(x + off, y + 64);
-      ctx.stroke();
+  // Organic jagged volcanic rock fractures & branching molten magma veins (tiled cleanly vertically)
+  const drawCrack = (
+    x0: number,
+    y0: number,
+    steps: number,
+    stepX: number,
+    stepY: number,
+    seed: number,
+    width: number,
+  ) => {
+    const pts: [number, number][] = [[x0, y0]];
+    let cx = x0;
+    let cy = y0;
+    for (let i = 1; i <= steps; i++) {
+      const jitterX = Math.sin(i * 2.7 + seed) * 14 + Math.cos(i * 5.1 - seed) * 6;
+      const jitterY = Math.cos(i * 3.1 + seed * 1.4) * 10;
+      cx += stepX + jitterX;
+      cy += stepY + jitterY;
+      pts.push([cx, cy]);
     }
+    // Outer deep red-orange magma heat bleed
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(220, 48, 0, 0.55)';
+    ctx.lineWidth = width * 2.8;
+    ctx.beginPath();
+    pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.stroke();
+
+    // Inner incandescent gold-orange lava vein
+    ctx.strokeStyle = '#ff6b00';
+    ctx.lineWidth = width;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = Math.max(1.2, width * 0.42);
+    ctx.stroke();
+  };
+
+  // Diagonal jagged volcanic fault lines across the dark basalt bridge
+  drawCrack(48, 12, 12, 18, 38, 1.3, 3.6);
+  drawCrack(464, 30, 12, -20, 36, 4.1, 3.4);
+  drawCrack(150, 90, 9, 26, 28, 7.2, 2.8);
+  drawCrack(370, 190, 9, -24, 26, 9.8, 2.6);
+  drawCrack(90, 290, 8, 22, 24, 12.4, 2.4);
+  drawCrack(410, 340, 8, -19, 21, 15.7, 2.5);
+  // Subtle ember hotspots along fracture junctions
+  for (const [ex, ey, er] of [
+    [135, 130, 18],
+    [355, 220, 22],
+    [225, 340, 20],
+    [120, 430, 16],
+    [390, 95, 18],
+  ]) {
+    const eg = ctx.createRadialGradient(ex, ey, 1, ex, ey, er);
+    eg.addColorStop(0, 'rgba(255, 220, 100, 0.72)');
+    eg.addColorStop(0.4, 'rgba(255, 80, 0, 0.4)');
+    eg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = eg;
+    ctx.fillRect(ex - er, ey - er, er * 2, er * 2);
   }
-  // Bright white-gold magma core inside glowing edge gutters
-  const lg = ctx.createLinearGradient(0, 0, 40, 0);
-  lg.addColorStop(0, '#ffae00');
-  lg.addColorStop(0.5, '#ff3300');
+
+  // Bright molten lava edge gutters illuminating the bridge curb!
+  const lg = ctx.createLinearGradient(0, 0, 44, 0);
+  lg.addColorStop(0, '#ffbf00');
+  lg.addColorStop(0.35, '#ff4500');
+  lg.addColorStop(0.75, 'rgba(180, 28, 0, 0.35)');
   lg.addColorStop(1, '#000000');
   ctx.fillStyle = lg;
-  ctx.fillRect(0, 0, 40, 512);
-  const rg = ctx.createLinearGradient(472, 0, 512, 0);
+  ctx.fillRect(0, 0, 44, 512);
+  const rg = ctx.createLinearGradient(468, 0, 512, 0);
   rg.addColorStop(0, '#000000');
-  rg.addColorStop(0.5, '#ff3300');
-  rg.addColorStop(1, '#ffae00');
+  rg.addColorStop(0.25, 'rgba(180, 28, 0, 0.35)');
+  rg.addColorStop(0.65, '#ff4500');
+  rg.addColorStop(1, '#ffbf00');
   ctx.fillStyle = rg;
-  ctx.fillRect(472, 0, 40, 512);
+  ctx.fillRect(468, 0, 44, 512);
 
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
@@ -899,17 +947,6 @@ function buildUndulatingTerrain(
       const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 270, 560) * 62;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.4, Math.max(0.5, hWave + 18 + rimRidge), hillBlend);
       pos.setY(i, finalY);
-
-      // Natural vertex color blending: rich emerald meadow -> warm sunlit ridge -> misty green-grey peaks
-      const elev = THREE.MathUtils.clamp(finalY / 80, 0, 1);
-      cCol.setRGB(
-        THREE.MathUtils.lerp(0.86, 1.05, elev),
-        THREE.MathUtils.lerp(0.95, 1.04, elev),
-        THREE.MathUtils.lerp(0.82, 0.92, elev),
-      );
-      colors[i * 3] = cCol.r;
-      colors[i * 3 + 1] = cCol.g;
-      colors[i * 3 + 2] = cCol.b;
     } else {
       // Koopa Beach: gently undulating warm sandy island sloping smoothly into the turquoise sea!
       const distFromIsland = Math.hypot(wx - centerX, wz - centerZ);
@@ -920,23 +957,47 @@ function buildUndulatingTerrain(
       const finalY =
         THREE.MathUtils.lerp(nearestY - 0.35, Math.max(-1.5, duneWave + 2.2), hillBlend) - islandEdgeDrop;
       pos.setY(i, finalY);
-
-      // Wet darker sand near water -> bright sunlit golden dunes higher up!
-      const dry = THREE.MathUtils.clamp((finalY + 1.2) / 3.5, 0, 1);
-      cCol.setRGB(
-        THREE.MathUtils.lerp(0.76, 1.03, dry),
-        THREE.MathUtils.lerp(0.72, 1.01, dry),
-        THREE.MathUtils.lerp(0.64, 0.96, dry),
-      );
-      colors[i * 3] = cCol.r;
-      colors[i * 3 + 1] = cCol.g;
-      colors[i * 3 + 2] = cCol.b;
     }
     tmpPt.set(0, 0, 0);
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i);
+    const wy = pos.getY(i);
+    const wz = pos.getZ(i);
+    const ny = nrm.getY(i);
+    const macro = 0.5 + 0.5 * Math.sin(wx * 0.017 + wz * 0.013) * Math.cos(wx * 0.009 - wz * 0.021);
+
+    if (theme === 'mario_circuit') {
+      // Slope-aware tri-blend: lush emerald valleys -> golden sunlit crests -> warm sandstone cliff slopes!
+      const elev = THREE.MathUtils.clamp(wy / 72, 0, 1);
+      const cliff = THREE.MathUtils.smoothstep(1 - ny, 0.06, 0.24);
+      const grassR = THREE.MathUtils.lerp(0.76, 1.06, elev) * (0.92 + macro * 0.14);
+      const grassG = THREE.MathUtils.lerp(0.92, 1.05, elev) * (0.94 + macro * 0.1);
+      const grassB = THREE.MathUtils.lerp(0.74, 0.88, elev);
+      cCol.setRGB(
+        THREE.MathUtils.lerp(grassR, 1.02, cliff),
+        THREE.MathUtils.lerp(grassG, 0.82, cliff),
+        THREE.MathUtils.lerp(grassB, 0.64, cliff),
+      );
+    } else {
+      // Koopa Beach: dark wet shoreline sand -> bright golden dunes -> grassy coastal bluff tops
+      const dry = THREE.MathUtils.clamp((wy + 1.2) / 3.8, 0, 1);
+      const bluff = THREE.MathUtils.smoothstep(wy, 3.8, 7.2);
+      cCol.setRGB(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.72, 1.04, dry), 0.78, bluff),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.70, 1.01, dry), 0.96, bluff),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.64, 0.94, dry), 0.72, bluff),
+      );
+    }
+    colors[i * 3] = cCol.r;
+    colors[i * 3 + 1] = cCol.g;
+    colors[i * 3 + 2] = cCol.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   const tex = theme === 'mario_circuit' ? createOrganicGrassTexture() : createOrganicSandTexture();
   const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
@@ -1042,60 +1103,88 @@ function buildVerticalWallRibbon(
 function buildLakituRig(disposables: { dispose: () => void }[], envMap?: THREE.CubeTexture): LakituRig {
   const group = new THREE.Group();
 
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 0.45 });
-  const shellMat = new THREE.MeshStandardMaterial({
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xdbeafe, emissiveIntensity: 0.42 });
+  const shellMat = new THREE.MeshPhongMaterial({
     color: 0x16a34a,
-    roughness: 0.2,
-    metalness: 0.22,
+    specular: 0xf8fafc,
+    shininess: 110,
+    envMap: envMap ?? null,
+    reflectivity: 0.2,
+    combine: THREE.AddOperation,
   });
+  const shellRimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
   const blackMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 });
-  disposables.push(cloudMat, shellMat, skinMat, blackMat, redMat);
+  const lensMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.28, metalness: 0.25 });
+  disposables.push(cloudMat, shellMat, shellRimMat, skinMat, blackMat, lensMat, redMat);
 
-  const puffGeo = new THREE.SphereGeometry(0.9, 14, 12);
+  // Sculpted 7-puff fluffy Lakitu cloud with smiling eyes!
+  const puffGeo = new THREE.SphereGeometry(0.82, 16, 14);
   disposables.push(puffGeo);
-  for (const [x, y, z, s] of [
-    [0, 0, 0, 1.12],
-    [-0.86, -0.05, 0.1, 0.82],
-    [0.86, -0.05, 0.1, 0.82],
-    [0, 0.14, -0.45, 0.82],
+  for (const [x, y, z, sx, sy, sz] of [
+    [0, -0.04, 0, 1.25, 0.85, 1.05],
+    [-0.9, -0.08, 0.14, 0.82, 0.72, 0.78],
+    [0.9, -0.08, 0.14, 0.82, 0.72, 0.78],
+    [-0.54, 0.22, -0.35, 0.74, 0.68, 0.74],
+    [0.54, 0.22, -0.35, 0.74, 0.68, 0.74],
+    [0, 0.18, -0.52, 0.86, 0.74, 0.82],
+    [0, -0.36, 0.12, 0.92, 0.56, 0.84],
   ]) {
     const p = new THREE.Mesh(puffGeo, cloudMat);
     p.position.set(x, y, z);
-    p.scale.setScalar(s);
+    p.scale.set(sx, sy, sz);
     group.add(p);
   }
+  const cEyeGeo = new THREE.CapsuleGeometry(0.06, 0.14, 4, 6);
+  for (const s of [-1, 1]) {
+    const ce = new THREE.Mesh(cEyeGeo, blackMat);
+    ce.position.set(s * 0.24, -0.04, 0.88);
+    group.add(ce);
+  }
 
-  const bodyGeo = new THREE.SphereGeometry(0.58, 12, 12);
-  const headGeo = new THREE.SphereGeometry(0.5, 14, 12);
-  const glassGeo = new THREE.TorusGeometry(0.18, 0.045, 8, 14);
-  const poleGeo = new THREE.CylinderGeometry(0.05, 0.06, 4.4, 8);
-  const lineGeo = new THREE.CylinderGeometry(0.025, 0.025, 2.1, 6);
-  const boxGeo = new THREE.BoxGeometry(0.76, 2.1, 0.76);
-  const bulbGeo = new THREE.SphereGeometry(0.26, 12, 12);
-  disposables.push(bodyGeo, headGeo, glassGeo, poleGeo, lineGeo, boxGeo, bulbGeo);
+  const bodyGeo = new THREE.SphereGeometry(0.58, 16, 14);
+  const rimGeo = new THREE.TorusGeometry(0.56, 0.11, 8, 18);
+  const headGeo = new THREE.SphereGeometry(0.5, 16, 14);
+  const glassGeo = new THREE.TorusGeometry(0.185, 0.048, 8, 16);
+  const lensGeo = new THREE.CircleGeometry(0.16, 14);
+  const lineGeo = new THREE.CylinderGeometry(0.022, 0.022, 2.0, 6);
+  const boxGeo = new THREE.BoxGeometry(0.8, 2.15, 0.8);
+  const bulbGeo = new THREE.SphereGeometry(0.26, 14, 12);
+  // Gracefully arched bent fishing pole!
+  const poleCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.42, 0.88, 0.35),
+    new THREE.Vector3(1.45, 2.55, 0.45),
+    new THREE.Vector3(2.55, 3.35, 0.5),
+    new THREE.Vector3(3.2, 3.05, 0.5),
+  ]);
+  const poleGeo = new THREE.TubeGeometry(poleCurve, 18, 0.055, 8, false);
+  disposables.push(cEyeGeo, bodyGeo, rimGeo, headGeo, glassGeo, lensGeo, poleGeo, lineGeo, boxGeo, bulbGeo);
 
   const shell = new THREE.Mesh(bodyGeo, shellMat);
-  shell.position.set(0, 0.74, -0.24);
+  shell.position.set(0, 0.78, -0.22);
+  const shellRim = new THREE.Mesh(rimGeo, shellRimMat);
+  shellRim.rotation.x = Math.PI / 2 - 0.3;
+  shellRim.position.set(0, 0.64, -0.14);
   const head = new THREE.Mesh(headGeo, skinMat);
-  head.position.set(0, 1.44, 0.15);
-  const gL = new THREE.Mesh(glassGeo, blackMat);
-  gL.position.set(-0.2, 1.5, 0.6);
-  const gR = new THREE.Mesh(glassGeo, blackMat);
-  gR.position.set(0.2, 1.5, 0.6);
-  group.add(shell, head, gL, gR);
-
+  head.position.set(0, 1.46, 0.14);
+  for (const s of [-1, 1]) {
+    const g = new THREE.Mesh(glassGeo, blackMat);
+    g.position.set(s * 0.21, 1.52, 0.58);
+    const l = new THREE.Mesh(lensGeo, lensMat);
+    l.position.set(s * 0.21, 1.52, 0.57);
+    const pup = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), blackMat);
+    pup.position.set(s * 0.21, 1.52, 0.6);
+    group.add(g, l, pup);
+  }
   const pole = new THREE.Mesh(poleGeo, redMat);
-  pole.position.set(1.65, 2.1, 0.5);
-  pole.rotation.z = -0.85;
-  group.add(pole);
+  group.add(shell, shellRim, head, pole);
 
   const line = new THREE.Mesh(lineGeo, cloudMat);
-  line.position.set(3.2, 2.1, 0.5);
+  line.position.set(3.2, 2.05, 0.5);
   group.add(line);
 
-  const signalHousing = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 }));
+  const signalHousing = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.35 }));
   signalHousing.position.set(3.2, 0.15, 0.5);
   group.add(signalHousing);
 
@@ -1105,7 +1194,7 @@ function buildLakituRig(disposables: { dispose: () => void }[], envMap?: THREE.C
       color: 0x334155,
       emissive: 0x000000,
       emissiveIntensity: 0,
-      roughness: 0.15,
+      roughness: 0.12,
     });
     disposables.push(lMat);
     lights.push(lMat);
@@ -1246,17 +1335,22 @@ export function buildTrackScene(
 
   // 6. Continuous Sleek 3D Racing Guardrails (with properly oriented sponsor text on BOTH sides!)
   const railTex = createGuardRailTexture(config.id);
+  const isRainbow = config.id === 'rainbow_road';
   const railMat = new THREE.MeshStandardMaterial({
     map: railTex,
-    roughness: 0.35,
-    metalness: config.id === 'rainbow_road' ? 0.5 : 0.2,
-    emissive: config.id === 'rainbow_road' ? 0xf472b6 : 0x000000,
-    emissiveIntensity: config.id === 'rainbow_road' ? 0.55 : 0,
+    roughness: isRainbow ? 0.15 : 0.35,
+    metalness: isRainbow ? 0.35 : 0.2,
+    emissive: isRainbow ? 0x38bdf8 : 0x000000,
+    emissiveMap: isRainbow ? railTex : null,
+    emissiveIntensity: isRainbow ? 0.85 : 0,
+    transparent: isRainbow,
+    opacity: isRainbow ? 0.68 : 1.0,
+    depthWrite: !isRainbow,
     side: THREE.DoubleSide,
   });
   const railOffset = (hw: number) =>
-    hw + (config.id === 'rainbow_road' ? 1.85 : config.id === 'bowsers_castle' ? 4.2 : config.offroadWidth * 0.54);
-  const railHeight = config.id === 'bowsers_castle' ? 2.4 : 1.7;
+    hw + (isRainbow ? 1.85 : config.id === 'bowsers_castle' ? 4.2 : config.offroadWidth * 0.54);
+  const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : 1.7;
   const railRepeats = Math.round(spline.totalLength / 26);
   const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false);
   const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true);
@@ -1819,10 +1913,19 @@ function buildTrackScenery(
       stand.position.set(sp.x, sp.y, sp.z);
       stand.rotation.y = startYaw;
 
-      // Stepped architectural concrete stadium seating
-      const seatingBlock = new THREE.Mesh(new THREE.BoxGeometry(9.5, 9.2, 42), tierMat);
-      seatingBlock.position.set(side * 1.0, 4.6, 0);
-      stand.add(seatingBlock);
+      // True 3D stepped concrete stadium seating tiers!
+      const tierCount = 6;
+      for (let t = 0; t < tierCount; t++) {
+        const tierH = 1.45;
+        const tierW = 1.75;
+        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(tierW, (t + 1) * tierH, 42), tierMat);
+        stepMesh.position.set(-side * 3.8 + side * t * 1.65, ((t + 1) * tierH) * 0.5, 0);
+        stand.add(stepMesh);
+      }
+      // Back concrete retaining wall
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.2, 42.4), canopyMat);
+      backWall.position.set(side * 5.6, 5.1, 0);
+      stand.add(backWall);
 
       // Angled white tubular steel roof columns
       for (let z = -18; z <= 18; z += 9) {
@@ -1845,14 +1948,16 @@ function buildTrackScenery(
       fascia.position.set(-side * 5.7, 12.5, 0);
       stand.add(roof, fascia);
 
-      // Stadium Floodlight Banks at each end!
+      // Stadium Floodlight Banks with crisp additive daylight glare halos!
       for (const fz of [-20, 20]) {
         const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 22, 10), strutSteelMat);
         tower.position.set(side * 6.0, 11, fz);
         const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.2, 4.2), floodLightMat);
         lampHead.position.set(side * 5.4, 21.5, fz);
         lampHead.rotation.z = side * 0.45;
-        stand.add(tower, lampHead);
+        const lampGlow = makeGlowSprite(0xfffbeb, 10.5, 0.48);
+        lampGlow.position.set(side * 4.8, 21.3, fz);
+        stand.add(tower, lampHead, lampGlow);
       }
       group.add(stand);
     }
@@ -1876,11 +1981,13 @@ function buildTrackScenery(
     centralSpire.position.y = 55;
     const crown = new THREE.Mesh(new THREE.OctahedronGeometry(2.8, 0), goldMat);
     crown.position.y = 66;
+    const crownGlow = makeGlowSprite(0xfef08a, 14, 0.55);
+    crownGlow.position.y = 66;
     const windowDisc = new THREE.Mesh(new THREE.CircleGeometry(4.8, 20), glassMat);
     windowDisc.position.set(0, 22, 14.3);
     const windowRim = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.55, 8, 24), goldMat);
     windowRim.position.set(0, 22, 14.3);
-    castle.add(keep, upperKeep, centralTower, centralSpire, crown, windowDisc, windowRim);
+    castle.add(keep, upperKeep, centralTower, centralSpire, crown, crownGlow, windowDisc, windowRim);
 
     for (const [tx, tz] of [[-18, 14], [18, 14], [-18, -14], [18, -14]]) {
       const tw = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.9, 34, 16), castleWallMat);
@@ -2088,20 +2195,37 @@ function buildTrackScenery(
       ...treePos.map((pos) => ({ pos, ox: -1.4, oy: 7.6, oz: -0.8, sx: 0.82, sy: 0.78, sz: 0.82 })),
     ]);
   } else if (theme === 'koopa_beach') {
-    // 1. Sculpted Giant Koopa Shell Rock Monument + Lighthouse!
+    // 1. Sculpted Giant Koopa Shell Rock Monument with raised hexagonal emerald shell scutes!
     const shellRock = new THREE.Group();
     shellRock.position.set(112, 0, -45);
     const rockFoliage = createFoliageTexture();
-    const rockGreen = new THREE.MeshLambertMaterial({ map: rockFoliage, color: 0x9cf08e });
+    const rockGreen = new THREE.MeshLambertMaterial({ map: rockFoliage, color: 0x76e076 });
+    const scuteMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.55, metalness: 0.08 });
+    const scuteEdgeMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
     const rockCream = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
     const rockHole = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    disposables.push(rockFoliage, rockGreen, rockCream, rockHole);
+    const hexPlateGeo = new THREE.CylinderGeometry(8.5, 9.6, 2.8, 6);
+    disposables.push(rockFoliage, rockGreen, scuteMat, scuteEdgeMat, rockCream, rockHole, hexPlateGeo);
 
     const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(35, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(35, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
       rockGreen,
     );
     dome.scale.set(1.15, 0.92, 1.35);
+    // Raised hexagonal Koopa shell scute plates across the dome!
+    const topScute = new THREE.Mesh(hexPlateGeo, scuteMat);
+    topScute.position.set(0, 32.0, 0);
+    topScute.scale.set(1.35, 1.0, 1.5);
+    shellRock.add(topScute);
+    for (let sIdx = 0; sIdx < 6; sIdx++) {
+      const a = (sIdx / 6) * Math.PI * 2;
+      const sc = new THREE.Mesh(hexPlateGeo, scuteMat);
+      sc.position.set(Math.cos(a) * 23, 21.5, Math.sin(a) * 27);
+      sc.lookAt(0, 4, 0);
+      sc.rotateX(Math.PI / 2);
+      sc.scale.set(1.15, 0.95, 1.15);
+      shellRock.add(sc);
+    }
     const rim = new THREE.Mesh(new THREE.TorusGeometry(36.5, 5.5, 12, 26), rockCream);
     rim.rotation.x = Math.PI / 2;
     rim.scale.set(1.12, 1.32, 1);
@@ -2133,6 +2257,49 @@ function buildTrackScenery(
     disposables.push(waterfallMat, waterfallGeo, splashRingGeo, splashMat);
     group.add(shellRock);
 
+    // Sunlit Wooden Beach Pier + Coastal Surfboards near the start bay!
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92603c, roughness: 0.86 });
+    const tikiFlameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+    disposables.push(woodMat, tikiFlameMat);
+    const pier = new THREE.Group();
+    pier.position.set(-48, 0.6, 52);
+    pier.rotation.y = -0.55;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.55, 38), woodMat);
+    deck.position.set(0, 2.2, 0);
+    pier.add(deck);
+    for (let pz = -16; pz <= 16; pz += 8) {
+      for (const px of [-4.2, 4.2]) {
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 6.2, 8), woodMat);
+        piling.position.set(px, 0.4, pz);
+        pier.add(piling);
+      }
+    }
+    group.add(pier);
+
+    // Roadside Flickering Tiki Torches with warm additive flame halos!
+    const torchPoleGeo = new THREE.CylinderGeometry(0.22, 0.3, 5.2, 8);
+    const torchCupGeo = new THREE.CylinderGeometry(0.52, 0.28, 0.85, 8);
+    const torchFlameGeo = new THREE.ConeGeometry(0.45, 1.35, 7);
+    disposables.push(torchPoleGeo, torchCupGeo, torchFlameGeo);
+    for (let i = 6; i < frames.length; i += 24) {
+      const f = frames[i];
+      const side = (i / 24) % 2 === 0 ? 1 : -1;
+      const tp = f.position.clone().addScaledVector(f.right, side * (f.halfWidth + 8.5));
+      const torch = new THREE.Group();
+      torch.position.set(tp.x, tp.y - 0.3, tp.z);
+      const pole = new THREE.Mesh(torchPoleGeo, woodMat);
+      pole.position.y = 2.6;
+      const cup = new THREE.Mesh(torchCupGeo, woodMat);
+      cup.position.y = 5.3;
+      const fl = new THREE.Mesh(torchFlameGeo, tikiFlameMat);
+      fl.position.y = 6.2;
+      const flGlow = makeGlowSprite(0xfb923c, 5.2, 0.62);
+      flGlow.position.y = 6.3;
+      torch.add(pole, cup, fl, flGlow);
+      fireProps.push(fl);
+      group.add(torch);
+    }
+
     // Animated Circling Coastal Seagulls gliding through the tropical sky!
     const gullWingGeo = new THREE.BoxGeometry(2.6, 0.12, 0.65);
     const gullMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
@@ -2161,7 +2328,7 @@ function buildTrackScenery(
       });
     }
 
-    // Red/White Striped Coastal Lighthouse!
+    // Red/White Striped Coastal Lighthouse with radiant beacon glow halo!
     const lh = new THREE.Group();
     lh.position.set(-140, -0.5, -140);
     const lhWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
@@ -2178,9 +2345,11 @@ function buildTrackScenery(
     }
     const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 5, 14), lhGlow);
     lantern.position.y = 47.5;
+    const beaconHalo = makeGlowSprite(0xfef08a, 24, 0.72);
+    beaconHalo.position.y = 47.5;
     const lhRoof = new THREE.Mesh(new THREE.ConeGeometry(3.8, 5, 14), lhRed);
     lhRoof.position.y = 52.5;
-    lh.add(lantern, lhRoof);
+    lh.add(lantern, beaconHalo, lhRoof);
     group.add(lh);
 
     // 2. REALISTIC Arched Feathered-Frond Tropical Palm Trees + Ringed Bark Trunks + Coconuts!
@@ -2253,15 +2422,33 @@ function buildTrackScenery(
       }
     }
   } else if (theme === 'bowsers_castle') {
-    // Volcanic Peaks + Textured Masonry Fortress Pillars + Multi-Layer Flickering Fire Braziers!
+    // Craggy Volcanic Peaks with glowing caldera rims + Masonry Fortress + Fire Braziers with Additive Glow Halos!
     const peakMat = new THREE.MeshLambertMaterial({ color: 0x261518 });
-    const peakGeo = new THREE.ConeGeometry(85, 130, 7);
-    disposables.push(peakMat, peakGeo);
+    const calderaMat = new THREE.MeshBasicMaterial({ color: 0xff5500 });
+    const peakGeo = new THREE.ConeGeometry(88, 136, 9, 4);
+    const pPos = peakGeo.attributes.position;
+    for (let pi = 0; pi < pPos.count; pi++) {
+      const py = pPos.getY(pi);
+      if (py > -60) {
+        const j = 1 + Math.sin(pi * 3.7) * 0.14 + Math.cos(pi * 2.1) * 0.1;
+        pPos.setX(pi, pPos.getX(pi) * j);
+        pPos.setZ(pi, pPos.getZ(pi) * j);
+      }
+    }
+    peakGeo.computeVertexNormals();
+    const calderaGeo = new THREE.TorusGeometry(10, 2.2, 6, 12);
+    calderaGeo.rotateX(Math.PI / 2);
+    disposables.push(peakMat, calderaMat, peakGeo, calderaGeo);
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;
       const pk = new THREE.Mesh(peakGeo, peakMat);
       pk.position.set(110 + Math.cos(a) * 430, 48, Math.sin(a) * 430);
       pk.scale.set(1 + (i % 3) * 0.35, 0.8 + (i % 2) * 0.45, 1);
+      if (i % 2 === 0) {
+        const glow = makeGlowSprite(0xff5500, 65, 0.45);
+        glow.position.y = 66;
+        pk.add(glow);
+      }
       group.add(pk);
     }
 
@@ -2288,7 +2475,9 @@ function buildTrackScenery(
     megaFlame.position.y = 61;
     const megaCore = new THREE.Mesh(new THREE.ConeGeometry(8, 22, 8), fireCoreMat);
     megaCore.position.y = 57;
-    fortress.add(base, crownRing, megaFlame, megaCore);
+    const megaGlow = makeGlowSprite(0xff6b00, 68, 0.72);
+    megaGlow.position.y = 62;
+    fortress.add(base, crownRing, megaFlame, megaCore, megaGlow);
     fireProps.push(megaFlame, megaCore);
     group.add(fortress);
 
@@ -2324,13 +2513,17 @@ function buildTrackScenery(
         spk.position.set(sp * 4.6, 26.2, 0);
         arch.add(spk);
       }
-      // Glowing horned fortress crest eyes facing oncoming racers!
+      // Glowing horned fortress crest eyes + fiery additive bloom halos facing oncoming racers!
       for (const es of [-1, 1]) {
         const eye = new THREE.Mesh(crestEyeGeo, crestEyeMat);
         eye.position.set(es * 3.4, 21.6, 2.9);
+        const eyeGlowF = makeGlowSprite(0xff9500, 7.5, 0.78);
+        eyeGlowF.position.set(es * 3.4, 21.6, 3.4);
         const eyeBack = eye.clone();
         eyeBack.position.z = -2.9;
-        arch.add(eye, eyeBack);
+        const eyeGlowB = makeGlowSprite(0xff9500, 7.5, 0.78);
+        eyeGlowB.position.set(es * 3.4, 21.6, -3.4);
+        arch.add(eye, eyeGlowF, eyeBack, eyeGlowB);
       }
       group.add(arch);
     }
@@ -2355,18 +2548,21 @@ function buildTrackScenery(
         flame.position.y = 26.4;
         const core = new THREE.Mesh(coreGeo, fireCoreMat);
         core.position.y = 25.6;
-        brazier.add(pil, cap, bowl, flame, core);
+        const fireHalo = makeGlowSprite(0xff6b00, 14.5, 0.68);
+        fireHalo.position.y = 26.2;
+        brazier.add(pil, cap, bowl, flame, core, fireHalo);
         fireProps.push(flame, core);
         group.add(brazier);
       }
     }
   } else if (theme === 'rainbow_road') {
     const ringColors = [0xff3b5c, 0xfacc15, 0x22e56b, 0x38bdf8, 0xa855f7, 0xf472b6];
-    const ringGeo = new THREE.TorusGeometry(19.5, 0.9, 12, 40);
+    const ringGeo = new THREE.TorusGeometry(19.5, 0.78, 12, 42);
+    const innerRingGeo = new THREE.TorusGeometry(18.1, 0.28, 8, 36);
     const starGeo = new THREE.OctahedronGeometry(3.8, 0);
     const planetGeo = new THREE.SphereGeometry(20, 24, 18);
     const planetRingGeo = new THREE.TorusGeometry(31, 2.5, 10, 36);
-    disposables.push(ringGeo, starGeo, planetGeo, planetRingGeo);
+    disposables.push(ringGeo, innerRingGeo, starGeo, planetGeo, planetRingGeo);
 
     const planetTex = createGasGiantTexture();
     const planetMat = new THREE.MeshStandardMaterial({
@@ -2405,7 +2601,7 @@ function buildTrackScenery(
     planet.add(pRing, pRingOuter);
     group.add(planet);
 
-    // 2 Orbiting Cosmic Moons + 2 Streaking Comets!
+    // 2 Orbiting Cosmic Moons + 2 Radiant Streaking Comets!
     const moonGeo = new THREE.SphereGeometry(5.5, 16, 12);
     const moonMat1 = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55, roughness: 0.3 });
     const moonMat2 = new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xbe185d, emissiveIntensity: 0.55, roughness: 0.3 });
@@ -2429,7 +2625,8 @@ function buildTrackScenery(
       const head = new THREE.Mesh(cometHeadGeo, cometHeadMat);
       const tail = new THREE.Mesh(cometTailGeo, cometTailMat);
       tail.position.z = -9;
-      comet.add(head, tail);
+      const cHalo = makeGlowSprite(0x7dd3fc, 16, 0.85);
+      comet.add(head, tail, cHalo);
       group.add(comet);
       orbiters.push({
         obj: comet,
@@ -2445,26 +2642,51 @@ function buildTrackScenery(
       });
     }
 
+    // Translucent Iridescent Star-Studded Prism Gate Arches with Additive Starlight Flares!
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    disposables.push(whiteMat);
     for (let i = 18; i < frames.length; i += 38) {
       const f = frames[i];
-      const rMat = new THREE.MeshBasicMaterial({ color: ringColors[(i / 4) % ringColors.length | 0] });
+      const col = ringColors[(i / 4) % ringColors.length | 0];
+      const rMat = new THREE.MeshPhongMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 0.65,
+        specular: 0xffffff,
+        shininess: 140,
+        transparent: true,
+        opacity: 0.82,
+      });
       disposables.push(rMat);
-      const ring = new THREE.Mesh(ringGeo, rMat);
-      ring.position.copy(f.position).add(new THREE.Vector3(0, 6.8, 0));
-      ring.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-      group.add(ring);
-      animatedProps.push(ring);
+      const gate = new THREE.Group();
+      gate.position.copy(f.position).add(new THREE.Vector3(0, 6.8, 0));
+      gate.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+      const outer = new THREE.Mesh(ringGeo, rMat);
+      const inner = new THREE.Mesh(innerRingGeo, whiteMat);
+      gate.add(outer, inner);
+      // 4 glowing starlight flares crowning the holographic gate!
+      for (const ang of [Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75]) {
+        const flare = makeGlowSprite(col, 9.5, 0.82);
+        flare.position.set(Math.cos(ang) * 19.5, Math.sin(ang) * 19.5, 0);
+        gate.add(flare);
+      }
+      group.add(gate);
+      animatedProps.push(outer);
     }
 
     for (let i = 0; i < 60; i++) {
       const f = frames[(i * 8) % frames.length];
-      const sMat = new THREE.MeshBasicMaterial({ color: ringColors[i % ringColors.length] });
+      const col = ringColors[i % ringColors.length];
+      const sMat = new THREE.MeshBasicMaterial({ color: col });
       disposables.push(sMat);
       const star = new THREE.Mesh(starGeo, sMat);
       const side = i % 2 === 0 ? 1 : -1;
       const dist = f.halfWidth + 28 + (i % 5) * 14;
       const pos = f.position.clone().addScaledVector(f.right, side * dist);
       star.position.set(pos.x, pos.y + ((i % 7) - 3) * 8, pos.z);
+      if (i % 2 === 0) {
+        star.add(makeGlowSprite(col, 13, 0.62));
+      }
       group.add(star);
       animatedProps.push(star);
     }

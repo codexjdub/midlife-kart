@@ -502,6 +502,7 @@ export class GameEngine {
 
         if (this.rocketStartWindowPressed) {
           this.playerKart.triggerBoost(1.5, 1.48);
+          this.audio.playCharacterCheer(1.12);
           this.showAnnouncement('ROCKET START!!', 1.7);
           this.particles.burst(this.playerKart.position, 0xf97316, 18, 12, 1.1);
         } else if (this.rocketStartTooEarly) {
@@ -517,7 +518,8 @@ export class GameEngine {
       this.builtTrack.updateVisuals(this.raceTime, dt);
       this.emitAmbientWorldParticles();
       this.particles.update(dt);
-      this.chaseCam.update(dt, this.playerKart, false, false, this.raceTime);
+      const cdProg = Math.max(0, Math.min(1, 1 - this.countdownTimer / 3.6));
+      this.chaseCam.update(dt, this.playerKart, false, false, this.raceTime, cdProg);
       this.lastCountdownText = countdownText;
       return;
     }
@@ -576,8 +578,11 @@ export class GameEngine {
               this.audio.playDriftTier(1);
             } else if (ev === 'drift_tier_2') {
               this.audio.playDriftTier(2);
+              this.showAnnouncement('SUPER MINI-TURBO!', 0.95);
             } else if (ev === 'drift_tier_3') {
               this.audio.playDriftTier(3);
+              this.audio.playCharacterCheer(1.16);
+              this.showAnnouncement('ULTRA MINI-TURBO!!', 1.15);
             } else if (ev === 'coin') {
               this.audio.playCoin();
               this.particles.burst(kart.position, 0xfacc15, 6, 8, 0.7);

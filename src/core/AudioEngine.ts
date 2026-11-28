@@ -124,6 +124,7 @@ export class AudioEngine {
   private bgmTempo = 150;
   private bgmTheme: TrackTheme = 'mario_circuit';
   private starMode = false;
+  private nextNoteTime = 0;
 
   public unlock() {
     if (!this.ctx) {
@@ -417,7 +418,7 @@ export class AudioEngine {
     this.playSynthVoice(freq * 0.5, dur, 'triangle', vol * 0.4, { cutoff: 1200, attack: 0.012, delay });
   }
 
-  // ==================== POLYPHONIC ARCADE BAND MUSIC ====================
+  // ==================== SAMPLE-ACCURATE POLYPHONIC ARCADE BAND MUSIC ====================
 
   public startMusic(theme: TrackTheme = 'mario_circuit', finalLap = false) {
     this.bgmTheme = theme;
@@ -425,7 +426,8 @@ export class AudioEngine {
     this.bgmTempo = finalLap ? Math.round(base * 1.15) : base;
     if (this.bgmTimer !== null) return;
     this.bgmStep = 0;
-    this.scheduleNextBeat();
+    this.nextNoteTime = this.ctx ? this.ctx.currentTime + 0.05 : 0;
+    this.bgmTimer = window.setInterval(() => this.pumpBgmScheduler(), 35);
   }
 
   public setFinalLapMusic() {
@@ -439,22 +441,29 @@ export class AudioEngine {
 
   public stopMusic() {
     if (this.bgmTimer !== null) {
-      window.clearTimeout(this.bgmTimer);
+      window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
     this.starMode = false;
   }
 
-  private scheduleNextBeat() {
-    const tempo = this.starMode ? 190 : this.bgmTempo;
-    const stepMs = (60 / tempo / 2) * 1000;
-    this.bgmTimer = window.setTimeout(() => {
-      this.playBgmNote();
-      if (this.bgmTimer !== null) this.scheduleNextBeat();
-    }, stepMs);
+  private pumpBgmScheduler() {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (this.nextNoteTime < now - 0.15) {
+      this.nextNoteTime = now + 0.03;
+    }
+    const lookahead = 0.14;
+    while (this.nextNoteTime < now + lookahead) {
+      const delay = Math.max(0, this.nextNoteTime - now);
+      this.playBgmNote(delay);
+      const tempo = this.starMode ? 192 : this.bgmTempo;
+      const stepSec = 60 / tempo / 2;
+      this.nextNoteTime += stepSec;
+    }
   }
 
-  private playBgmNote() {
+  private playBgmNote(delay = 0) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
 
     const starMelody = [
@@ -470,54 +479,76 @@ export class AudioEngine {
     const harmFreq = themeData.harmony[step % themeData.harmony.length];
     const bassFreq = themeData.bass[step % themeData.bass.length];
 
-    // 1. Warm filtered lead melody
+    // 1. Expressive theme-specific lead instrument
     if (leadFreq > 0) {
       if (this.starMode) {
-        this.playBellNote(leadFreq, 0.14, 0.048);
+        this.playBellNote(leadFreq, 0.14, 0.048, delay);
+      } else if (this.bgmTheme === 'mario_circuit') {
+        // Punchy Mario Kart big-band synth brass lead!
+        this.playBrassNote(leadFreq, themeData.decay * 1.05, 0.036, delay);
       } else if (this.bgmTheme === 'koopa_beach') {
-        // Bright tropical steel-drum marimba timbre!
-        this.playBellNote(leadFreq, 0.15, 0.042);
+        // Bright tropical steel-pan marimba lead!
+        this.playBellNote(leadFreq, 0.16, 0.044, delay);
+      } else if (this.bgmTheme === 'bowsers_castle') {
+        // Heavy gothic cathedral organ + power-fifth distortion!
+        this.playSynthVoice(leadFreq, themeData.decay * 1.15, 'sawtooth', 0.032, { cutoff: 1450, attack: 0.01, reverb: 0.45, delay });
+        this.playSynthVoice(leadFreq * 1.498, themeData.decay * 0.9, 'sawtooth', 0.018, { cutoff: 1200, attack: 0.012, reverb: 0.4, delay });
       } else {
-        this.playSynthVoice(leadFreq, themeData.decay, themeData.leadWave, 0.036, {
-          cutoff: themeData.cutoff,
-          attack: 0.012,
-          reverb: 0.3,
-        });
+        // Shimmering Rainbow Road eurobeat starlight synth + octave sparkle!
+        this.playSynthVoice(leadFreq, themeData.decay, 'sawtooth', 0.034, { cutoff: 2900, attack: 0.008, detune: -5, reverb: 0.45, delay });
+        this.playBellNote(leadFreq * 2, 0.11, 0.014, delay);
       }
     }
 
-    // 2. Soft harmonic pad/chord backing
+    // 2. Rhythmic Rhodes / chord stabs on off-beat accents
     if (!this.starMode && harmFreq > 0 && step % 2 === 0) {
-      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1400, attack: 0.018, reverb: 0.25 });
+      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1650, attack: 0.014, reverb: 0.3, delay });
+      this.playSynthVoice(harmFreq * 1.25, 0.18, 'sine', 0.014, { cutoff: 1800, attack: 0.016, reverb: 0.25, delay });
     }
 
-    // 3. Punchy funk bassline
+    // 3. Funky slap-bassline (root on downbeat + playful octave pop on offbeat)
     if (step % 2 === 0) {
-      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.068, { cutoff: 520, attack: 0.006 });
-      this.playSynthVoice(bassFreq * 2, 0.11, 'sine', 0.02, { cutoff: 700, attack: 0.005 });
+      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.072, { cutoff: 540, attack: 0.005, delay });
+      this.playSynthVoice(bassFreq * 2, 0.09, 'sawtooth', 0.018, { cutoff: 950, attack: 0.004, delay });
+    } else if (step % 4 === 3) {
+      this.playSynthVoice(bassFreq * 2, 0.08, 'triangle', 0.028, { cutoff: 820, attack: 0.004, delay });
     }
 
-    // 4. Crisp subtle arcade drum kit (kick on 0/4, snare brush on 2/6, hi-hat on offbeats)
+    // 4. Tight studio drum kit with snare body & bar-end open hi-hat fill!
     const beat = step % 8;
+    const barEnd = step % 32 >= 28;
     if (beat === 0 || beat === 4) {
-      this.playSynthVoice(125, 0.085, 'sine', 0.075, { slideTo: 42, cutoff: 260, attack: 0.003 });
-    } else if (beat === 2 || beat === 6) {
-      this.playNoiseBurst(0.065, 0.026, 'bandpass', 1900, { q: 1.4 });
+      this.playSynthVoice(130, 0.09, 'sine', 0.082, { slideTo: 42, cutoff: 260, attack: 0.003, delay });
+    } else if (beat === 2 || beat === 6 || (barEnd && beat === 7)) {
+      this.playSynthVoice(185, 0.05, 'triangle', 0.036, { slideTo: 95, cutoff: 650, attack: 0.002, delay });
+      this.playNoiseBurst(0.072, 0.032, 'bandpass', 2100, { q: 1.3, reverb: 0.18, delay });
     } else {
-      this.playNoiseBurst(0.028, 0.012, 'highpass', 6500);
+      const openHat = beat === 7;
+      this.playNoiseBurst(openHat ? 0.075 : 0.026, openHat ? 0.016 : 0.012, 'highpass', 6800, { delay });
     }
   }
 
   // ==================== PUNCHY, ICONIC MARIO KART SOUND EFFECTS ====================
 
+  public playCharacterCheer(pitchScale = 1.0) {
+    // Playful stylized "Woo-hoo!" two-syllable vocal-formant celebration chirp!
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const f1 = 440 * pitchScale;
+    const f2 = 660 * pitchScale;
+    this.playSynthVoice(f1, 0.12, 'triangle', 0.065, { slideTo: f1 * 1.28, cutoff: 1900, attack: 0.012, reverb: 0.35 });
+    this.playSynthVoice(f2, 0.24, 'triangle', 0.075, { slideTo: f2 * 1.32, cutoff: 2400, attack: 0.015, reverb: 0.42, delay: 0.09 });
+    this.playBellNote(f2 * 1.5, 0.2, 0.04, 0.09);
+  }
+
   public playCountdown(go: boolean) {
     if (go) {
-      // Triumphant GO! bright major chord fanfare + turbo launch whoosh!
-      this.playBrassNote(523.25, 0.44, 0.10);
-      this.playBrassNote(659.25, 0.44, 0.09);
-      this.playBrassNote(783.99, 0.46, 0.10);
-      this.playBellNote(1046.5, 0.52, 0.11);
-      this.playNoiseBurst(0.28, 0.07, 'bandpass', 600, { freqEnd: 2400, q: 1.5 });
+      // Triumphant GO! bright major chord fanfare + stadium crowd roar + turbo launch whoosh!
+      this.playBrassNote(523.25, 0.46, 0.105);
+      this.playBrassNote(659.25, 0.46, 0.095);
+      this.playBrassNote(783.99, 0.48, 0.105);
+      this.playBellNote(1046.5, 0.54, 0.115);
+      this.playNoiseBurst(0.32, 0.075, 'bandpass', 620, { freqEnd: 2600, q: 1.4, reverb: 0.35 });
+      this.playNoiseBurst(0.75, 0.045, 'bandpass', 1100, { freqEnd: 1650, q: 0.9, reverb: 0.65, delay: 0.05 });
     } else {
       // Clean warm resonant starting-light chime (3.. 2.. 1..)
       this.playBellNote(440, 0.22, 0.10);
@@ -526,11 +557,12 @@ export class AudioEngine {
   }
 
   public playBoost() {
-    // Punchy sub-bass thump + sweeping turbo jet whoosh + rising power chord!
-    this.playSynthVoice(130, 0.18, 'sine', 0.14, { slideTo: 55, cutoff: 300, attack: 0.004 });
-    this.playNoiseBurst(0.38, 0.11, 'bandpass', 420, { freqEnd: 3400, q: 1.8, reverb: 0.35 });
-    this.playSynthVoice(330, 0.32, 'sawtooth', 0.075, { slideTo: 660, cutoff: 2200, attack: 0.012, reverb: 0.3 });
-    this.playSynthVoice(495, 0.32, 'triangle', 0.065, { slideTo: 990, cutoff: 2800, attack: 0.012, reverb: 0.35 });
+    // Punchy sub-bass thump + sweeping turbo jet whoosh + blowoff-valve hiss + rising power chord!
+    this.playSynthVoice(135, 0.18, 'sine', 0.145, { slideTo: 52, cutoff: 300, attack: 0.004 });
+    this.playNoiseBurst(0.38, 0.11, 'bandpass', 420, { freqEnd: 3600, q: 1.8, reverb: 0.35 });
+    this.playNoiseBurst(0.14, 0.045, 'highpass', 4800, { delay: 0.28, reverb: 0.25 });
+    this.playSynthVoice(330, 0.32, 'sawtooth', 0.075, { slideTo: 660, cutoff: 2300, attack: 0.012, reverb: 0.3 });
+    this.playSynthVoice(495, 0.32, 'triangle', 0.065, { slideTo: 990, cutoff: 2900, attack: 0.012, reverb: 0.35 });
   }
 
   public playDriftTier(tier: number) {
@@ -541,7 +573,7 @@ export class AudioEngine {
     } else if (tier === 2) {
       this.playBellNote(783.99, 0.14, 0.085);
       this.playBellNote(1046.5, 0.20, 0.095, 0.045);
-      this.playNoiseBurst(0.12, 0.04, 'highpass', 3200);
+      this.playNoiseBurst(0.12, 0.042, 'highpass', 3400);
     } else {
       this.playBellNote(880.0, 0.14, 0.09);
       this.playBellNote(1174.66, 0.16, 0.095, 0.04);
@@ -551,11 +583,12 @@ export class AudioEngine {
   }
 
   public playTrick() {
-    // Cheerful Mario Kart ramp trick flip chime + sparkle!
+    // Cheerful Mario Kart ramp trick flip chime + playful character cheer!
     this.playBellNote(587.33, 0.11, 0.085, 0);
     this.playBellNote(739.99, 0.11, 0.085, 0.05);
     this.playBellNote(880.0, 0.14, 0.09, 0.10);
     this.playBellNote(1174.66, 0.24, 0.10, 0.15);
+    this.playCharacterCheer(1.08);
   }
 
   public playSlipstream() {

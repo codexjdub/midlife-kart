@@ -43,7 +43,7 @@ export class ChaseCamera {
     this.shakeTimer = Math.max(this.shakeTimer, duration);
   }
 
-  public update(dt: number, kart: Kart, rearView: boolean, orbitDemo = false, time = 0) {
+  public update(dt: number, kart: Kart, rearView: boolean, orbitDemo = false, time = 0, countdownProgress?: number) {
     if (!this.initialized) this.reset(kart);
 
     if (orbitDemo) {
@@ -57,6 +57,39 @@ export class ChaseCamera {
       this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 6));
       this.camera.position.copy(this.currentPos);
       this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(this.currentLook);
+      return;
+    }
+
+    // Classic Mario Kart 8 starting-grid cinematic camera swoop (hero front-3/4 -> chase behind kart!)
+    if (countdownProgress !== undefined && countdownProgress < 0.84) {
+      const p = THREE.MathUtils.clamp(countdownProgress / 0.84, 0, 1);
+      // Smooth ease-in-out curve
+      const ease = p * p * (3 - 2 * p);
+      // Sweep from front-right (+2.15 rad) cleanly around to behind (PI rad -> behind is -fwd)
+      const relAngle = THREE.MathUtils.lerp(0.85, Math.PI, ease);
+      const worldAngle = kart.heading + relAngle;
+      const dist = THREE.MathUtils.lerp(8.2, 10.6, ease);
+      const height = THREE.MathUtils.lerp(3.1, 5.1, ease);
+      const fwdX = Math.sin(kart.heading);
+      const fwdZ = Math.cos(kart.heading);
+
+      this.currentPos.set(
+        kart.position.x + Math.sin(worldAngle) * dist,
+        kart.position.y + height,
+        kart.position.z + Math.cos(worldAngle) * dist,
+      );
+      this.currentLook.set(
+        kart.position.x + fwdX * THREE.MathUtils.lerp(0.4, 8.5, ease * ease),
+        kart.position.y + THREE.MathUtils.lerp(1.75, 2.0, ease),
+        kart.position.z + fwdZ * THREE.MathUtils.lerp(0.4, 8.5, ease * ease),
+      );
+      this.smoothHeading = kart.heading;
+      this.smoothBank = 0;
+      this.camera.up.set(0, 1, 0);
+      this.camera.fov = THREE.MathUtils.lerp(52, 64, ease);
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentLook);
       return;
     }

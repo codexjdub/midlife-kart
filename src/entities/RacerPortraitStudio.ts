@@ -181,9 +181,9 @@ export function generate3DRacerPortraits(renderer: THREE.WebGLRenderer) {
     // 2. Full 3/4 3D Driver + Kart Studio Showcase for the Select Driver Spotlight!
     rig.bodyGroup.rotation.y = 0.0;
     rig.headGroup.rotation.y = 0.18;
-    const kartDist = racer.id === 'barb' ? 1.12 : 1.04;
-    kartCam.position.set(3.75 * kartDist, 2.75 * kartDist, 5.25 * kartDist);
-    kartCam.lookAt(0, 1.54, -0.05);
+    const kartDist = racer.id === 'barb' ? 1.2 : 1.13;
+    kartCam.position.set(3.85 * kartDist, 2.75 * kartDist, 5.45 * kartDist);
+    kartCam.lookAt(0, 1.46, 0.08);
 
     renderer.setRenderTarget(kartRT);
     renderer.setClearColor(0x000000, 0);
