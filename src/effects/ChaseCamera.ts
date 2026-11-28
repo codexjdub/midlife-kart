@@ -1,0 +1,109 @@
+import * as THREE from 'three';
+import { Kart } from '../entities/KartPhysics';
+
+export class ChaseCamera {
+  private readonly camera: THREE.PerspectiveCamera;
+  private currentPos = new THREE.Vector3();
+  private currentLook = new THREE.Vector3();
+  private smoothHeading = Math.PI;
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private initialized = false;
+
+  constructor(camera: THREE.PerspectiveCamera) {
+    this.camera = camera;
+  }
+
+  public reset(kart: Kart) {
+    this.smoothHeading = kart.heading;
+    const fwdX = Math.sin(kart.heading);
+    const fwdZ = Math.cos(kart.heading);
+    this.currentPos.set(
+      kart.position.x - fwdX * 11,
+      kart.position.y + 5.0,
+      kart.position.z - fwdZ * 11,
+    );
+    this.currentLook.set(
+      kart.position.x + fwdX * 7,
+      kart.position.y + 2.0,
+      kart.position.z + fwdZ * 7,
+    );
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLook);
+    this.camera.fov = 64;
+    this.camera.updateProjectionMatrix();
+    this.initialized = true;
+  }
+
+  public addShake(intensity = 0.6, duration = 0.35) {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+  }
+
+  public update(dt: number, kart: Kart, rearView: boolean, orbitDemo = false, time = 0) {
+    if (!this.initialized) this.reset(kart);
+
+    if (orbitDemo) {
+      const a = time * 0.45;
+      const desired = new THREE.Vector3(
+        kart.position.x + Math.sin(a) * 14,
+        kart.position.y + 5.8,
+        kart.position.z + Math.cos(a) * 14,
+      );
+      this.currentPos.lerp(desired, Math.min(1, dt * 4));
+      this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 6));
+      this.camera.position.copy(this.currentPos);
+      this.camera.lookAt(this.currentLook);
+      return;
+    }
+
+    // Smoothly track kart heading (shortest angle interpolation)
+    const angleDiff = Math.atan2(
+      Math.sin(kart.heading - this.smoothHeading),
+      Math.cos(kart.heading - this.smoothHeading),
+    );
+    this.smoothHeading += angleDiff * Math.min(1, dt * 7.2);
+
+    const viewDir = rearView ? this.smoothHeading + Math.PI : this.smoothHeading;
+    const fwdX = Math.sin(viewDir);
+    const fwdZ = Math.cos(viewDir);
+
+    const boosting = kart.boostTimer > 0 || kart.starTimer > 0;
+    const dist = boosting ? 12.2 : 10.6;
+    const height = boosting ? 4.8 : 5.1;
+
+    const desiredPos = new THREE.Vector3(
+      kart.position.x - fwdX * dist,
+      kart.position.y + height,
+      kart.position.z - fwdZ * dist,
+    );
+    const desiredLook = new THREE.Vector3(
+      kart.position.x + fwdX * 8.5,
+      kart.position.y + 2.0,
+      kart.position.z + fwdZ * 8.5,
+    );
+
+    const posLerp = rearView ? 1.0 : Math.min(1, dt * 11.5);
+    this.currentPos.lerp(desiredPos, posLerp);
+    this.currentLook.lerp(desiredLook, Math.min(1, dt * 14));
+
+    // Apply subtle camera shake on explosions/hits
+    const finalPos = this.currentPos.clone();
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      const s = this.shakeIntensity * (this.shakeTimer / 0.35);
+      finalPos.x += (Math.random() - 0.5) * s;
+      finalPos.y += (Math.random() - 0.5) * s;
+    }
+
+    // Dynamic FOV boost feel
+    const targetFov = boosting ? 76 : 64 + Math.min(5, Math.abs(kart.speed) * 0.08);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7));
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.copy(finalPos);
+    this.camera.lookAt(this.currentLook);
+  }
+}

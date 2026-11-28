@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { Kart } from './KartPhysics';
+import { TrackSpline } from '../track/TrackSpline';
+import { ControlInput } from '../core/InputManager';
+
+export class AIController {
+  private preferredLane: number;
+  private laneShiftTimer = 0;
+  private skillFactor: number;
+  private itemCooldown = 1.5;
+
+  constructor(seedIndex: number) {
+    // Spread AI preferred racing lines naturally across road width
+    const lanes = [-0.52, -0.32, -0.14, 0.08, 0.28, 0.48, -0.22, 0.36];
+    this.preferredLane = lanes[seedIndex % lanes.length];
+    this.skillFactor = 0.91 + (seedIndex % 5) * 0.025;
+  }
+
+  public computeInput(
+    dt: number,
+    kart: Kart,
+    playerKart: Kart,
+    allKarts: Kart[],
+    hazards: THREE.Vector3[],
+    spline: TrackSpline,
+  ): { input: ControlInput; rubberBandMult: number } {
+    this.laneShiftTimer -= dt;
+    if (this.laneShiftTimer <= 0) {
+      this.laneShiftTimer = 2.0 + Math.random() * 2.5;
+      this.preferredLane = (Math.random() - 0.5) * 1.1;
+    }
+
+    const n = spline.sampleCount;
+    const lookAheadSteps = 13;
+    const targetFrame = spline.frames[(kart.splineIndex + lookAheadSteps) % n];
+
+    // Calculate desired lateral lane with hazard & kart avoidance
+    let targetLat = this.preferredLane * targetFrame.halfWidth * 0.72;
+    if (targetFrame.openEdge) {
+      // Play it safer on open Rainbow Road edges
+      targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.45, targetFrame.halfWidth * 0.45);
+    }
+
+    // Dodge nearby bananas/hazards
+    for (const h of hazards) {
+      const dx = h.x - kart.position.x;
+      const dz = h.z - kart.position.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < 260) {
+        const hProj = spline.project(h, kart.splineIndex);
+        if (Math.abs(hProj.lateral - kart.lateral) < 3.5) {
+          targetLat += hProj.lateral > kart.lateral ? -4.5 : 4.5;
+        }
+      }
+    }
+
+    // Overtake slower kart directly ahead
+    for (const other of allKarts) {
+      if (other.id === kart.id) continue;
+      const dx = other.position.x - kart.position.x;
+      const dz = other.position.z - kart.position.z;
+      if (dx * dx + dz * dz < 64) {
+        targetLat += other.lateral > kart.lateral ? -3.0 : 3.0;
+      }
+    }
+
+    targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.78, targetFrame.halfWidth * 0.78);
+
+    const targetPos = targetFrame.position.clone().addScaledVector(targetFrame.right, targetLat);
+    const toTargetX = targetPos.x - kart.position.x;
+    const toTargetZ = targetPos.z - kart.position.z;
+    const desiredHeading = Math.atan2(toTargetX, toTargetZ);
+    const angleDiff = Math.atan2(
+      Math.sin(desiredHeading - kart.heading),
+      Math.cos(desiredHeading - kart.heading),
+    );
+
+    const steer = THREE.MathUtils.clamp(angleDiff * 2.1, -1, 1);
+
+    // Drift on tight corners
+    const upcomingCurve = Math.abs(spline.frames[(kart.splineIndex + 8) % n].curvature);
+    const shouldDrift = upcomingCurve > 0.14 && Math.abs(angleDiff) > 0.28 && kart.speed > 26 && !targetFrame.openEdge;
+
+    // Smart item usage
+    let useItemPressed = false;
+    if (kart.heldItem && kart.rouletteTimer <= 0) {
+      this.itemCooldown -= dt;
+      if (this.itemCooldown <= 0) {
+        const item = kart.heldItem.type;
+        if (item === 'star' || item === 'lightning' || item === 'blooper' || item === 'blue_shell') {
+          useItemPressed = true;
+          this.itemCooldown = 2.0;
+        } else if (item === 'mushroom' || item === 'triple_mushroom') {
+          if (Math.abs(angleDiff) < 0.25) {
+            useItemPressed = true;
+            this.itemCooldown = 1.6;
+          }
+        } else if (item === 'banana') {
+          // Drop when someone is close behind or after holding briefly
+          const someoneBehind = allKarts.some((o) => {
+            if (o.id === kart.id) return false;
+            const dSq = o.position.distanceToSquared(kart.position);
+            return dSq < 220 && o.getProgressScore() < kart.getProgressScore();
+          });
+          if (someoneBehind || Math.random() < 0.04) {
+            useItemPressed = true;
+            this.itemCooldown = 2.5;
+          }
+        } else {
+          // Shells: fire when aimed reasonably forward
+          if (Math.abs(angleDiff) < 0.3) {
+            useItemPressed = true;
+            this.itemCooldown = 2.0;
+          }
+        }
+      }
+    }
+
+    // Subtle classic Mario Kart rubber-banding relative to player
+    const progressDelta = kart.getProgressScore() - playerKart.getProgressScore();
+    let rubberBand = this.skillFactor;
+    if (!playerKart.finished) {
+      if (progressDelta > 0.18) {
+        rubberBand *= 0.90; // Ahead of player: ease off gently
+      } else if (progressDelta < -0.16) {
+        rubberBand *= 1.07; // Far behind player: catch up smoothly
+      }
+    }
+
+    return {
+      input: {
+        accelerate: true,
+        brake: false,
+        steer,
+        drift: shouldDrift,
+        useItemPressed,
+        rearView: false,
+      },
+      rubberBandMult: rubberBand,
+    };
+  }
+}
