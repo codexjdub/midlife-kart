@@ -292,6 +292,67 @@ export class GameEngine {
     this.sunLight.target.updateMatrixWorld();
   }
 
+  private emitAmbientWorldParticles() {
+    if (!this.particles || !this.playerKart || !this.spline) return;
+    if (Math.random() > 0.42) return;
+    const theme = this.spline.config.id;
+    const p = this.playerKart.position;
+    const fwdX = Math.sin(this.playerKart.heading);
+    const fwdZ = Math.cos(this.playerKart.heading);
+    const rx = (Math.random() - 0.5) * 44;
+    const rz = 6 + Math.random() * 44;
+    const spawn = new THREE.Vector3(
+      p.x + fwdX * rz - fwdZ * rx,
+      p.y + 1.5 + Math.random() * 14,
+      p.z + fwdZ * rz + fwdX * rx,
+    );
+
+    if (theme === 'bowsers_castle') {
+      // Glowing volcanic embers drifting upward from the lava sea!
+      const col = Math.random() > 0.35 ? 0xff7b00 : 0xfef08a;
+      this.particles.emit(
+        spawn,
+        new THREE.Vector3((Math.random() - 0.5) * 3, 2.8 + Math.random() * 3.5, (Math.random() - 0.5) * 3),
+        col,
+        0.55 + Math.random() * 0.45,
+        1.6,
+        -0.08,
+      );
+    } else if (theme === 'rainbow_road') {
+      // Sparkling cosmic stardust floating past!
+      const cols = [0xfef08a, 0x38bdf8, 0xf472b6, 0xffffff];
+      this.particles.emit(
+        spawn,
+        new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2.5),
+        cols[Math.floor(Math.random() * cols.length)],
+        0.5 + Math.random() * 0.4,
+        1.8,
+        0.0,
+      );
+    } else if (theme === 'mario_circuit') {
+      // Drifting sunlit cherry blossom petals & golden pollen
+      const col = Math.random() > 0.45 ? 0xfbcfe8 : 0xfef9c3;
+      this.particles.emit(
+        spawn,
+        new THREE.Vector3(1.8 + Math.random() * 2, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 2),
+        col,
+        0.48 + Math.random() * 0.32,
+        2.1,
+        0.02,
+      );
+    } else {
+      // Koopa Beach sunlit sea mist & golden sand shimmer
+      this.particles.emit(
+        spawn,
+        new THREE.Vector3(2.2, 0.5 + Math.random() * 1.2, (Math.random() - 0.5) * 2),
+        0xe0f2fe,
+        0.45 + Math.random() * 0.3,
+        1.6,
+        0.02,
+      );
+    }
+  }
+
   private showAnnouncement(text: string, duration = 1.9) {
     this.announcement = text;
     this.announcementTimer = duration;
@@ -444,6 +505,7 @@ export class GameEngine {
 
       this.updateDynamicLights();
       this.builtTrack.updateVisuals(this.raceTime, dt);
+      this.emitAmbientWorldParticles();
       this.particles.update(dt);
       this.chaseCam.update(dt, this.playerKart, false, false, this.raceTime);
       this.lastCountdownText = countdownText;
@@ -613,6 +675,7 @@ export class GameEngine {
     this.updateLakitu(0, false);
     this.updateDynamicLights();
     this.builtTrack.updateVisuals(this.raceTime, dt);
+    this.emitAmbientWorldParticles();
     this.particles.update(dt);
 
     if (this.phase === 'RACING') {

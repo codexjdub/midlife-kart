@@ -6,6 +6,7 @@ export class ChaseCamera {
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
   private smoothHeading = Math.PI;
+  private smoothBank = 0;
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private initialized = false;
@@ -16,6 +17,7 @@ export class ChaseCamera {
 
   public reset(kart: Kart) {
     this.smoothHeading = kart.heading;
+    this.smoothBank = 0;
     const fwdX = Math.sin(kart.heading);
     const fwdZ = Math.cos(kart.heading);
     this.currentPos.set(
@@ -29,6 +31,7 @@ export class ChaseCamera {
       kart.position.z + fwdZ * 7,
     );
     this.camera.position.copy(this.currentPos);
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.currentLook);
     this.camera.fov = 64;
     this.camera.updateProjectionMatrix();
@@ -53,6 +56,7 @@ export class ChaseCamera {
       this.currentPos.lerp(desired, Math.min(1, dt * 4));
       this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 6));
       this.camera.position.copy(this.currentPos);
+      this.camera.up.set(0, 1, 0);
       this.camera.lookAt(this.currentLook);
       return;
     }
@@ -69,8 +73,8 @@ export class ChaseCamera {
     const fwdZ = Math.cos(viewDir);
 
     const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0;
-    const dist = kart.bulletTimer > 0 ? 13.6 : boosting ? 12.0 : 10.6;
-    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.8 : 5.1;
+    const dist = kart.bulletTimer > 0 ? 13.6 : boosting ? 12.2 : 10.6;
+    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.7 : 5.1;
 
     const desiredPos = new THREE.Vector3(
       kart.position.x - fwdX * dist,
@@ -95,6 +99,13 @@ export class ChaseCamera {
       finalPos.x += (Math.random() - 0.5) * s;
       finalPos.y += (Math.random() - 0.5) * s;
     }
+
+    // Dynamic Mario Kart 8 drift horizon banking (subtle kinetic lean into corners!)
+    const targetBank = rearView ? 0 : kart.driftDir * 0.042;
+    this.smoothBank = THREE.MathUtils.lerp(this.smoothBank, targetBank, Math.min(1, dt * 6));
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    this.camera.up.set(rightX * Math.sin(this.smoothBank), Math.cos(this.smoothBank), rightZ * Math.sin(this.smoothBank)).normalize();
 
     // Dynamic Mario Kart speed FOV feel
     const targetFov = kart.bulletTimer > 0 ? 82 : boosting ? 76 : 64 + Math.min(6, Math.abs(kart.speed) * 0.08);

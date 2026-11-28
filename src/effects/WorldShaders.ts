@@ -5,16 +5,15 @@ let sharedNoiseTex: THREE.DataTexture | null = null;
 
 /**
  * Builds a single cached, seamless tileable 256x256 multi-octave fBm RGBA noise DataTexture.
- * Replaces expensive per-pixel procedural fBm loops with 2 fast hardware-bilinear texture taps
- * while giving smoother, richer Mario Kart 8 volumetric clouds, surf foam, and magma veins!
+ * Powers volumetric sunlit clouds, underwater caustics, sea foam, magma crust, aurora nebulae,
+ * and cascading waterfalls with ultra-fast hardware-bilinear texture lookups!
  */
-function getSharedNoiseTexture(): THREE.DataTexture {
+export function getSharedNoiseTexture(): THREE.DataTexture {
   if (sharedNoiseTex) return sharedNoiseTex;
 
   const size = 256;
   const data = new Uint8Array(size * size * 4);
 
-  // Periodic value noise helper (tiles seamlessly at any integer period)
   const hash2 = (x: number, y: number, seed: number): number => {
     const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
     return n - Math.floor(n);
@@ -62,15 +61,15 @@ function getSharedNoiseTexture(): THREE.DataTexture {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const idx = (y * size + x) * 4;
-      const r = fbmTile(u, v, 4, 1.0); // Smooth macro clouds / magma flow
-      const g = fbmTile(u, v, 8, 37.0); // Medium billows / domain warp
-      const b = fbmTile(u, v, 16, 91.0); // Fine wisps / sea foam
-      const a = Math.abs(r * 2 - 1); // Ridged cracks / highlights
+      const r = fbmTile(u, v, 4, 1.0);   // Smooth macro clouds / magma flow
+      const g = fbmTile(u, v, 8, 37.0);  // Medium billows / domain warp
+      const b = fbmTile(u, v, 16, 91.0); // Fine wisps / foam / caustics
+      const a = 1 - Math.abs(r * 2 - 1); // Ridged cracks / luminous veins
 
       data[idx] = Math.max(0, Math.min(255, Math.round(r * 255)));
       data[idx + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
       data[idx + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
-      data[idx + 3] = Math.max(0, Math.min(255, Math.round((1 - a) * 255)));
+      data[idx + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
     }
   }
 
@@ -85,8 +84,8 @@ function getSharedNoiseTexture(): THREE.DataTexture {
 }
 
 /**
- * Lightweight 64x64 native CubeTexture for crisp hardware sky+sun reflections
- * on car paint, chrome exhausts, alloy rims, gold coins, and Warp Pipes at 60fps!
+ * Lightweight 64x64 automotive-grade native CubeTexture with crisp horizon specular band & sun disc
+ * for authentic Mario Kart 8 clearcoat paint, chrome exhausts, alloy rims, coins, and Warp Pipes.
  */
 export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
   const size = 64;
@@ -100,32 +99,32 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
   };
 
   const skyTop =
-    theme === 'bowsers_castle' ? '#2a0808' :
-    theme === 'rainbow_road' ? '#080a26' :
-    theme === 'koopa_beach' ? '#0ea5e9' : '#1d78e0';
+    theme === 'bowsers_castle' ? '#1e0506' :
+    theme === 'rainbow_road' ? '#050724' :
+    theme === 'koopa_beach' ? '#0284c7' : '#1565d8';
   const horizon =
-    theme === 'bowsers_castle' ? '#ea580c' :
-    theme === 'rainbow_road' ? '#a855f7' :
+    theme === 'bowsers_castle' ? '#f97316' :
+    theme === 'rainbow_road' ? '#c084fc' :
     theme === 'koopa_beach' ? '#bae6fd' : '#d8f0ff';
   const ground =
-    theme === 'bowsers_castle' ? '#9a3412' :
+    theme === 'bowsers_castle' ? '#7c2d12' :
     theme === 'rainbow_road' ? '#1e1b4b' :
-    theme === 'koopa_beach' ? '#0891b2' : '#334155';
+    theme === 'koopa_beach' ? '#0891b2' : '#1e293b';
 
   const sideFace = (withSun = false) =>
     makeFace((ctx) => {
       const g = ctx.createLinearGradient(0, 0, 0, size);
       g.addColorStop(0, skyTop);
-      g.addColorStop(0.47, horizon);
-      g.addColorStop(0.51, '#ffffff');
-      g.addColorStop(0.56, ground);
-      g.addColorStop(1, '#111827');
+      g.addColorStop(0.42, horizon);
+      g.addColorStop(0.49, '#ffffff');
+      g.addColorStop(0.53, ground);
+      g.addColorStop(1, '#090d16');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, size, size);
       if (withSun) {
-        const sg = ctx.createRadialGradient(36, 18, 2, 36, 18, 20);
+        const sg = ctx.createRadialGradient(36, 16, 1, 36, 16, 18);
         sg.addColorStop(0, '#ffffff');
-        sg.addColorStop(0.35, 'rgba(255,248,210,0.85)');
+        sg.addColorStop(0.4, 'rgba(255,246,205,0.9)');
         sg.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = sg;
         ctx.fillRect(0, 0, size, size);
@@ -133,9 +132,9 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
     });
 
   const topFace = makeFace((ctx) => {
-    const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 44);
+    const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 42);
     g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.25, horizon);
+    g.addColorStop(0.28, horizon);
     g.addColorStop(1, skyTop);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
@@ -160,9 +159,11 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
 }
 
 /**
- * Custom GLSL Atmospheric Rayleigh/Mie Sky Dome using pre-baked seamless fBm noise texture:
- * Directional sun-lit cumulus clouds (Mario Circuit / Koopa Beach), volcanic ash glow (Bowser's Castle),
- * and deep cosmic nebula + twinkling stars (Rainbow Road) — ultra-fast 2-tap GPU shader!
+ * AAA Custom GLSL Atmospheric Sky Dome:
+ * - Mario Circuit / Koopa Beach: Vivid Rayleigh/Mie gradient, radiant sun + warm lens halo,
+ *   multi-layer cirrus wisps & directionally sun-lit volumetric cumulus clouds!
+ * - Bowser's Castle: Swirling molten-lit volcanic ash clouds + periodic volcanic sky lightning!
+ * - Rainbow Road: Deep space Milky Way + flowing iridescent Aurora Borealis nebulae + pinpoint twinkling stars!
  */
 export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMaterial {
   const mode =
@@ -177,7 +178,7 @@ export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMat
     uniforms: {
       uTime: { value: 0 },
       uMode: { value: mode },
-      uSunDir: { value: new THREE.Vector3(0.52, 0.42, -0.74).normalize() },
+      uSunDir: { value: new THREE.Vector3(0.48, 0.36, -0.80).normalize() },
       uNoiseTex: { value: getSharedNoiseTexture() },
     },
     vertexShader: `
@@ -200,82 +201,106 @@ export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMat
         vec3 col = vec3(0.0);
 
         if (uMode == 0 || uMode == 1) {
-          // Mario Kart 8 vivid Rayleigh/Mie daytime sky gradient
-          vec3 zenith = (uMode == 0) ? vec3(0.07, 0.38, 0.86) : vec3(0.03, 0.46, 0.86);
-          vec3 midSky = (uMode == 0) ? vec3(0.35, 0.70, 0.98) : vec3(0.24, 0.78, 0.98);
-          vec3 horizon = (uMode == 0) ? vec3(0.84, 0.94, 1.0) : vec3(0.75, 0.96, 1.0);
+          // Mario Kart 8 Deluxe vivid sunlit Rayleigh/Mie sky dome
+          vec3 zenith = (uMode == 0) ? vec3(0.05, 0.33, 0.84) : vec3(0.01, 0.43, 0.86);
+          vec3 midSky = (uMode == 0) ? vec3(0.28, 0.67, 0.99) : vec3(0.18, 0.77, 0.99);
+          vec3 horizon = (uMode == 0) ? vec3(0.84, 0.94, 1.0) : vec3(0.76, 0.96, 1.0);
 
-          col = mix(horizon, midSky, pow(h, 0.42));
-          col = mix(col, zenith, pow(h, 1.15));
+          col = mix(horizon, midSky, pow(h, 0.38));
+          col = mix(col, zenith, pow(h, 1.12));
 
-          // Radiant sun disc + warm Mie atmospheric scatter halo
+          // Radiant sun disc + warm golden Mie atmospheric scatter + soft horizon glow
           float sunDot = max(dot(dir, uSunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.70) * pow(sunDot, 10.0) * 0.42;
-          col += vec3(1.0, 0.99, 0.90) * smoothstep(0.996, 0.999, sunDot) * 1.45;
+          col += vec3(1.0, 0.88, 0.62) * pow(sunDot, 4.0) * 0.22;
+          col += vec3(1.0, 0.93, 0.74) * pow(sunDot, 18.0) * 0.55;
+          col += vec3(1.0, 0.99, 0.92) * smoothstep(0.9955, 0.9990, sunDot) * 1.85;
 
-          // Sun-lit volumetric-look cumulus cloud deck (2 fast hardware texture taps!)
-          if (dir.y > 0.02) {
-            vec2 uv = dir.xz / (dir.y + 0.28) * 0.24 + vec2(uTime * 0.0025, uTime * 0.0008);
+          if (dir.y > 0.015) {
+            // High-altitude silky cirrus wisps
+            vec2 cirUv = dir.xz / (dir.y + 0.45) * 0.14 + vec2(uTime * 0.0012, -uTime * 0.0005);
+            float cirrus = smoothstep(0.56, 0.86, texture2D(uNoiseTex, cirUv * vec2(1.8, 0.65)).b);
+            col = mix(col, vec3(0.96, 0.98, 1.0), cirrus * 0.24 * smoothstep(0.04, 0.32, dir.y));
+
+            // Dramatic Mario Kart 8 sunlit volumetric cumulus deck
+            vec2 uv = dir.xz / (dir.y + 0.26) * 0.22 + vec2(uTime * 0.0024, uTime * 0.0008);
             vec4 n1 = texture2D(uNoiseTex, uv);
             vec4 n2 = texture2D(uNoiseTex, uv * 2.15 + vec2(0.18, -0.11));
-            float density = n1.r * 0.68 + n1.g * 0.22 + n2.b * 0.14;
+            float density = n1.r * 0.65 + n1.g * 0.24 + n2.b * 0.15;
 
-            // Directional self-shadowing: sample slightly toward sun for bright tops & blue-grey bellies
-            vec2 sunUv = uv + uSunDir.xz * 0.018;
+            // Directional self-shadowing toward sun for crisp sculpted cumulus ridges & cool blue undersides
+            vec2 sunUv = uv + uSunDir.xz * 0.022;
             float sunDensity = texture2D(uNoiseTex, sunUv).r;
-            float lit = clamp(0.62 + (density - sunDensity) * 3.8 + sunDot * 0.35, 0.0, 1.0);
+            float lit = clamp(0.58 + (density - sunDensity) * 4.4 + sunDot * 0.36, 0.0, 1.0);
 
-            float cloudMask = smoothstep(0.50, 0.72, density);
-            cloudMask *= smoothstep(0.02, 0.17, dir.y);
+            float cloudMask = smoothstep(0.49, 0.70, density);
+            cloudMask *= smoothstep(0.015, 0.16, dir.y);
 
-            vec3 cloudShadow = vec3(0.66, 0.78, 0.93);
-            vec3 cloudBright = vec3(1.0, 0.99, 0.96);
+            vec3 cloudShadow = (uMode == 0) ? vec3(0.62, 0.75, 0.92) : vec3(0.60, 0.78, 0.93);
+            vec3 cloudBright = vec3(1.0, 0.99, 0.95);
             vec3 cloudCol = mix(cloudShadow, cloudBright, lit);
-            // Warm silver-lining near sun
-            cloudCol += vec3(1.0, 0.95, 0.80) * pow(sunDot, 6.0) * 0.22;
+            // Golden silver-lining scatter around sun
+            cloudCol += vec3(1.0, 0.94, 0.74) * pow(sunDot, 5.0) * 0.32;
 
-            col = mix(col, cloudCol, cloudMask * 0.94);
+            col = mix(col, cloudCol, cloudMask * 0.95);
           }
         } else if (uMode == 2) {
-          // Bowser's Castle dramatic volcanic sky with molten orange horizon & drifting ash smoke
-          vec3 zenith = vec3(0.06, 0.02, 0.04);
-          vec3 midSky = vec3(0.36, 0.07, 0.04);
-          vec3 horizon = vec3(0.95, 0.34, 0.06);
-          col = mix(horizon, midSky, pow(h, 0.45));
-          col = mix(col, zenith, pow(h, 1.1));
+          // Bowser's Castle dramatic volcanic sky: crimson-orange magma horizon, billowing ash & lightning!
+          vec3 zenith = vec3(0.04, 0.015, 0.035);
+          vec3 midSky = vec3(0.32, 0.06, 0.035);
+          vec3 horizon = vec3(0.98, 0.36, 0.05);
+          col = mix(horizon, midSky, pow(h, 0.42));
+          col = mix(col, zenith, pow(h, 1.08));
 
-          if (dir.y > 0.01) {
-            vec2 uv = dir.xz / (dir.y + 0.34) * 0.26 + vec2(uTime * 0.005, -uTime * 0.003);
+          if (dir.y > 0.005) {
+            vec2 uv = dir.xz / (dir.y + 0.30) * 0.25 + vec2(uTime * 0.0055, -uTime * 0.003);
             vec4 n = texture2D(uNoiseTex, uv);
-            float ash = n.r * 0.65 + n.g * 0.35;
-            float emberGlow = smoothstep(0.56, 0.82, ash) * (1.0 - h) * 0.65;
-            col = mix(col, vec3(0.11, 0.04, 0.05), smoothstep(0.46, 0.76, ash) * 0.58);
-            col += vec3(1.0, 0.40, 0.08) * emberGlow;
+            float ash = n.r * 0.62 + n.g * 0.38;
+            float emberUnder = smoothstep(0.50, 0.80, ash) * pow(1.0 - h, 1.35) * 0.78;
+            col = mix(col, vec3(0.09, 0.03, 0.04), smoothstep(0.44, 0.74, ash) * 0.68);
+            col += vec3(1.0, 0.42, 0.08) * emberUnder;
+
+            // Subtle periodic volcanic cloud-to-cloud lightning flash!
+            float flashWave = pow(max(0.0, sin(uTime * 0.95) * sin(uTime * 3.7 + 1.1)), 16.0);
+            float boltSpot = smoothstep(0.72, 0.90, n.a) * smoothstep(0.15, 0.55, dir.y);
+            col += vec3(1.0, 0.78, 0.45) * flashWave * boltSpot * 2.4;
           }
         } else {
-          // Rainbow Road deep cosmic nebula + sparkling multi-color stars
-          vec3 zenith = vec3(0.015, 0.02, 0.08);
-          vec3 horizon = vec3(0.10, 0.06, 0.26);
+          // Rainbow Road deep cosmic space + flowing iridescent Aurora Nebula + multi-tier pinpoint stars!
+          vec3 zenith = vec3(0.01, 0.012, 0.06);
+          vec3 horizon = vec3(0.08, 0.04, 0.22);
           col = mix(horizon, zenith, pow(abs(dir.y), 0.55));
 
-          vec2 uv = vec2(atan(dir.z, dir.x) * 0.16, dir.y * 0.45);
-          vec4 n1 = texture2D(uNoiseTex, uv + vec2(uTime * 0.0015, 0.0));
-          vec4 n2 = texture2D(uNoiseTex, uv * 1.8 - vec2(0.0, uTime * 0.0012));
-          col += vec3(0.68, 0.14, 0.58) * smoothstep(0.46, 0.82, n1.r) * 0.48;
-          col += vec3(0.12, 0.56, 0.94) * smoothstep(0.48, 0.84, n2.g) * 0.42;
+          float lon = atan(dir.z, dir.x);
+          float lat = asin(clamp(dir.y, -1.0, 1.0));
+          vec2 uv = vec2(lon * 0.16, dir.y * 0.45);
+          vec4 n1 = texture2D(uNoiseTex, uv + vec2(uTime * 0.0018, 0.0));
+          vec4 n2 = texture2D(uNoiseTex, uv * 1.85 - vec2(0.0, uTime * 0.0014));
 
-          // Razor-sharp pinpoint twinkling cosmic starfield (1-tap cell hash, zero loops!)
-          vec2 sg = vec2(atan(dir.z, dir.x) * 32.0, asin(clamp(dir.y, -1.0, 1.0)) * 32.0);
+          // Swirling cosmic nebula clouds
+          col += vec3(0.76, 0.14, 0.62) * smoothstep(0.45, 0.84, n1.r) * 0.54;
+          col += vec3(0.10, 0.62, 0.98) * smoothstep(0.46, 0.85, n2.g) * 0.48;
+          col += vec3(0.95, 0.62, 0.18) * smoothstep(0.62, 0.90, n1.a * n2.r) * 0.35;
+
+          // Sweeping iridescent Aurora Borealis ribbon across the upper night sky!
+          float auroraWave = sin(lon * 2.4 + n1.g * 3.2 + uTime * 0.28) * 0.18 + 0.28;
+          float auroraBand = exp(-pow((dir.y - auroraWave) * 7.5, 2.0));
+          float auroraCurtain = smoothstep(0.32, 0.78, n2.a);
+          vec3 auroraCol = mix(vec3(0.10, 0.95, 0.72), vec3(0.75, 0.22, 1.0), 0.5 + 0.5 * sin(lon * 3.0 + uTime * 0.4));
+          col += auroraCol * auroraBand * auroraCurtain * 0.55;
+
+          // Razor-sharp pinpoint twinkling cosmic starfield (2 layers: bright hero stars + dense dust stars)
+          vec2 sg = vec2(lon * 36.0, lat * 36.0);
           vec2 cell = floor(sg);
           vec2 f = fract(sg) - 0.5;
           float rnd = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-          if (rnd > 0.84) {
-            vec2 off = vec2(fract(rnd * 17.3) - 0.5, fract(rnd * 31.7) - 0.5) * 0.55;
+          if (rnd > 0.80) {
+            vec2 off = vec2(fract(rnd * 17.3) - 0.5, fract(rnd * 31.7) - 0.5) * 0.56;
             float d = length(f - off);
-            float star = smoothstep(0.085, 0.015, d);
-            float twinkle = 0.65 + 0.35 * sin(uTime * 4.5 + rnd * 90.0);
-            vec3 sCol = (rnd > 0.95) ? vec3(1.0, 0.93, 0.62) : (rnd > 0.90) ? vec3(0.68, 0.90, 1.0) : vec3(1.0);
-            col += sCol * star * twinkle * 1.85;
+            float radius = (rnd > 0.96) ? 0.11 : 0.068;
+            float star = smoothstep(radius, radius * 0.15, d);
+            float twinkle = 0.62 + 0.38 * sin(uTime * 4.5 + rnd * 95.0);
+            vec3 sCol = (rnd > 0.95) ? vec3(1.0, 0.93, 0.60) : (rnd > 0.89) ? vec3(0.62, 0.90, 1.0) : vec3(1.0);
+            col += sCol * star * twinkle * (rnd > 0.96 ? 2.4 : 1.55);
           }
         }
 
@@ -286,15 +311,100 @@ export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMat
 }
 
 /**
+ * Custom GLSL Iridescent Crystal Glass Rainbow Road Shader (Mario Kart 8 Deluxe style!):
+ * Scrolling prismatic spectrum + luminous crystalline hexagonal/diamond grid + traveling aurora light pulses
+ * + shimmering Fresnel starlight sparkles + glowing golden edge rails!
+ */
+export function createRainbowRoadShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uNoiseTex: { value: getSharedNoiseTexture() },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform sampler2D uNoiseTex;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+
+      // Vivid Mario Kart rainbow spectrum
+      vec3 rainbowPalette(float t) {
+        vec3 c = 0.54 + 0.46 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+        return pow(clamp(c, 0.0, 1.0), vec3(0.88));
+      }
+
+      void main() {
+        float u = vUv.x;
+        float v = vUv.y;
+
+        // Smooth scrolling iridescent rainbow ribbons with subtle holographic flow
+        float waveShift = sin(v * 0.45 - uTime * 1.4) * 0.055;
+        vec3 baseCol = rainbowPalette(u * 0.92 + waveShift);
+
+        // Crisp MK8 translucent glass crystal tile grid + diagonal diamond facets!
+        vec2 tileUv = vec2(u * 14.0, v * 3.5);
+        vec2 gf = abs(fract(tileUv) - 0.5);
+        float gridLine = smoothstep(0.455, 0.495, max(gf.x, gf.y));
+        vec2 diagUv = vec2((u * 14.0 + v * 3.5) * 0.5, (u * 14.0 - v * 3.5) * 0.5);
+        vec2 df = abs(fract(diagUv) - 0.5);
+        float diagLine = smoothstep(0.47, 0.498, max(df.x, df.y));
+
+        // Forward-racing luminous aurora energy wave pulses!
+        float pulse = pow(0.5 + 0.5 * sin(v * 0.85 - uTime * 3.6 + sin(u * 6.28) * 0.5), 4.0);
+
+        // Sparkling embedded stardust glints
+        vec2 sparkUv = vec2(u * 3.2, v * 0.35 - uTime * 0.06);
+        vec4 sn = texture2D(uNoiseTex, sparkUv);
+        float sparkle = smoothstep(0.74, 0.87, sn.b) * smoothstep(0.58, 0.82, sn.a);
+
+        // Fresnel holographic glass rim sheen
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - abs(dot(normalize(vWorldNormal), V)), 2.2);
+
+        vec3 col = baseCol * (0.92 + pulse * 0.24);
+        col += vec3(1.0, 0.98, 1.0) * (gridLine * 0.30 + diagLine * 0.14);
+        col += vec3(1.0, 0.97, 0.86) * sparkle * 1.45;
+        col += mix(vec3(0.45, 0.88, 1.0), vec3(1.0, 0.45, 0.95), fract(u + uTime * 0.15)) * fresnel * 0.38;
+
+        // Blazing golden luminous edge strips along both highway borders!
+        float edge = smoothstep(0.055, 0.015, u) + smoothstep(0.945, 0.985, u);
+        col = mix(col, vec3(1.0, 0.96, 0.65), clamp(edge, 0.0, 1.0));
+
+        // Center racing guide chevrons / subtle starlight lane line
+        float centerLine = smoothstep(0.018, 0.004, abs(u - 0.5)) * step(0.42, fract(v * 0.8 - uTime * 0.4));
+        col += vec3(1.0, 1.0, 0.95) * centerLine * 0.55;
+
+        gl_FragColor = vec4(col, 0.93);
+      }
+    `,
+  });
+}
+
+/**
  * Custom GLSL Tropical Ocean Water Shader (Koopa Troopa Beach):
- * Animated turquoise-to-cobalt depth gradient, sparkling sun specular waves, Fresnel sky bounce,
- * and textured organic foaming surf waves lapping along the island shoreline!
+ * Crystal turquoise shallow lagoon with animated underwater sunlit caustics, deep cobalt ocean,
+ * sparkling sun glitter path, Fresnel sky bounce, and multi-wave frothy shoreline surf!
  */
 export function createTropicalWaterMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.52, 0.42, -0.74).normalize() },
+      uSunDir: { value: new THREE.Vector3(0.48, 0.36, -0.80).normalize() },
       uIslandCenter: { value: new THREE.Vector2(110, -15) },
       uNoiseTex: { value: getSharedNoiseTexture() },
     },
@@ -323,39 +433,46 @@ export function createTropicalWaterMaterial(): THREE.ShaderMaterial {
         vec2 p = vWorldPos.xz;
         float distFromCenter = length(p - uIslandCenter);
 
-        // Shallow turquoise lagoon near beach -> rich deep tropical cobalt ocean far away
-        float depthFactor = smoothstep(300.0, 620.0, distFromCenter);
-        vec3 shallowCol = vec3(0.08, 0.82, 0.90);
-        vec3 deepCol = vec3(0.02, 0.33, 0.68);
+        // Crystal-clear shallow emerald-turquoise lagoon -> deep tropical cobalt ocean!
+        float depthFactor = smoothstep(230.0, 560.0, distFromCenter);
+        vec3 shallowCol = vec3(0.06, 0.86, 0.92);
+        vec3 deepCol = vec3(0.015, 0.30, 0.68);
         vec3 waterCol = mix(shallowCol, deepCol, depthFactor);
 
-        // Animated surface normal + subtle noise caustics
+        // Animated underwater sunlit caustics shimmering in shallow turquoise water!
+        vec4 c1 = texture2D(uNoiseTex, p * 0.014 + vec2(uTime * 0.018, uTime * 0.012));
+        vec4 c2 = texture2D(uNoiseTex, p * 0.019 - vec2(uTime * 0.014, -uTime * 0.016));
+        float caustics = smoothstep(0.56, 0.88, c1.a * c2.a * 1.65) * (1.0 - depthFactor);
+        waterCol += vec3(0.45, 0.96, 1.0) * caustics * 0.42;
+
+        // Animated surface wave normal for sun glitter sparkles & Fresnel sky reflection
         float eps = 0.65;
         float w0 = wave(p, uTime);
         float wx = wave(p + vec2(eps, 0.0), uTime);
         float wz = wave(p + vec2(0.0, eps), uTime);
-        vec3 N = normalize(vec3((w0 - wx) * 0.36, 1.0, (w0 - wz) * 0.36));
+        vec3 N = normalize(vec3((w0 - wx) * 0.38, 1.0, (w0 - wz) * 0.38));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 96.0);
+        float spec = pow(max(dot(N, H), 0.0), 110.0);
+        float broadSpec = pow(max(dot(N, H), 0.0), 18.0);
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
 
-        waterCol = mix(waterCol, vec3(0.75, 0.94, 1.0), fresnel * 0.45);
-        waterCol += vec3(1.0, 0.98, 0.86) * spec * 1.5;
-        waterCol += vec3(0.55, 0.94, 1.0) * smoothstep(0.45, 0.92, w0) * 0.18;
+        waterCol = mix(waterCol, vec3(0.74, 0.95, 1.0), fresnel * 0.48);
+        waterCol += vec3(1.0, 0.98, 0.86) * (spec * 1.85 + broadSpec * 0.18);
+        waterCol += vec3(0.55, 0.95, 1.0) * smoothstep(0.45, 0.92, w0) * 0.18;
 
-        // Textured foaming surf waves lapping along the island shoreline!
-        float shoreBand = smoothstep(365.0, 305.0, distFromCenter) * smoothstep(285.0, 312.0, distFromCenter);
-        float foamNoise = texture2D(uNoiseTex, p * 0.012 + vec2(uTime * 0.015, -uTime * 0.01)).b;
-        float surfRipple = sin(distFromCenter * 0.42 - uTime * 2.8 + w0 * 2.6);
-        float foam = shoreBand * smoothstep(0.15, 0.82, surfRipple * 0.65 + foamNoise * 0.85);
-        waterCol = mix(waterCol, vec3(0.96, 0.99, 1.0), clamp(foam, 0.0, 0.94));
+        // Multi-wave frothy white surf lapping right up along the golden sandy island shoreline!
+        float shoreBand = smoothstep(325.0, 225.0, distFromCenter) * smoothstep(200.0, 232.0, distFromCenter);
+        float foamNoise = c1.b * 0.65 + c2.b * 0.35;
+        float surfRipple = sin(distFromCenter * 0.38 - uTime * 2.8 + w0 * 2.5);
+        float foam = shoreBand * smoothstep(0.10, 0.78, surfRipple * 0.62 + foamNoise * 0.88);
+        waterCol = mix(waterCol, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 0.95));
 
-        // Distance aerial haze
+        // Distance aerial sea haze
         float camDist = length(cameraPosition - vWorldPos);
         float fogAmt = smoothstep(340.0, 1100.0, camDist);
-        waterCol = mix(waterCol, vec3(0.68, 0.91, 1.0), fogAmt);
+        waterCol = mix(waterCol, vec3(0.70, 0.92, 1.0), fogAmt);
 
         gl_FragColor = vec4(waterCol, 1.0);
       }
@@ -364,8 +481,45 @@ export function createTropicalWaterMaterial(): THREE.ShaderMaterial {
 }
 
 /**
+ * Custom GLSL Animated Cascading Waterfall Shader for the Giant Koopa Shell Rock Monument!
+ */
+export function createWaterfallMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uNoiseTex: { value: getSharedNoiseTexture() },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform sampler2D uNoiseTex;
+      varying vec2 vUv;
+      void main() {
+        vec2 uv1 = vec2(vUv.x * 1.8, vUv.y * 1.4 + uTime * 1.15);
+        vec2 uv2 = vec2(vUv.x * 3.0 + 0.2, vUv.y * 2.2 + uTime * 1.65);
+        float n1 = texture2D(uNoiseTex, uv1).r;
+        float n2 = texture2D(uNoiseTex, uv2).b;
+        float foam = smoothstep(0.42, 0.78, n1 * 0.6 + n2 * 0.55);
+        float splashBottom = smoothstep(0.28, 0.0, vUv.y);
+        vec3 col = mix(vec3(0.12, 0.76, 0.94), vec3(0.96, 0.99, 1.0), clamp(foam + splashBottom * 0.85, 0.0, 1.0));
+        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+        gl_FragColor = vec4(col, 0.88 * edgeFade);
+      }
+    `,
+  });
+}
+
+/**
  * Custom GLSL Molten Magma Lava Shader (Bowser's Castle):
- * 2-tap domain-warped dark cooled basalt crust plates drifting over pulsing incandescent fissures!
+ * 2-tap domain-warped dark volcanic basalt crust plates drifting over pulsing white-hot magma fissures!
  */
 export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -387,23 +541,21 @@ export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
       varying vec3 vWorldPos;
 
       void main() {
-        vec2 p = vWorldPos.xz * 0.0055;
+        vec2 p = vWorldPos.xz * 0.0058;
         vec4 n1 = texture2D(uNoiseTex, p + vec2(uTime * 0.008, -uTime * 0.005));
-        vec2 warp = (n1.rg - 0.5) * 0.22;
-        vec4 n2 = texture2D(uNoiseTex, p * 1.6 + warp + vec2(-uTime * 0.006, uTime * 0.007));
+        vec2 warp = (n1.rg - 0.5) * 0.24;
+        vec4 n2 = texture2D(uNoiseTex, p * 1.65 + warp + vec2(-uTime * 0.006, uTime * 0.007));
 
-        // Cooled dark basalt crust vs incandescent magma fissures
-        vec3 crust = vec3(0.13, 0.035, 0.035);
-        vec3 redMagma = vec3(0.90, 0.14, 0.02);
-        vec3 orangeGlow = vec3(1.0, 0.54, 0.04);
-        vec3 whiteHot = vec3(1.0, 0.95, 0.58);
+        vec3 crust = vec3(0.11, 0.03, 0.03);
+        vec3 redMagma = vec3(0.92, 0.14, 0.02);
+        vec3 orangeGlow = vec3(1.0, 0.56, 0.04);
+        vec3 whiteHot = vec3(1.0, 0.96, 0.62);
 
-        float heat = clamp((n2.r * 0.65 + n2.a * 0.45) * 1.25 + sin(uTime * 2.4 + n1.g * 8.0) * 0.07, 0.0, 1.0);
-        vec3 col = mix(crust, redMagma, smoothstep(0.38, 0.56, heat));
-        col = mix(col, orangeGlow, smoothstep(0.56, 0.74, heat));
-        col = mix(col, whiteHot, smoothstep(0.76, 0.92, heat));
+        float heat = clamp((n2.r * 0.62 + n2.a * 0.48) * 1.28 + sin(uTime * 2.5 + n1.g * 8.0) * 0.08, 0.0, 1.0);
+        vec3 col = mix(crust, redMagma, smoothstep(0.36, 0.54, heat));
+        col = mix(col, orangeGlow, smoothstep(0.54, 0.72, heat));
+        col = mix(col, whiteHot, smoothstep(0.74, 0.91, heat));
 
-        // Volcanic red horizon haze
         float camDist = length(cameraPosition - vWorldPos);
         float fogAmt = smoothstep(220.0, 860.0, camDist);
         col = mix(col, vec3(0.32, 0.08, 0.05), fogAmt);

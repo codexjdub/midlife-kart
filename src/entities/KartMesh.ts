@@ -485,16 +485,22 @@ export function buildKartMesh(
   const baseColors = new Map<THREE.MeshStandardMaterial | THREE.MeshPhongMaterial, THREE.Color>();
 
   const makePaintMat = (color: number, roughness = 0.16, metalness = 0.32, envIntensity = 1.15) => {
+    const c = new THREE.Color(color);
+    const hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl);
+    if (hsl.s > 0.25 && hsl.l > 0.32) {
+      c.setHSL(hsl.h, Math.min(1, hsl.s * 1.18), hsl.l * 0.74);
+    }
     const m = new THREE.MeshPhongMaterial({
-      color,
-      specular: new THREE.Color(metalness > 0.7 ? 0xffffff : 0xe2e8f0),
-      shininess: Math.round(145 - roughness * 140),
+      color: c,
+      specular: new THREE.Color(metalness > 0.7 ? 0xffffff : 0xf1f5f9),
+      shininess: Math.round(150 - roughness * 135),
       envMap: envMap ?? null,
-      reflectivity: envMap ? Math.min(0.45, (0.09 + metalness * 0.34) * envIntensity) : 0,
+      reflectivity: envMap ? Math.min(0.42, (0.07 + metalness * 0.32) * envIntensity) : 0,
       combine: THREE.AddOperation,
     });
     starMaterials.push(m);
-    baseColors.set(m, new THREE.Color(color));
+    baseColors.set(m, c.clone());
     return m;
   };
 
@@ -561,9 +567,14 @@ export function buildKartMesh(
   airIntake.position.set(0, 1.12, -0.98);
   bodyGroup.add(engineBlock, valveCover, airIntake);
 
-  // Rear black carbon diffuser + racing license plate!
-  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.26, 0.34), darkMetalMat);
-  diffuser.position.set(0, 0.34, -1.56);
+  // Rear black carbon diffuser + aero strake fins + racing license plate!
+  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.24, 0.36), darkMetalMat);
+  diffuser.position.set(0, 0.32, -1.56);
+  for (const fx of [-0.56, -0.22, 0.22, 0.56]) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.42), darkMetalMat);
+    fin.position.set(fx, 0.28, -1.62);
+    bodyGroup.add(fin);
+  }
   const plateMat = new THREE.MeshStandardMaterial({
     map: createLicensePlateTexture(racerNum),
     roughness: 0.35,
@@ -573,86 +584,99 @@ export function buildKartMesh(
   licensePlate.position.set(0, 0.59, -1.70);
   bodyGroup.add(diffuser, licensePlate);
 
-  // Rear suspension shock absorbers (red springs!) + differential box
+  // Rear suspension coilover shock absorbers (red springs!) + differential box
   const diffBox = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), darkMetalMat);
   diffBox.position.set(0, 0.48, -1.08);
   bodyGroup.add(diffBox);
-  const shockMat = makePaintMat(0xef4444, 0.3, 0.4, 0.8);
+  const shockMat = makePaintMat(0xdc2626, 0.25, 0.35, 0.8);
   for (const s of [-1, 1]) {
-    const shock = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.52, 8), shockMat);
+    const shock = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.54, 8), shockMat);
     shock.position.set(s * 0.72, 0.66, -1.08);
     shock.rotation.z = s * 0.35;
     bodyGroup.add(shock);
   }
 
-  // Headlights & Multi-LED Rear Taillights
+  // Headlights & Sleek Dual-Bar LED Rear Taillights
   const headLightMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xfef9c3,
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.6,
     roughness: 0.1,
   });
   const tailLightMat = new THREE.MeshStandardMaterial({
-    color: 0xff2222,
-    emissive: 0xef4444,
-    emissiveIntensity: 1.6,
-    roughness: 0.15,
+    color: 0xff1a1a,
+    emissive: 0xff2222,
+    emissiveIntensity: 1.9,
+    roughness: 0.12,
   });
   for (const s of [-1, 1]) {
     const hl = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), headLightMat);
     hl.scale.set(1, 0.85, 0.6);
     hl.position.set(s * 0.64, 0.68, 1.9);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.1), tailLightMat);
-    tl.position.set(s * 0.58, 0.72, -1.64);
-    bodyGroup.add(hl, tl);
+    const tlBezel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.10), darkMetalMat);
+    tlBezel.position.set(s * 0.60, 0.73, -1.64);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.09, 0.12), tailLightMat);
+    tl.position.set(s * 0.60, 0.73, -1.65);
+    bodyGroup.add(hl, tlBezel, tl);
   }
 
-  // Stitched Racing Bucket Seat
+  // Stitched Racing Bucket Seat with contoured bolster shoulders
   const seatBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.52, 6, 12), seatMat);
-  seatBack.scale.set(1.3, 1.0, 0.42);
+  seatBack.scale.set(1.32, 1.02, 0.42);
   seatBack.position.set(0, 1.12, -0.76);
   seatBack.rotation.x = -0.2;
   bodyGroup.add(seatBack);
 
-  // Aerodynamic Rear Wing Spoiler + Sculpted Endplates
-  const strutGeo = new THREE.BoxGeometry(0.11, 0.64, 0.32);
+  // Sculpted Dual-Plane Aerodynamic Rear Wing Spoiler + Swept Endplates + Swan-Neck Struts
+  const strutGeo = new THREE.BoxGeometry(0.09, 0.66, 0.34);
   for (const s of [-1, 1]) {
     const strut = new THREE.Mesh(strutGeo, darkMetalMat);
-    strut.position.set(s * 0.64, 1.16, -1.46);
-    strut.rotation.x = -0.18;
-    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.40, 0.64), kartMat);
-    ep.position.set(s * 1.1, 1.52, -1.56);
+    strut.position.set(s * 0.64, 1.18, -1.46);
+    strut.rotation.x = -0.22;
+    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.68), kartMat);
+    ep.position.set(s * 1.12, 1.54, -1.56);
+    ep.rotation.x = 0.08;
     bodyGroup.add(strut, ep);
   }
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.11, 0.56), accentMat);
-  wing.position.set(0, 1.48, -1.56);
-  wing.rotation.x = 0.16;
-  bodyGroup.add(wing);
+  const wingMain = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.09, 0.48), accentMat);
+  wingMain.position.set(0, 1.46, -1.52);
+  wingMain.rotation.x = 0.14;
+  const wingFlap = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.07, 0.24), kartMat);
+  wingFlap.position.set(0, 1.60, -1.72);
+  wingFlap.rotation.x = 0.34;
+  bodyGroup.add(wingMain, wingFlap);
 
-  // Twin Chrome Swept Exhaust Pipes with Heat-Blued Tips & Hollow Bores!
-  const pipeOuterGeo = new THREE.CylinderGeometry(0.15, 0.19, 0.94, 14);
-  pipeOuterGeo.rotateX(Math.PI / 2 - 0.34);
-  const tipRingGeo = new THREE.TorusGeometry(0.155, 0.032, 8, 14);
-  const boreGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.25, 10);
-  boreGeo.rotateX(Math.PI / 2 - 0.34);
+  // Curved Bent-Pipe Chrome Megaphone Twin Exhausts with Heat-Blued Titanium Tips & Hollow Bores!
   const boreMat = new THREE.MeshBasicMaterial({ color: 0x05070c });
+  const tipRingGeo = new THREE.TorusGeometry(0.165, 0.036, 8, 14);
+  const boreGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.24, 10);
+  boreGeo.rotateX(Math.PI / 2 - 0.34);
 
   for (const s of [-1, 1]) {
-    const pipe = new THREE.Mesh(pipeOuterGeo, chromeMat);
-    pipe.position.set(s * 0.48, 0.96, -1.70);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.34, 0.84, -1.24),
+      new THREE.Vector3(s * 0.48, 0.88, -1.58),
+      new THREE.Vector3(s * 0.52, 1.04, -1.94),
+      new THREE.Vector3(s * 0.54, 1.16, -2.18),
+    ]);
+    const tubeGeo = new THREE.TubeGeometry(curve, 12, 0.135, 10, false);
+    const pipe = new THREE.Mesh(tubeGeo, chromeMat);
+    const mufflerCone = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.135, 0.42, 12), chromeMat);
+    mufflerCone.rotation.x = Math.PI / 2 - 0.34;
+    mufflerCone.position.set(s * 0.53, 1.10, -2.02);
     const tip = new THREE.Mesh(tipRingGeo, heatTipMat);
-    tip.position.set(s * 0.48, 1.12, -2.14);
+    tip.position.set(s * 0.54, 1.17, -2.20);
     tip.rotation.x = -0.34;
     const bore = new THREE.Mesh(boreGeo, boreMat);
-    bore.position.set(s * 0.48, 1.11, -2.10);
-    bodyGroup.add(pipe, tip, bore);
+    bore.position.set(s * 0.54, 1.16, -2.16);
+    bodyGroup.add(pipe, mufflerCone, tip, bore);
   }
 
   // Dual-layer plasma exhaust flames
   const flameLeft = buildBoostFlameGroup();
-  flameLeft.position.set(0.48, 1.12, -2.18);
+  flameLeft.position.set(0.54, 1.17, -2.24);
   const flameRight = buildBoostFlameGroup();
-  flameRight.position.set(-0.48, 1.12, -2.18);
+  flameRight.position.set(-0.54, 1.17, -2.24);
   bodyGroup.add(flameLeft, flameRight);
 
   // Steering column + sports steering wheel

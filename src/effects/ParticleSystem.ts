@@ -7,11 +7,12 @@ interface Particle {
   life: number;
   maxLife: number;
   size: number;
+  gravityScale: number;
   color: THREE.Color;
 }
 
 export class ParticleSystem {
-  private readonly maxParticles = 260;
+  private readonly maxParticles = 320;
   private readonly particles: Particle[] = [];
   private readonly mesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
@@ -32,6 +33,7 @@ export class ParticleSystem {
         life: 0,
         maxLife: 1,
         size: 1,
+        gravityScale: 1,
         color: new THREE.Color(0xffffff),
       });
       this.dummy.position.set(0, -999, 0);
@@ -50,6 +52,7 @@ export class ParticleSystem {
     colorHex: number,
     size = 1,
     life = 0.45,
+    gravityScale = 1.0,
   ) {
     const p = this.particles[this.cursor];
     this.cursor = (this.cursor + 1) % this.maxParticles;
@@ -59,6 +62,7 @@ export class ParticleSystem {
     p.life = life;
     p.maxLife = life;
     p.size = size;
+    p.gravityScale = gravityScale;
     p.color.setHex(colorHex);
   }
 
@@ -77,6 +81,7 @@ export class ParticleSystem {
         colorHex,
         size * (0.6 + Math.random() * 0.6),
         0.4 + Math.random() * 0.35,
+        1.0,
       );
     }
   }
@@ -94,7 +99,7 @@ export class ParticleSystem {
         this.mesh.setMatrixAt(i, this.dummy.matrix);
         continue;
       }
-      p.velocity.y -= 18 * dt;
+      p.velocity.y -= 18 * p.gravityScale * dt;
       p.position.addScaledVector(p.velocity, dt);
       const frac = p.life / p.maxLife;
       this.dummy.position.copy(p.position);
