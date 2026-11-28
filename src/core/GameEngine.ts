@@ -4,6 +4,7 @@ import { TRACKS, TrackConfig } from '../data/tracks';
 import { TrackSpline } from '../track/TrackSpline';
 import { buildTrackScene, BuiltTrack } from '../track/TrackBuilder';
 import { buildKartMesh } from '../entities/KartMesh';
+import { generate3DRacerPortraits } from '../entities/RacerPortraitStudio';
 import { Kart } from '../entities/KartPhysics';
 import { AIController } from '../entities/AIController';
 import { ItemManager } from '../entities/ItemManager';
@@ -133,6 +134,7 @@ export class GameEngine {
     this.scene.add(this.kartGroup);
 
     window.addEventListener('resize', this.onResize);
+    generate3DRacerPortraits(this.renderer);
     this.startDemoScene();
 
     this.lastFrameMs = performance.now();
@@ -160,6 +162,14 @@ export class GameEngine {
 
   public getPhase(): RacePhase {
     return this.phase;
+  }
+
+  public previewRacer(racer: RacerConfig) {
+    if (this.phase !== 'DEMO') return;
+    const found = this.karts.find((k) => k.racer.id === racer.id);
+    if (found) {
+      this.playerKart = found;
+    }
   }
 
   private clearRaceEntities() {

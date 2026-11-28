@@ -1,5 +1,6 @@
 import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { TRACKS, TrackConfig } from '../data/tracks';
+import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
 import { formatTime, ordinalSuffix } from './HUD';
 
@@ -42,6 +43,7 @@ export interface MenuCallbacks {
   onRestartCurrentRace: () => void;
   onReturnTitle: () => void;
   onToggleMute: () => boolean;
+  onPreviewRacer?: (racer: RacerConfig) => void;
 }
 
 const TRACK_EMBLEMS: Record<string, string> = {
@@ -88,7 +90,10 @@ export class Menus {
     this.root.innerHTML = `
       <div class="screen title-screen">
         <div class="title-card mk-title-card">
-          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ARCADE KART EDITION</div>
+          <div class="title-top-row">
+            <div class="checkered-ribbon">🍄 MUSHROOM CUP • ARCADE KART EDITION</div>
+            <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
+          </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
           <p class="game-subtitle">Classic Mario Kart Tracks, Drift &amp; Items • Starring 8 Middle-Aged Legends</p>
 
@@ -119,7 +124,10 @@ export class Menus {
 
           <div class="title-footer">
             <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View</span>
-            <button id="btn-title-mute" class="btn-ghost">🔊 Sound</button>
+            <div class="title-footer-right">
+              <span class="version-meta">${APP_VERSION} • ${APP_BUILD_LABEL}</span>
+              <button id="btn-title-mute" class="btn-ghost">🔊 Sound</button>
+            </div>
           </div>
         </div>
       </div>
@@ -157,6 +165,7 @@ export class Menus {
   public showCharacterSelect() {
     this.root.classList.remove('hidden');
     const r = this.selectedRacer;
+    this.callbacks.onPreviewRacer?.(r);
 
     const modeTitle =
       this.mode === 'grand_prix'
@@ -203,13 +212,13 @@ export class Menus {
             </div>
 
             <div class="char-spotlight" style="--accent:${r.color}">
-              <div class="spotlight-top">
-                <img src="${r.portrait}" alt="${r.name}" class="spotlight-img" />
-                <div>
-                  <span class="class-badge">${r.weightClass.toUpperCase()} CLASS • AGE ${r.age}</span>
-                  <h3>${r.name}</h3>
-                  <div class="spotlight-nick">“${r.nickname}”</div>
-                </div>
+              <div class="spotlight-3d-stage">
+                <img src="${r.kartPreview || r.portrait}" alt="${r.name} 3D Kart" class="spotlight-kart-img" />
+                <span class="class-badge spotlight-class-pill">${r.weightClass.toUpperCase()} CLASS • AGE ${r.age}</span>
+              </div>
+              <div class="spotlight-title-row">
+                <h3>${r.name}</h3>
+                <div class="spotlight-nick">“${r.nickname}”</div>
               </div>
               <p class="spotlight-bio">${r.tagline}</p>
 

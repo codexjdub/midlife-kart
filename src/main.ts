@@ -104,6 +104,9 @@ const menus = new Menus(appRoot, {
     engine.audio.setMuted(next);
     return next;
   },
+  onPreviewRacer: (racer) => {
+    engine.previewRacer(racer);
+  },
 });
 
 function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTime: number) {

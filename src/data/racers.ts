@@ -1,5 +1,3 @@
-import { PORTRAITS } from './portraits';
-
 export type WeightClass = 'Light' | 'Medium' | 'Heavy';
 
 export type HairStyle =
@@ -45,6 +43,7 @@ export interface RacerConfig {
   tagline: string;
   weightClass: WeightClass;
   portrait: string;
+  kartPreview: string;
   color: string;
   kartHex: number;
   accentHex: number;
@@ -60,7 +59,8 @@ export const RACERS: RacerConfig[] = [
     age: 54,
     tagline: 'HOA President. Zero chill. Maximum hairspray.',
     weightClass: 'Light',
-    portrait: PORTRAITS.barb,
+    portrait: '',
+    kartPreview: '',
     color: '#e63946',
     kartHex: 0xe63946,
     accentHex: 0xffc857,
@@ -82,7 +82,8 @@ export const RACERS: RacerConfig[] = [
     age: 52,
     tagline: 'Freshly mowed turf & aerodynamic comb-over.',
     weightClass: 'Medium',
-    portrait: PORTRAITS.gary,
+    portrait: '',
+    kartPreview: '',
     color: '#2da44e',
     kartHex: 0x2da44e,
     accentHex: 0xffffff,
@@ -103,7 +104,8 @@ export const RACERS: RacerConfig[] = [
     age: 50,
     tagline: '64oz iced coffee in hand. Bathrobe on. Outta my way!',
     weightClass: 'Medium',
-    portrait: PORTRAITS.brenda,
+    portrait: '',
+    kartPreview: '',
     color: '#219ebc',
     kartHex: 0x219ebc,
     accentHex: 0xff6b9d,
@@ -125,7 +127,8 @@ export const RACERS: RacerConfig[] = [
     age: 56,
     tagline: 'Propane-powered torque & championship tongs.',
     weightClass: 'Heavy',
-    portrait: PORTRAITS.rick,
+    portrait: '',
+    kartPreview: '',
     color: '#f77f00',
     kartHex: 0xf77f00,
     accentHex: 0xd62828,
@@ -147,7 +150,8 @@ export const RACERS: RacerConfig[] = [
     age: 51,
     tagline: 'Double-clipped discounts & triple-clipped apexes.',
     weightClass: 'Light',
-    portrait: PORTRAITS.linda,
+    portrait: '',
+    kartPreview: '',
     color: '#00a896',
     kartHex: 0x00a896,
     accentHex: 0xff4d94,
@@ -170,7 +174,8 @@ export const RACERS: RacerConfig[] = [
     age: 58,
     tagline: 'Bought a turbo kart instead of a sports car.',
     weightClass: 'Heavy',
-    portrait: PORTRAITS.vern,
+    portrait: '',
+    kartPreview: '',
     color: '#eab308',
     kartHex: 0xd99b00,
     accentHex: 0x8b1e3f,
@@ -192,7 +197,8 @@ export const RACERS: RacerConfig[] = [
     age: 49,
     tagline: '190 BPM cardio energy. Never lifts off the gas.',
     weightClass: 'Medium',
-    portrait: PORTRAITS.debra,
+    portrait: '',
+    kartPreview: '',
     color: '#d9048e',
     kartHex: 0xd9048e,
     accentHex: 0xa3e635,
@@ -214,7 +220,8 @@ export const RACERS: RacerConfig[] = [
     age: 55,
     tagline: 'Calculated the optimal drift angle to 4 decimals.',
     weightClass: 'Light',
-    portrait: PORTRAITS.carl,
+    portrait: '',
+    kartPreview: '',
     color: '#2563eb',
     kartHex: 0x2563eb,
     accentHex: 0xef4444,

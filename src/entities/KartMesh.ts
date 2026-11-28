@@ -1103,10 +1103,11 @@ export function buildKartMesh(
 
   if (app.goldChain) {
     const chain = new THREE.Mesh(
-      new THREE.TorusGeometry(0.27, 0.055, 8, 16),
+      new THREE.TorusGeometry(0.28, 0.042, 8, 18),
       makePaintMat(0xfacc15, 0.14, 0.92, 1.3),
     );
-    chain.position.set(0, 0.76, 0.38);
+    chain.rotation.x = Math.PI / 2 - 0.58;
+    chain.position.set(0, 0.82, 0.14);
     driverGroup.add(chain);
   }
 
@@ -1254,10 +1255,10 @@ export function buildKartMesh(
 
     if (app.glasses === 'mirror') {
       // Big Rick's curved orange-gold mirrored sport shades
-      const visorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.23, 0.14), lensMat);
-      visorGlass.position.set(0, 0.10, 0.47);
-      const visorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.06, 0.15), frameMat);
-      visorFrame.position.set(0, 0.21, 0.47);
+      const visorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.23, 0.12), lensMat);
+      visorGlass.position.set(0, 0.10, 0.52);
+      const visorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.06, 0.14), frameMat);
+      visorFrame.position.set(0, 0.21, 0.52);
       headGroup.add(visorGlass, visorFrame);
     } else {
       const rimSize = app.glasses === 'thick' ? 0.215 : 0.165;
@@ -1396,18 +1397,21 @@ export function buildKartMesh(
     ponytail.rotation.x = -0.35;
     headGroup.add(ponytail);
   } else if (app.hairStyle === 'afro') {
-    // Portrait #7 (Debra): Lush soft voluminous jet-black curly afro + neon lime-green sweatband!
-    const afroGeo = buildDisplacedHairVolume(0.76, 1.18, 1.06, 1.08, 0.09, 7.8, 9.1);
+    // Portrait #7 (Debra): Lush soft voluminous jet-black curly afro framing her face + neon lime sweatband!
+    const afroGeo = buildDisplacedHairVolume(0.74, 1.24, 1.12, 0.78, 0.085, 7.6, 9.1);
     const afroMesh = new THREE.Mesh(afroGeo, hairMat);
-    afroMesh.position.set(0, 0.30, -0.16);
-    headGroup.add(afroMesh);
+    afroMesh.position.set(0, 0.34, -0.34);
+    const afroTopGeo = buildDisplacedHairVolume(0.56, 1.18, 0.72, 0.82, 0.08, 7.0, 4.7);
+    const afroTop = new THREE.Mesh(afroTopGeo, hairMat);
+    afroTop.position.set(0, 0.62, -0.10);
+    headGroup.add(afroMesh, afroTop);
 
     const band = new THREE.Mesh(
-      new THREE.TorusGeometry(0.51, 0.105, 10, 22),
-      makeMat(0xa3e635, 0.62, 0.04, getFabricTexture()),
+      new THREE.TorusGeometry(0.49, 0.085, 10, 22),
+      makeMat(0xa3e635, 0.58, 0.04, getFabricTexture()),
     );
-    band.rotation.x = Math.PI / 2 - 0.1;
-    band.position.set(0, 0.25, 0.06);
+    band.rotation.x = Math.PI / 2 - 0.12;
+    band.position.set(0, 0.28, 0.03);
     headGroup.add(band);
   } else if (app.hairStyle === 'tufts') {
     // Portrait #8 (Carl): Smooth shiny bald dome + wild bushy silver-white Einstein side hair tufts!
