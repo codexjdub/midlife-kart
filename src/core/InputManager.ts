@@ -21,10 +21,46 @@ export class InputManager {
   private lastGamepadItem = false;
   private lastGamepadDrift = false;
 
+  // Mobile / touch overlay input state
+  private touchSteer = 0;
+  private touchAccelerate = false;
+  private touchBrake = false;
+  private touchDrift = false;
+  private touchItemHeld = false;
+
   constructor() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+  }
+
+  public setTouchState(partial: {
+    steer?: number;
+    accelerate?: boolean;
+    brake?: boolean;
+    drift?: boolean;
+    itemHeld?: boolean;
+  }) {
+    if (partial.steer !== undefined) this.touchSteer = partial.steer;
+    if (partial.accelerate !== undefined) this.touchAccelerate = partial.accelerate;
+    if (partial.brake !== undefined) this.touchBrake = partial.brake;
+    if (partial.drift !== undefined) {
+      if (partial.drift && !this.touchDrift) this.driftQueued = true;
+      this.touchDrift = partial.drift;
+    }
+    if (partial.itemHeld !== undefined) {
+      if (partial.itemHeld && !this.touchItemHeld) this.itemQueued = true;
+      if (!partial.itemHeld && this.touchItemHeld) this.itemReleasedQueued = true;
+      this.touchItemHeld = partial.itemHeld;
+    }
+  }
+
+  public clearTouchState() {
+    this.touchSteer = 0;
+    this.touchAccelerate = false;
+    this.touchBrake = false;
+    this.touchDrift = false;
+    this.touchItemHeld = false;
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -56,20 +92,23 @@ export class InputManager {
 
   private onBlur = () => {
     this.keys.clear();
+    this.clearTouchState();
   };
 
   public poll(): ControlInput {
-    let accelerate = this.keys.has('KeyW') || this.keys.has('ArrowUp');
-    let brake = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+    let accelerate = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchAccelerate;
+    let brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake;
     let steer = 0;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
-    let drift = DRIFT_CODES.some((c) => this.keys.has(c));
+    if (this.touchSteer !== 0) steer = Math.max(-1, Math.min(1, steer + this.touchSteer));
+
+    let drift = DRIFT_CODES.some((c) => this.keys.has(c)) || this.touchDrift;
     let driftPressed = this.driftQueued;
     this.driftQueued = false;
 
     let rearView = this.keys.has('KeyR') || this.keys.has('KeyC');
-    let useItemHeld = ITEM_CODES.some((c) => this.keys.has(c));
+    let useItemHeld = ITEM_CODES.some((c) => this.keys.has(c)) || this.touchItemHeld;
     let useItemPressed = this.itemQueued;
     let useItemReleased = this.itemReleasedQueued;
     this.itemQueued = false;

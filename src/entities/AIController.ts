@@ -8,12 +8,14 @@ export class AIController {
   private laneShiftTimer = 0;
   private skillFactor: number;
   private itemCooldown = 1.5;
+  private isShielding = false;
+  private shieldTimer = 0;
 
   constructor(seedIndex: number) {
     // Spread AI preferred racing lines naturally across road width
     const lanes = [-0.52, -0.32, -0.14, 0.08, 0.28, 0.48, -0.22, 0.36];
     this.preferredLane = lanes[seedIndex % lanes.length];
-    this.skillFactor = 0.91 + (seedIndex % 5) * 0.025;
+    this.skillFactor = 0.91 + (seedIndex % 5) * 0.024;
   }
 
   public computeInput(
@@ -27,18 +29,25 @@ export class AIController {
     this.laneShiftTimer -= dt;
     if (this.laneShiftTimer <= 0) {
       this.laneShiftTimer = 2.0 + Math.random() * 2.5;
-      this.preferredLane = (Math.random() - 0.5) * 1.1;
+      this.preferredLane = (Math.random() - 0.5) * 0.95;
     }
 
     const n = spline.sampleCount;
     const lookAheadSteps = 13;
     const targetFrame = spline.frames[(kart.splineIndex + lookAheadSteps) % n];
 
+    // Apex-hugging racing line: lean toward the inside of upcoming turns (+curvature => curve right)
+    const apexFrame = spline.frames[(kart.splineIndex + 10) % n];
+    const apexBias = THREE.MathUtils.clamp(apexFrame.curvature * 3.6, -0.62, 0.62);
+    const laneFrac = Math.abs(apexFrame.curvature) > 0.08
+      ? THREE.MathUtils.lerp(this.preferredLane * 0.45, apexBias, 0.72)
+      : this.preferredLane * 0.72;
+
     // Calculate desired lateral lane with hazard & kart avoidance
-    let targetLat = this.preferredLane * targetFrame.halfWidth * 0.72;
+    let targetLat = laneFrac * targetFrame.halfWidth;
     if (targetFrame.openEdge) {
       // Play it safer on open Rainbow Road edges
-      targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.45, targetFrame.halfWidth * 0.45);
+      targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.44, targetFrame.halfWidth * 0.44);
     }
 
     // Dodge nearby bananas/hazards
@@ -75,58 +84,87 @@ export class AIController {
       Math.cos(desiredHeading - kart.heading),
     );
 
-    const steer = THREE.MathUtils.clamp(angleDiff * 2.1, -1, 1);
+    const steer = THREE.MathUtils.clamp(angleDiff * 2.15, -1, 1);
 
     // Drift on tight corners
     const upcomingCurve = Math.abs(spline.frames[(kart.splineIndex + 8) % n].curvature);
-    const shouldDrift = upcomingCurve > 0.14 && Math.abs(angleDiff) > 0.28 && kart.speed > 26 && !targetFrame.openEdge;
+    const shouldDrift = upcomingCurve > 0.13 && Math.abs(angleDiff) > 0.26 && kart.speed > 26 && !targetFrame.openEdge;
 
-    // Smart Mario Kart item usage
+    // Smart Mario Kart item usage + defensive rear-shell/banana shielding for top-3 leaders
     let useItemPressed = false;
-    if (kart.heldItem && kart.rouletteTimer <= 0) {
-      this.itemCooldown -= dt;
-      if (this.itemCooldown <= 0) {
-        const item = kart.heldItem.type;
-        if (
-          item === 'star' ||
-          item === 'lightning' ||
-          item === 'blooper' ||
-          item === 'blue_shell' ||
-          item === 'bullet_bill'
-        ) {
-          useItemPressed = true;
-          this.itemCooldown = 1.8;
-        } else if (item === 'golden_mushroom') {
-          useItemPressed = true;
-          this.itemCooldown = 0.7;
-        } else if (item === 'mushroom' || item === 'triple_mushroom') {
-          if (Math.abs(angleDiff) < 0.25) {
-            useItemPressed = true;
-            this.itemCooldown = 1.5;
-          }
-        } else if (item === 'super_horn') {
-          const threatClose = allKarts.some(
-            (o) => o.id !== kart.id && o.position.distanceToSquared(kart.position) < 180,
-          );
-          if (threatClose || Math.random() < 0.03) {
-            useItemPressed = true;
-            this.itemCooldown = 2.0;
-          }
-        } else if (item === 'banana' || item === 'triple_bananas') {
-          const someoneBehind = allKarts.some((o) => {
-            if (o.id === kart.id) return false;
-            const dSq = o.position.distanceToSquared(kart.position);
-            return dSq < 220 && o.getProgressScore() < kart.getProgressScore();
-          });
-          if (someoneBehind || Math.random() < 0.04) {
-            useItemPressed = true;
-            this.itemCooldown = 2.2;
-          }
+    let useItemHeld = false;
+    let useItemReleased = false;
+
+    if (!kart.heldItem || kart.rouletteTimer > 0) {
+      this.isShielding = false;
+      this.shieldTimer = 0;
+    } else {
+      const item = kart.heldItem.type;
+      const canShield = item === 'green_shell' || item === 'red_shell' || item === 'banana';
+      const rivalBehindClose = allKarts.some((o) => {
+        if (o.id === kart.id) return false;
+        const dSq = o.position.distanceToSquared(kart.position);
+        return dSq < 676 && o.getProgressScore() < kart.getProgressScore();
+      });
+
+      if (this.isShielding) {
+        this.shieldTimer -= dt;
+        if (canShield && (rivalBehindClose || this.shieldTimer > 0)) {
+          useItemHeld = true;
         } else {
-          // Shells & Bob-ombs: fire when aimed reasonably forward
-          if (Math.abs(angleDiff) < 0.3) {
+          this.isShielding = false;
+          useItemReleased = true;
+          this.itemCooldown = 1.6;
+        }
+      } else if (canShield && kart.rank <= 3 && rivalBehindClose && Math.random() < 0.14) {
+        // Hold shell/banana behind kart as a defensive shield!
+        this.isShielding = true;
+        this.shieldTimer = 2.4 + Math.random() * 1.8;
+        useItemHeld = true;
+      } else {
+        this.itemCooldown -= dt;
+        if (this.itemCooldown <= 0) {
+          if (
+            item === 'star' ||
+            item === 'lightning' ||
+            item === 'blooper' ||
+            item === 'blue_shell' ||
+            item === 'bullet_bill'
+          ) {
             useItemPressed = true;
-            this.itemCooldown = 1.7;
+            this.itemCooldown = 1.8;
+          } else if (item === 'golden_mushroom') {
+            useItemPressed = true;
+            this.itemCooldown = 0.7;
+          } else if (item === 'mushroom' || item === 'triple_mushroom') {
+            if (Math.abs(angleDiff) < 0.25) {
+              useItemPressed = true;
+              this.itemCooldown = 1.5;
+            }
+          } else if (item === 'super_horn') {
+            const threatClose = allKarts.some(
+              (o) => o.id !== kart.id && o.position.distanceToSquared(kart.position) < 180,
+            );
+            if (threatClose || Math.random() < 0.03) {
+              useItemPressed = true;
+              this.itemCooldown = 2.0;
+            }
+          } else if (item === 'banana' || item === 'triple_bananas') {
+            const someoneBehind = allKarts.some((o) => {
+              if (o.id === kart.id) return false;
+              const dSq = o.position.distanceToSquared(kart.position);
+              return dSq < 220 && o.getProgressScore() < kart.getProgressScore();
+            });
+            if (someoneBehind || Math.random() < 0.04) {
+              useItemPressed = true;
+              this.itemCooldown = 2.2;
+            }
+          } else {
+            // Shells & Bob-ombs: fire when aimed reasonably forward
+            if (Math.abs(angleDiff) < 0.3) {
+              useItemPressed = true;
+              this.itemCooldown = 1.7;
+            }
           }
         }
       }
@@ -136,10 +174,10 @@ export class AIController {
     const progressDelta = kart.getProgressScore() - playerKart.getProgressScore();
     let rubberBand = this.skillFactor;
     if (!playerKart.finished) {
-      if (progressDelta > 0.18) {
-        rubberBand *= 0.90; // Ahead of player: ease off gently
-      } else if (progressDelta < -0.16) {
-        rubberBand *= 1.07; // Far behind player: catch up smoothly
+      if (progressDelta > 0.16) {
+        rubberBand *= 0.92; // Ahead of player: ease off fairly
+      } else if (progressDelta < -0.15) {
+        rubberBand *= 1.06; // Behind player: keep pack competitive
       }
     }
 
@@ -150,6 +188,8 @@ export class AIController {
         steer,
         drift: shouldDrift,
         useItemPressed,
+        useItemHeld,
+        useItemReleased,
         rearView: false,
       },
       rubberBandMult: rubberBand,

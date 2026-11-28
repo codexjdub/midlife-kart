@@ -3,7 +3,8 @@ import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { TRACKS, TrackConfig } from '../data/tracks';
 import { TrackSpline } from '../track/TrackSpline';
 import { buildTrackScene, BuiltTrack } from '../track/TrackBuilder';
-import { buildKartMesh } from '../entities/KartMesh';
+import { request3DTrackPreviews } from '../track/TrackPreviewStudio';
+import { buildKartMesh, KartVisualRig } from '../entities/KartMesh';
 import { warmupDriverTextures } from '../entities/DriverMesh';
 import { generate3DRacerPortraits } from '../entities/RacerPortraitStudio';
 import { Kart } from '../entities/KartPhysics';
@@ -16,7 +17,7 @@ import { ChaseCamera } from '../effects/ChaseCamera';
 import { InputManager, ControlInput } from './InputManager';
 import { AudioEngine } from './AudioEngine';
 
-export type RacePhase = 'DEMO' | 'COUNTDOWN' | 'RACING' | 'FINISHED';
+export type RacePhase = 'DEMO' | 'COUNTDOWN' | 'RACING' | 'FINISHED' | 'PODIUM';
 
 export interface RaceResultEntry {
   racer: RacerConfig;
@@ -47,7 +48,7 @@ export class GameEngine {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly chaseCam: ChaseCamera;
-  private readonly input: InputManager;
+  public readonly input: InputManager;
   public readonly audio: AudioEngine;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
@@ -63,6 +64,9 @@ export class GameEngine {
   private aiControllers: Map<number, AIController> = new Map();
   private playerKart!: Kart;
   private kartGroup = new THREE.Group();
+  private podiumGroup: THREE.Group | null = null;
+  private podiumRigs: KartVisualRig[] = [];
+  private podiumCenter = new THREE.Vector3();
 
   private phase: RacePhase = 'DEMO';
   private isTimeTrial = false;
@@ -136,11 +140,23 @@ export class GameEngine {
 
     window.addEventListener('resize', this.onResize);
     generate3DRacerPortraits(this.renderer);
-    warmupDriverTextures(this.renderer);
     this.startDemoScene();
+
+    // Defer off-screen driver face texture upload so Title Screen paints immediately
+    window.setTimeout(() => warmupDriverTextures(this.renderer), 250);
 
     this.lastFrameMs = performance.now();
     this.loop(this.lastFrameMs);
+  }
+
+  public getTrackPreviews(onReady?: (trackId: string, dataUrl: string) => void): Map<string, string> {
+    return request3DTrackPreviews(this.renderer, onReady);
+  }
+
+  public spinPreview(deltaYaw: number) {
+    if (this.phase === 'DEMO') {
+      this.chaseCam.addPreviewSpin(deltaYaw);
+    }
   }
 
   private onResize = () => {
@@ -171,6 +187,8 @@ export class GameEngine {
     const found = this.karts.find((k) => k.racer.id === racer.id);
     if (found) {
       this.playerKart = found;
+      found.trickTimer = 0.85;
+      this.audio.playCharacterCheer(0.96 + (found.id % 5) * 0.05);
     }
   }
 
@@ -195,6 +213,11 @@ export class GameEngine {
       this.skidMarks.dispose();
       this.skidMarks = null;
     }
+    if (this.podiumGroup) {
+      this.scene.remove(this.podiumGroup);
+      this.podiumGroup = null;
+    }
+    this.podiumRigs = [];
     while (this.kartGroup.children.length > 0) {
       this.kartGroup.remove(this.kartGroup.children[0]);
     }
@@ -206,8 +229,111 @@ export class GameEngine {
     this.audio.stopMusic();
     this.audio.updateEngine(0, false, false, false);
     this.isTimeTrial = false;
+    this.chaseCam.resetPreviewSpin();
     this.setupTrackAndKarts(TRACKS[0], RACERS[0], 100, false);
     this.phase = 'DEMO';
+    this.paused = false;
+    this.raceTime = 0;
+  }
+
+  public startPodiumScene(top3: RacerConfig[]) {
+    this.audio.stopMusic();
+    this.audio.updateEngine(0, false, false, false);
+    this.audio.playFinish();
+    this.clearRaceEntities();
+
+    const track = TRACKS[0];
+    this.hemiLight.color.setHex(track.ambientLight);
+    this.hemiLight.groundColor.setHex(0x627864);
+    this.hemiLight.intensity = 1.05;
+    this.sunLight.color.setHex(0xfff9e6);
+    this.sunLight.intensity = 1.65;
+    this.rimLight.color.setHex(0xfde68a);
+    this.rimLight.intensity = 0.85;
+
+    const envCube = createEnvCubeTexture(track.id);
+    this.envCube = envCube;
+    this.spline = new TrackSpline(track);
+    this.builtTrack = buildTrackScene(this.spline, this.scene, envCube);
+    this.particles = new ParticleSystem(this.scene);
+
+    // Build 3D stepped Mario Kart Award Ceremony Podium right near the start/finish gantry!
+    const podium = new THREE.Group();
+    const basePos = new THREE.Vector3(0, 0.06, -16);
+    podium.position.copy(basePos);
+    this.podiumCenter.copy(basePos);
+
+    // Royal red carpet stage platform
+    const carpetMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72, metalness: 0.06 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.65 });
+    const stageBase = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.35, 9.2), carpetMat);
+    stageBase.position.y = 0.175;
+    stageBase.receiveShadow = true;
+    const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(17.9, 0.16, 9.6), trimMat);
+    stageTrim.position.y = 0.08;
+    podium.add(stageBase, stageTrim);
+
+    const makeNumberTexture = (num: string, bg: string, fg: string) => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 112, 112);
+      ctx.fillStyle = fg;
+      ctx.font = '900 84px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(num, 64, 68);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const specs = [
+      { idx: 0, x: 0, h: 2.35, col: 0xfacc15, bg: '#ca8a04', num: '1' },
+      { idx: 1, x: -4.9, h: 1.65, col: 0xcbd5e1, bg: '#475569', num: '2' },
+      { idx: 2, x: 4.9, h: 1.15, col: 0xf97316, bg: '#b45309', num: '3' },
+    ];
+
+    for (const s of specs) {
+      const racer = top3[s.idx] ?? RACERS[s.idx];
+      const pedMat = new THREE.MeshStandardMaterial({ color: s.col, roughness: 0.32, metalness: 0.42 });
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(4.2, s.h, 4.4), pedMat);
+      ped.position.set(s.x, 0.35 + s.h * 0.5, 0);
+      ped.castShadow = true;
+      ped.receiveShadow = true;
+      podium.add(ped);
+
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.16, 4.65), trimMat);
+      cap.position.set(s.x, 0.35 + s.h + 0.05, 0);
+      podium.add(cap);
+
+      const plaque = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.45, 1.45),
+        new THREE.MeshBasicMaterial({ map: makeNumberTexture(s.num, s.bg, '#ffffff') }),
+      );
+      plaque.position.set(s.x, 0.35 + Math.max(0.75, s.h * 0.5), 2.23);
+      podium.add(plaque);
+
+      const rig = buildKartMesh(racer, false, s.idx + 1, envCube);
+      rig.root.position.set(s.x, 0.35 + s.h + 0.14, 0.1);
+      rig.root.rotation.y = s.idx === 1 ? 0.24 : s.idx === 2 ? -0.24 : 0;
+      podium.add(rig.root);
+      this.podiumRigs.push(rig);
+    }
+
+    this.podiumGroup = podium;
+    this.scene.add(podium);
+
+    this.sunLight.position.set(basePos.x + 35, basePos.y + 65, basePos.z + 42);
+    this.sunLight.target.position.copy(basePos);
+    this.sunLight.target.updateMatrixWorld();
+
+    this.phase = 'PODIUM';
     this.paused = false;
     this.raceTime = 0;
   }
@@ -376,6 +502,112 @@ export class GameEngine {
     }
   }
 
+  private emitSurfaceTireSpray(
+    kart: Kart,
+    proj: { t: number; lateral: number; groundY: number; frame: { halfWidth: number } },
+  ) {
+    if (!this.particles || !kart.isGrounded || Math.abs(kart.speed) < 12) return;
+    // Emit rich spray for player always, and selectively for nearby AI
+    if (!kart.isPlayer && Math.random() > 0.32) return;
+
+    const theme = this.spline.config.id;
+    const isOffroad = Math.abs(proj.lateral) > proj.frame.halfWidth + 0.5;
+    const isDrifting = kart.driftDir !== 0;
+    const isBoosting = kart.boostTimer > 0 || kart.starTimer > 0;
+    const inKoopaLagoon = theme === 'koopa_beach' && proj.t >= 0.43 && proj.t <= 0.59;
+
+    const fwdX = Math.sin(kart.heading);
+    const fwdZ = Math.cos(kart.heading);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    const side = Math.random() < 0.5 ? -0.95 : 0.95;
+    const tirePos = new THREE.Vector3(
+      kart.position.x - fwdX * 1.25 + rightX * side,
+      proj.groundY + 0.25,
+      kart.position.z - fwdZ * 1.25 + rightZ * side,
+    );
+
+    if (inKoopaLagoon) {
+      // Shimmering turquoise & frothy white shallow-water lagoon splash!
+      if (Math.random() < (kart.isPlayer ? 0.85 : 0.45)) {
+        const col = Math.random() < 0.45 ? 0xffffff : Math.random() < 0.5 ? 0x22d3ee : 0x38bdf8;
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(
+            -fwdX * 5 + rightX * side * (2.6 + Math.random() * 2.5),
+            3.6 + Math.random() * 3.8,
+            -fwdZ * 5 + rightZ * side * (2.6 + Math.random() * 2.5),
+          ),
+          col,
+          0.58 + Math.random() * 0.42,
+          0.42,
+          1.15,
+        );
+      }
+      return;
+    }
+
+    if (theme === 'mario_circuit') {
+      if (isOffroad && Math.random() < 0.65) {
+        const col = Math.random() < 0.5 ? 0x4ade80 : 0x16a34a;
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.8 + Math.random() * 2.4, -fwdZ * 4 + (Math.random() - 0.5) * 4),
+          col,
+          0.48 + Math.random() * 0.28,
+          0.38,
+          1.1,
+        );
+      } else if (isDrifting && Math.random() < 0.52) {
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(-fwdX * 2.5 + (Math.random() - 0.5) * 2.5, 1.4 + Math.random() * 1.2, -fwdZ * 2.5 + (Math.random() - 0.5) * 2.5),
+          0xf1f5f9,
+          0.62 + Math.random() * 0.35,
+          0.34,
+          0.15,
+        );
+      }
+    } else if (theme === 'koopa_beach') {
+      if ((isDrifting || isOffroad) && Math.random() < 0.62) {
+        const col = Math.random() < 0.5 ? 0xfde68a : 0xd97706;
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 3.5, 2.4 + Math.random() * 2.2, -fwdZ * 4 + (Math.random() - 0.5) * 3.5),
+          col,
+          0.55 + Math.random() * 0.3,
+          0.36,
+          0.95,
+        );
+      }
+    } else if (theme === 'bowsers_castle') {
+      if ((isDrifting || isBoosting) && Math.random() < 0.58) {
+        const col = Math.random() < 0.55 ? 0xf97316 : 0xfef08a;
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.6 + Math.random() * 2.8, -fwdZ * 4 + (Math.random() - 0.5) * 4),
+          col,
+          0.5 + Math.random() * 0.32,
+          0.35,
+          0.25,
+        );
+      }
+    } else if (theme === 'rainbow_road') {
+      if ((isDrifting || isBoosting) && Math.random() < 0.68) {
+        const rainbow = [0xf43f5e, 0xfacc15, 0x22c55e, 0x38bdf8, 0xc084fc];
+        const col = rainbow[Math.floor((this.raceTime * 12 + Math.random() * 2) % rainbow.length)];
+        this.particles.emit(
+          tirePos,
+          new THREE.Vector3(-fwdX * 5 + (Math.random() - 0.5) * 3, 1.8 + Math.random() * 2.2, -fwdZ * 5 + (Math.random() - 0.5) * 3),
+          col,
+          0.56 + Math.random() * 0.3,
+          0.42,
+          0.08,
+        );
+      }
+    }
+  }
+
   private showAnnouncement(text: string, duration = 1.9) {
     this.announcement = text;
     this.announcementTimer = duration;
@@ -397,7 +629,7 @@ export class GameEngine {
         this.accum -= fixedDt;
         steps++;
       }
-      if (this.phase !== 'DEMO') {
+      if (this.phase !== 'DEMO' && this.phase !== 'PODIUM') {
         this.emitHudSnapshot(this.lastCountdownText);
       }
     }
@@ -448,9 +680,61 @@ export class GameEngine {
   }
 
   private stepSimulation(dt: number) {
-    if (!this.builtTrack || !this.itemManager || !this.particles) return;
+    if (!this.builtTrack || !this.particles) return;
 
     this.raceTime += dt;
+
+    // Live 3D Grand Prix Award Ceremony!
+    if (this.phase === 'PODIUM') {
+      this.builtTrack.updateVisuals(this.raceTime, dt);
+      this.podiumRigs.forEach((rig, idx) => {
+        const wave = Math.sin(this.raceTime * 3.4 + idx * 1.4);
+        rig.updateAnimation({
+          dt,
+          time: this.raceTime,
+          speed: 8,
+          steer: wave * 0.45,
+          driftDir: 0,
+          driftTier: 0,
+          isBoosting: idx === 0,
+          isGrounded: true,
+          starTimer: 0,
+          shrinkTimer: 0,
+          spinoutTimer: 0,
+          squishTimer: 0,
+          bulletTimer: 0,
+          trickTimer: 0.5 + Math.abs(wave) * 0.5,
+          slopePitch: 0,
+          hitFlash: 0,
+          isBraking: false,
+        });
+      });
+
+      // Continuous festive confetti shower over the podium!
+      if (Math.random() < 0.72) {
+        const confettiColors = [0xfacc15, 0xef4444, 0x38bdf8, 0x22c55e, 0xf472b6, 0xa855f7];
+        const col = confettiColors[Math.floor(Math.random() * confettiColors.length)];
+        this.particles.emit(
+          new THREE.Vector3(
+            this.podiumCenter.x + (Math.random() - 0.5) * 16,
+            this.podiumCenter.y + 10.5 + Math.random() * 4,
+            this.podiumCenter.z + (Math.random() - 0.5) * 8,
+          ),
+          new THREE.Vector3((Math.random() - 0.5) * 3.2, -1.2 - Math.random() * 1.4, (Math.random() - 0.5) * 3.2),
+          col,
+          0.52 + Math.random() * 0.36,
+          2.6,
+          0.12,
+        );
+      }
+
+      this.particles.update(dt);
+      this.chaseCam.updatePodium(dt, this.podiumCenter, this.raceTime);
+      return;
+    }
+
+    if (!this.itemManager) return;
+
     if (this.announcementTimer > 0) {
       this.announcementTimer = Math.max(0, this.announcementTimer - dt);
       if (this.announcementTimer === 0) this.announcement = '';
@@ -565,6 +849,9 @@ export class GameEngine {
       if (this.skidMarks && kart.driftDir !== 0 && kart.isGrounded && this.skidTick % 2 === 0) {
         this.skidMarks.stampPair(kart.position, kart.heading, proj.groundY);
       }
+
+      // Surface-specific tire spray (Koopa lagoon splashes, grass flecks, sand, lava embers, rainbow stardust!)
+      this.emitSurfaceTireSpray(kart, proj);
 
       if (kart.spilledCoinsPending > 0) {
         this.builtTrack.spawnSpilledCoins(kart.position, proj.groundY, kart.spilledCoinsPending);

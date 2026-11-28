@@ -565,3 +565,94 @@ export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
     `,
   });
 }
+
+/**
+ * Custom GLSL Multi-Scale Landscape Terrain Shader (Mario Circuit & Koopa Beach):
+ * Eliminates texture tiling completely via harmonic noise scales, blends sunlit cliff rock strata
+ * onto steep hills, adds wet shoreline sheen on beaches, and drifts soft cloud shadows across the valley!
+ */
+export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beach'): THREE.ShaderMaterial {
+  const isBeach = theme === 'koopa_beach';
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uNoiseTex: { value: getSharedNoiseTexture() },
+      uIsBeach: { value: isBeach ? 1.0 : 0.0 },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform sampler2D uNoiseTex;
+      uniform float uIsBeach;
+      varying vec3 vWorldPos;
+      varying vec3 vNormal;
+
+      void main() {
+        vec3 nrm = normalize(vNormal);
+        vec3 sunDir = normalize(vec3(0.45, 0.78, 0.42));
+        float ndl = max(dot(nrm, sunDir), 0.0);
+
+        // Two harmonic noise scales (zero visible repetition!) + slow drifting cloud shadow
+        vec4 nMacro = texture2D(uNoiseTex, vWorldPos.xz * 0.0042);
+        vec4 nMicro = texture2D(uNoiseTex, vWorldPos.xz * 0.036 + nMacro.rg * 0.14);
+        vec4 nCloud = texture2D(uNoiseTex, vWorldPos.xz * 0.0018 + vec2(uTime * 0.009, uTime * 0.004));
+        float cloudShadow = mix(1.0, 0.78, smoothstep(0.48, 0.76, nCloud.r));
+
+        vec3 baseCol;
+        if (uIsBeach < 0.5) {
+          // Mario Circuit: sunlit emerald meadows -> clover ridges -> striated warm sandstone cliff faces!
+          float elev = clamp(vWorldPos.y / 55.0, 0.0, 1.0);
+          float slope = smoothstep(0.025, 0.125, 1.0 - nrm.y);
+          vec3 valleyGrass = vec3(0.14, 0.48, 0.13);
+          vec3 sunlitMeadow = vec3(0.29, 0.68, 0.19);
+          vec3 goldGrass = vec3(0.46, 0.74, 0.22);
+          vec3 grass = mix(valleyGrass, sunlitMeadow, smoothstep(0.22, 0.78, nMacro.r));
+          grass = mix(grass, goldGrass, elev * 0.55 + nMicro.g * 0.18);
+          // Subtle wildflower & grass blade detail
+          grass += (nMicro.b - 0.5) * vec3(0.08, 0.11, 0.05);
+
+          // Warm Nintendo sandstone cliff strata on steep slopes
+          float strata = sin(vWorldPos.y * 0.55 + nMacro.g * 3.5) * 0.5 + 0.5;
+          vec3 rockA = vec3(0.56, 0.45, 0.32);
+          vec3 rockB = vec3(0.74, 0.62, 0.44);
+          vec3 cliffCol = mix(rockA, rockB, strata * 0.65 + nMicro.r * 0.35);
+
+          baseCol = mix(grass, cliffCol, slope);
+        } else {
+          // Koopa Beach: wet shoreline sand -> sunlit cream wind-rippled dunes -> coastal bluff grass!
+          float ripple = sin(vWorldPos.x * 0.65 + vWorldPos.z * 0.4 + nMacro.r * 5.0) * 0.5 + 0.5;
+          vec3 wetSand = vec3(0.58, 0.48, 0.34);
+          vec3 drySand = vec3(0.95, 0.85, 0.62);
+          vec3 brightDune = vec3(0.99, 0.92, 0.74);
+          float dry = smoothstep(-0.6, 1.9, vWorldPos.y);
+          vec3 sand = mix(wetSand, drySand, dry);
+          sand = mix(sand, brightDune, smoothstep(0.3, 0.85, nMacro.r) * 0.45 + ripple * 0.08);
+          sand += (nMicro.b - 0.5) * 0.05;
+          float bluffGrass = smoothstep(3.2, 6.0, vWorldPos.y) * smoothstep(0.35, 0.65, nMacro.g);
+          baseCol = mix(sand, vec3(0.24, 0.62, 0.22), bluffGrass * 0.72);
+        }
+
+        // Crisp Nintendo hemisphere + sun lighting + drifting cloud shadows
+        vec3 hemi = mix(vec3(0.36, 0.46, 0.42), vec3(0.78, 0.90, 1.0), nrm.y * 0.5 + 0.5);
+        vec3 lit = baseCol * (hemi * 0.62 + vec3(1.06, 0.99, 0.88) * ndl * 0.78 * cloudShadow);
+
+        // Atmospheric distance fog matching the track sky
+        float camDist = length(cameraPosition - vWorldPos);
+        float fogAmt = smoothstep(230.0, 920.0, camDist);
+        vec3 fogCol = uIsBeach > 0.5 ? vec3(0.68, 0.90, 1.0) : vec3(0.58, 0.84, 0.99);
+        lit = mix(lit, fogCol, fogAmt);
+
+        gl_FragColor = vec4(lit, 1.0);
+      }
+    `,
+  });
+}

@@ -44,6 +44,8 @@ export interface MenuCallbacks {
   onReturnTitle: () => void;
   onToggleMute: () => boolean;
   onPreviewRacer?: (racer: RacerConfig) => void;
+  onSpinPreview?: (deltaYaw: number) => void;
+  onGetTrackPreviews?: (onReady?: (trackId: string, dataUrl: string) => void) => Map<string, string>;
 }
 
 const TRACK_EMBLEMS: Record<string, string> = {
@@ -78,6 +80,7 @@ export class Menus {
 
   public showTitle() {
     this.root.classList.remove('hidden');
+    this.root.classList.remove('podium-mode');
     const records = loadRecords();
     const trophyBadge = (cc: EngineClass) => {
       const t = records.trophies[String(cc)];
@@ -164,6 +167,7 @@ export class Menus {
 
   public showCharacterSelect() {
     this.root.classList.remove('hidden');
+    this.root.classList.remove('podium-mode');
     const r = this.selectedRacer;
     this.callbacks.onPreviewRacer?.(r);
 
@@ -212,9 +216,10 @@ export class Menus {
             </div>
 
             <div class="char-spotlight" style="--accent:${r.color}">
-              <div class="spotlight-3d-stage">
-                <img src="${r.kartPreview || r.portrait}" alt="${r.name} 3D Kart" class="spotlight-kart-img" />
+              <div class="spotlight-3d-stage" id="spotlight-spin-stage" title="Drag to orbit the live 3D showcase behind the menu!">
+                <img src="${r.kartPreview || r.portrait}" alt="${r.name} 3D Kart" class="spotlight-kart-img" draggable="false" />
                 <span class="class-badge spotlight-class-pill">${r.weightClass.toUpperCase()} CLASS • AGE ${r.age}</span>
+                <span class="spotlight-drag-hint">⟳ Drag to spin 3D view</span>
               </div>
               <div class="spotlight-title-row">
                 <h3>${r.name}</h3>
@@ -240,6 +245,29 @@ export class Menus {
 
     this.root.querySelector('#btn-back-title')!.addEventListener('click', () => this.showTitle());
 
+    // Interactive drag-to-spin on spotlight stage (rotates live 3D camera around the selected kart!)
+    const spinStage = this.root.querySelector('#spotlight-spin-stage') as HTMLElement;
+    let dragging = false;
+    let lastX = 0;
+    spinStage.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      spinStage.classList.add('grabbing');
+      spinStage.setPointerCapture?.(e.pointerId);
+    });
+    spinStage.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      this.callbacks.onSpinPreview?.(dx * 0.015);
+    });
+    const endDrag = () => {
+      dragging = false;
+      spinStage.classList.remove('grabbing');
+    };
+    spinStage.addEventListener('pointerup', endDrag);
+    spinStage.addEventListener('pointercancel', endDrag);
+
     this.root.querySelectorAll('.char-tile').forEach((tile) => {
       tile.addEventListener('click', () => {
         const id = (tile as HTMLElement).dataset.id;
@@ -263,7 +291,15 @@ export class Menus {
 
   public showTrackSelect() {
     this.root.classList.remove('hidden');
+    this.root.classList.remove('podium-mode');
     const records = loadRecords();
+    const previews = this.callbacks.onGetTrackPreviews?.((trackId, dataUrl) => {
+      const img = this.root.querySelector(`img[data-track-thumb="${trackId}"]`) as HTMLImageElement | null;
+      if (img) {
+        img.src = dataUrl;
+        img.classList.add('loaded');
+      }
+    });
 
     this.root.innerHTML = `
       <div class="screen select-screen">
@@ -282,18 +318,25 @@ export class Menus {
               const bestLap = records.bestLaps[t.id];
               const bestTotal = records.bestTotals[t.id];
               const emblem = TRACK_EMBLEMS[t.id] ?? '🏁';
+              const thumb = previews?.get(t.id) ?? '';
               return `
                 <button class="track-card ${t.id === this.selectedTrack.id ? 'selected' : ''}" data-track="${t.id}" style="--accent:${t.accentColor}">
-                  <div class="track-num">${emblem} COURSE ${idx + 1} • ${t.cupName.toUpperCase()}</div>
-                  <h3>${t.name}</h3>
-                  <p>${t.subtitle}</p>
-                  <div class="track-meta">
-                    <span>${t.difficulty}</span>
-                    <span>${
-                      this.mode === 'time_trial'
-                        ? `Record: ${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
-                        : `Best Lap: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
-                    }</span>
+                  <div class="track-thumb-wrap" style="background:linear-gradient(160deg, ${t.skyTop}, ${t.skyBottom})">
+                    <img src="${thumb}" data-track-thumb="${t.id}" alt="${t.name} 3D Preview" class="track-thumb ${thumb ? 'loaded' : ''}" />
+                    <span class="track-num-pill">${emblem} COURSE ${idx + 1}</span>
+                    <span class="track-diff-pill">${t.difficulty}</span>
+                  </div>
+                  <div class="track-card-body">
+                    <h3>${t.name}</h3>
+                    <p>${t.subtitle}</p>
+                    <div class="track-meta">
+                      <span>${t.cupName} • ${t.laps} Laps</span>
+                      <span>${
+                        this.mode === 'time_trial'
+                          ? `Record: ${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
+                          : `Best Lap: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
+                      }</span>
+                    </div>
                   </div>
                 </button>
               `;
@@ -336,6 +379,7 @@ export class Menus {
     totalTime: number;
   }) {
     this.root.classList.remove('hidden');
+    this.root.classList.remove('podium-mode');
     const playerRes = params.results.find((r) => r.isPlayer)!;
     const isFinalGpRace = params.mode === 'grand_prix' && params.gpRaceIndex + 1 >= params.gpTotalRaces;
 
@@ -411,6 +455,7 @@ export class Menus {
 
   public showPodium(standings: { racer: RacerConfig; isPlayer: boolean; points: number }[], cc: EngineClass) {
     this.root.classList.remove('hidden');
+    this.root.classList.add('podium-mode');
     const top3 = standings.slice(0, 3);
     const playerIdx = standings.findIndex((s) => s.isPlayer);
     const playerPts = standings[playerIdx]?.points ?? 0;
@@ -425,30 +470,28 @@ export class Menus {
             : `Finished #${playerIdx + 1} Overall — Rematch Time!`;
 
     this.root.innerHTML = `
-      <div class="screen results-screen">
-        <div class="panel-shell podium-shell">
-          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${cc}CC AWARD CEREMONY</div>
-          <h2 class="podium-headline">${trophyText}</h2>
+      <div class="screen podium-overlay-screen">
+        <div class="podium-top-banner">
+          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${cc}CC LIVE AWARD CEREMONY</div>
+          <h2 class="podium-headline-live">${trophyText}</h2>
+        </div>
 
-          <div class="podium-stage">
-            <div class="podium-col second">
+        <div class="panel-shell podium-bottom-bar">
+          <div class="podium-mini-row">
+            <div class="podium-mini second">
+              <span class="podium-medal">🥈 2nd</span>
               <img src="${top3[1].racer.portrait}" alt="${top3[1].racer.name}" />
-              <div class="podium-name">${top3[1].racer.name}</div>
-              <div class="podium-pts">${top3[1].points} pts</div>
-              <div class="podium-block">2nd</div>
+              <div><strong>${top3[1].racer.name}</strong><small>${top3[1].points} pts</small></div>
             </div>
-            <div class="podium-col first">
-              <div class="crown">👑</div>
+            <div class="podium-mini first">
+              <span class="podium-medal">🏆 1st</span>
               <img src="${top3[0].racer.portrait}" alt="${top3[0].racer.name}" />
-              <div class="podium-name">${top3[0].racer.name}</div>
-              <div class="podium-pts">${top3[0].points} pts</div>
-              <div class="podium-block">1st</div>
+              <div><strong>${top3[0].racer.name}</strong><small>${top3[0].points} pts</small></div>
             </div>
-            <div class="podium-col third">
+            <div class="podium-mini third">
+              <span class="podium-medal">🥉 3rd</span>
               <img src="${top3[2].racer.portrait}" alt="${top3[2].racer.name}" />
-              <div class="podium-name">${top3[2].racer.name}</div>
-              <div class="podium-pts">${top3[2].points} pts</div>
-              <div class="podium-block">3rd</div>
+              <div><strong>${top3[2].racer.name}</strong><small>${top3[2].points} pts</small></div>
             </div>
           </div>
 

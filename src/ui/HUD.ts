@@ -23,6 +23,13 @@ export interface HudCallbacks {
   onToggleMute: () => boolean;
   onRestartRace: () => void;
   onQuitToMenu: () => void;
+  onTouchInput?: (partial: {
+    steer?: number;
+    accelerate?: boolean;
+    brake?: boolean;
+    drift?: boolean;
+    itemHeld?: boolean;
+  }) => void;
 }
 
 export class HUD {
@@ -39,10 +46,13 @@ export class HUD {
   private readonly lapEl: HTMLElement;
   private readonly timerEl: HTMLElement;
   private readonly coinsEl: HTMLElement;
+  private readonly coinPopEl: HTMLElement;
+  private readonly lapToastEl: HTMLElement;
   private readonly rankNumEl: HTMLElement;
   private readonly rankSuffixEl: HTMLElement;
   private readonly rankCardEl: HTMLElement;
   private readonly speedEl: HTMLElement;
+  private readonly speedArcEl: SVGPathElement;
   private readonly driftBarFillEl: HTMLElement;
   private readonly driftLabelEl: HTMLElement;
   private readonly minimapCanvas: HTMLCanvasElement;
@@ -53,12 +63,22 @@ export class HUD {
   private readonly muteBtnEl: HTMLButtonElement;
   private readonly trackBadgeEl: HTMLElement;
   private readonly playerAvatarEl: HTMLImageElement;
+  private readonly touchControlsEl: HTMLElement;
+  private readonly callbacks: HudCallbacks;
 
   private lastSpline: TrackSpline | null = null;
   private lastItemRenderKey = '';
   private rouletteTick = 0;
+  private lastCoins = 0;
+  private lastLap = 1;
+  private lastRank = 0;
+  private lastLapStartTime = 0;
+  private coinPopTimer = 0;
+  private lapToastTimer = 0;
+  private touchAutoGas = true;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
+    this.callbacks = callbacks;
     this.root = document.createElement('div');
     this.root.id = 'race-hud';
     this.root.className = 'hud hidden';
@@ -90,6 +110,7 @@ export class HUD {
         <div class="countdown-banner hidden" id="hud-countdown">3</div>
         <div class="announce-banner hidden" id="hud-announce">ROCKET START!</div>
         <div class="warning-banner hidden" id="hud-warning">WRONG WAY!</div>
+        <div class="lap-split-toast hidden" id="hud-lap-toast">LAP 1 • 00:34.12</div>
       </div>
 
       <div class="hud-threat-banner hidden" id="hud-threat">⚠ SHELL INCOMING! ⚠</div>
@@ -98,11 +119,15 @@ export class HUD {
         <div class="hud-stat-group">
           <div class="hud-pill"><span class="pill-k">LAP</span><span class="pill-v" id="hud-lap">1/3</span></div>
           <div class="hud-pill"><span class="pill-k">TIME</span><span class="pill-v mono" id="hud-timer">00:00.00</span></div>
-          <div class="hud-pill coin-pill"><span class="pill-k">🪙</span><span class="pill-v" id="hud-coins">0</span></div>
+          <div class="hud-pill coin-pill">
+            <span class="pill-k">🪙</span>
+            <span class="pill-v" id="hud-coins">0</span>
+            <span class="coin-pop hidden" id="hud-coin-pop">+1</span>
+          </div>
         </div>
         <div class="hud-btn-row">
-          <button id="btn-hud-mute" class="hud-icon-btn" title="Mute / Unmute">🔊</button>
-          <button id="btn-hud-pause" class="hud-icon-btn" title="Pause (Esc)">⏸</button>
+          <button id="btn-hud-mute" class="hud-icon-btn" tabindex="-1" title="Mute / Unmute">🔊</button>
+          <button id="btn-hud-pause" class="hud-icon-btn" tabindex="-1" title="Pause (Esc)">⏸</button>
         </div>
       </div>
 
@@ -124,10 +149,31 @@ export class HUD {
           <div class="drift-track"><div class="drift-fill" id="hud-drift-fill"></div></div>
         </div>
         <div class="rank-speed-row">
-          <div class="speed-badge"><span id="hud-speed">0</span><small>MPH</small></div>
+          <div class="speedo-gauge" aria-label="Speedometer">
+            <svg viewBox="0 0 116 74" class="speedo-svg">
+              <path d="M 14 62 A 44 44 0 1 1 102 62" class="speedo-bg" />
+              <path d="M 14 62 A 44 44 0 1 1 102 62" class="speedo-arc" id="hud-speed-arc" />
+            </svg>
+            <div class="speedo-readout">
+              <span id="hud-speed">0</span>
+              <small>MPH</small>
+            </div>
+          </div>
           <div class="rank-badge" id="hud-rank-card">
             <span class="rank-num" id="hud-rank-num">1</span><span class="rank-suf" id="hud-rank-suf">st</span>
           </div>
+        </div>
+      </div>
+
+      <div class="touch-controls" id="hud-touch-controls">
+        <div class="touch-left-pad">
+          <button class="touch-btn touch-steer" id="touch-left" tabindex="-1" aria-label="Steer Left">◀</button>
+          <button class="touch-btn touch-steer" id="touch-right" tabindex="-1" aria-label="Steer Right">▶</button>
+        </div>
+        <div class="touch-right-pad">
+          <button class="touch-btn touch-gas active" id="touch-autogas" tabindex="-1" aria-label="Auto Gas">AUTO<br/>GAS</button>
+          <button class="touch-btn touch-item" id="touch-item" tabindex="-1" aria-label="Use Item">ITEM</button>
+          <button class="touch-btn touch-drift" id="touch-drift" tabindex="-1" aria-label="Drift">DRIFT</button>
         </div>
       </div>
 
@@ -159,10 +205,13 @@ export class HUD {
     this.lapEl = this.root.querySelector('#hud-lap')!;
     this.timerEl = this.root.querySelector('#hud-timer')!;
     this.coinsEl = this.root.querySelector('#hud-coins')!;
+    this.coinPopEl = this.root.querySelector('#hud-coin-pop')!;
+    this.lapToastEl = this.root.querySelector('#hud-lap-toast')!;
     this.rankNumEl = this.root.querySelector('#hud-rank-num')!;
     this.rankSuffixEl = this.root.querySelector('#hud-rank-suf')!;
     this.rankCardEl = this.root.querySelector('#hud-rank-card')!;
     this.speedEl = this.root.querySelector('#hud-speed')!;
+    this.speedArcEl = this.root.querySelector('#hud-speed-arc') as unknown as SVGPathElement;
     this.driftBarFillEl = this.root.querySelector('#hud-drift-fill')!;
     this.driftLabelEl = this.root.querySelector('#hud-drift-label')!;
     this.minimapCanvas = this.root.querySelector('#hud-minimap') as HTMLCanvasElement;
@@ -173,6 +222,7 @@ export class HUD {
     this.muteBtnEl = this.root.querySelector('#btn-hud-mute') as HTMLButtonElement;
     this.trackBadgeEl = this.root.querySelector('#hud-track-badge')!;
     this.playerAvatarEl = this.root.querySelector('#hud-player-avatar') as HTMLImageElement;
+    this.touchControlsEl = this.root.querySelector('#hud-touch-controls')!;
 
     const blurClick = (fn: () => void) => (e: Event) => {
       (e.currentTarget as HTMLElement | null)?.blur();
@@ -187,15 +237,89 @@ export class HUD {
       const muted = callbacks.onToggleMute();
       this.muteBtnEl.textContent = muted ? '🔇' : '🔊';
     });
+
+    this.bindTouchControls();
+  }
+
+  private bindTouchControls() {
+    let leftDown = false;
+    let rightDown = false;
+
+    const enableTouchUI = () => {
+      if (!this.touchControlsEl.classList.contains('touch-active')) {
+        this.touchControlsEl.classList.add('touch-active');
+        if (this.touchAutoGas) this.callbacks.onTouchInput?.({ accelerate: true });
+      }
+    };
+    window.addEventListener('touchstart', enableTouchUI, { passive: true, once: true });
+
+    const syncSteer = () => {
+      const steer = (leftDown ? 1 : 0) + (rightDown ? -1 : 0);
+      this.callbacks.onTouchInput?.({ steer });
+    };
+
+    const bindHold = (el: HTMLElement, onChange: (down: boolean) => void) => {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        enableTouchUI();
+        el.setPointerCapture?.(e.pointerId);
+        el.classList.add('pressed');
+        onChange(true);
+      });
+      const release = (e: Event) => {
+        e.preventDefault();
+        el.classList.remove('pressed');
+        onChange(false);
+      };
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('lostpointercapture', release);
+    };
+
+    bindHold(this.root.querySelector('#touch-left')!, (down) => {
+      leftDown = down;
+      syncSteer();
+    });
+    bindHold(this.root.querySelector('#touch-right')!, (down) => {
+      rightDown = down;
+      syncSteer();
+    });
+    bindHold(this.root.querySelector('#touch-drift')!, (down) => {
+      this.callbacks.onTouchInput?.({ drift: down });
+    });
+    bindHold(this.root.querySelector('#touch-item')!, (down) => {
+      this.callbacks.onTouchInput?.({ itemHeld: down });
+    });
+
+    const autoGasBtn = this.root.querySelector('#touch-autogas')!;
+    autoGasBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      enableTouchUI();
+      this.touchAutoGas = !this.touchAutoGas;
+      autoGasBtn.classList.toggle('active', this.touchAutoGas);
+      this.callbacks.onTouchInput?.({ accelerate: this.touchAutoGas });
+    });
   }
 
   public show() {
     this.root.classList.remove('hidden');
+    this.lastCoins = 0;
+    this.lastLap = 1;
+    this.lastRank = 0;
+    this.lastLapStartTime = 0;
+    this.coinPopTimer = 0;
+    this.lapToastTimer = 0;
+    this.coinPopEl.classList.add('hidden');
+    this.lapToastEl.classList.add('hidden');
+    if (this.touchControlsEl.classList.contains('touch-active') && this.touchAutoGas) {
+      this.callbacks.onTouchInput?.({ accelerate: true });
+    }
   }
 
   public hide() {
     this.root.classList.add('hidden');
     this.pauseOverlayEl.classList.add('hidden');
+    this.callbacks.onTouchInput?.({ steer: 0, accelerate: false, brake: false, drift: false, itemHeld: false });
   }
 
   public setPausedUI(paused: boolean) {
@@ -209,29 +333,70 @@ export class HUD {
       this.playerAvatarEl.src = p.racer.portrait;
     }
 
-    // Lap, Timer, Coins
+    // Lap, Timer, Coins + juicy +1 COIN and Lap-Split popups!
     const displayLap = Math.min(p.lap, snap.track.laps);
     this.lapEl.textContent = `${displayLap}/${snap.track.laps}`;
     this.timerEl.textContent = formatTime(snap.phase === 'COUNTDOWN' ? 0 : snap.raceTime);
     this.coinsEl.textContent = `${p.coins}/10`;
 
-    // Rank badge (hide rank in Time Trials)
+    if (p.coins > this.lastCoins && snap.phase === 'RACING') {
+      this.coinPopTimer = 0.85;
+      this.coinPopEl.classList.remove('hidden', 'pop-anim');
+      void this.coinPopEl.offsetWidth;
+      this.coinPopEl.classList.add('pop-anim');
+    }
+    this.lastCoins = p.coins;
+    if (this.coinPopTimer > 0) {
+      this.coinPopTimer -= 1 / 60;
+      if (this.coinPopTimer <= 0) this.coinPopEl.classList.add('hidden');
+    }
+
+    if (p.lap > this.lastLap && snap.phase === 'RACING') {
+      const splitSec = Math.max(0.1, snap.raceTime - this.lastLapStartTime);
+      this.lastLapStartTime = snap.raceTime;
+      this.lapToastEl.textContent = `LAP ${this.lastLap} SPLIT • ${formatTime(splitSec)}`;
+      this.lapToastEl.classList.remove('hidden', 'pop-anim');
+      void this.lapToastEl.offsetWidth;
+      this.lapToastEl.classList.add('pop-anim');
+      this.lapToastTimer = 2.6;
+    }
+    this.lastLap = p.lap;
+    if (this.lapToastTimer > 0) {
+      this.lapToastTimer -= 1 / 60;
+      if (this.lapToastTimer <= 0) this.lapToastEl.classList.add('hidden');
+    }
+
+    // Rank badge with pop animation on rank change (hide rank in Time Trials)
     if (snap.timeTrial) {
       this.rankNumEl.textContent = 'TT';
       this.rankSuffixEl.textContent = '';
       this.rankCardEl.dataset.rank = '1';
     } else {
+      if (this.lastRank !== 0 && p.rank !== this.lastRank && snap.phase === 'RACING') {
+        this.rankCardEl.classList.remove('rank-pop');
+        void this.rankCardEl.offsetWidth;
+        this.rankCardEl.classList.add('rank-pop');
+      }
+      this.lastRank = p.rank;
       this.rankNumEl.textContent = String(p.rank);
       this.rankSuffixEl.textContent = ordinalSuffix(p.rank);
       this.rankCardEl.dataset.rank = String(p.rank <= 3 ? p.rank : 'other');
     }
 
-    // Speedometer
+    // Curved SVG Speedometer / RPM Arc (total path length ~184px)
     const mph = Math.round(Math.abs(p.speed) * 1.45);
     this.speedEl.textContent = String(mph);
+    const boosting = p.boostTimer > 0 || p.starTimer > 0 || p.bulletTimer > 0;
+    const rpmFrac = Math.min(1, Math.abs(p.speed) / Math.max(35, p.tuning.maxSpeed * 1.22));
+    const arcLen = 184;
+    this.speedArcEl.style.strokeDashoffset = String(Math.round(arcLen * (1 - rpmFrac)));
+    this.speedArcEl.style.stroke = boosting
+      ? '#f97316'
+      : rpmFrac > 0.82
+        ? '#facc15'
+        : '#38bdf8';
 
     // Dynamic boost/slipstream speed lines around edges
-    const boosting = p.boostTimer > 0 || p.starTimer > 0 || p.bulletTimer > 0;
     this.speedLinesEl.classList.toggle('active', boosting || p.isDrafting);
 
     // Drift charge bar (or Slipstream meter when drafting!)

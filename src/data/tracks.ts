@@ -153,6 +153,7 @@ export const TRACKS: TrackConfig[] = [
     ],
     ramps: [
       { t: 0.28, lateral: 0 },
+      { t: 0.49, lateral: -0.58 }, // Inner-beach lagoon shortcut ramp!
       { t: 0.55, lateral: 0 },
       { t: 0.81, lateral: 0 },
     ],
@@ -160,6 +161,7 @@ export const TRACKS: TrackConfig[] = [
     coinLines: [
       { tStart: 0.06, count: 5, lateral: 0.3 },
       { tStart: 0.32, count: 5, lateral: -0.3 },
+      { tStart: 0.46, count: 4, lateral: -0.55 },
       { tStart: 0.58, count: 5, lateral: 0.25 },
       { tStart: 0.86, count: 5, lateral: 0.0 },
     ],

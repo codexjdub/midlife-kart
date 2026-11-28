@@ -7,6 +7,7 @@ import {
   createMoltenLavaMaterial,
   createRainbowRoadShaderMaterial,
   createWaterfallMaterial,
+  createTerrainShaderMaterial,
 } from '../effects/WorldShaders';
 import { makeGlowSprite } from '../entities/KartBody';
 
@@ -997,13 +998,11 @@ function buildUndulatingTerrain(
     colors[i * 3 + 2] = cCol.b;
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-  const tex = theme === 'mario_circuit' ? createOrganicGrassTexture() : createOrganicSandTexture();
-  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
-  disposables.push(geo, tex, mat);
+  const mat = createTerrainShaderMaterial(theme);
+  disposables.push(geo, mat);
 
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.userData.shaderMat = mat;
   return mesh;
 }
 
@@ -1239,9 +1238,11 @@ export function buildTrackScene(
   // 2. Real Sculpted 3D Undulating Terrain & GLSL Water / Lava!
   if (config.id === 'mario_circuit') {
     const terrain = buildUndulatingTerrain(spline, 'mario_circuit', disposables);
+    if (terrain.userData.shaderMat) shaderMaterials.push(terrain.userData.shaderMat);
     group.add(terrain);
   } else if (config.id === 'koopa_beach') {
     const terrain = buildUndulatingTerrain(spline, 'koopa_beach', disposables);
+    if (terrain.userData.shaderMat) shaderMaterials.push(terrain.userData.shaderMat);
     group.add(terrain);
 
     const waterMat = createTropicalWaterMaterial();
@@ -1252,6 +1253,26 @@ export function buildTrackScene(
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(110, -1.05, -10);
     group.add(sea);
+
+    // Shallow glistening turquoise lagoon crossing on Koopa Beach (t ≈ 0.48..0.60) where karts kick up aqua spray!
+    const lagoonGeo = buildRibbonGeometry(spline, (hw) => -hw * 1.15, (hw) => hw * 1.15, 0.14, 14);
+    const lagoonMat = new THREE.MeshPhongMaterial({
+      color: 0x22d3ee,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.25,
+      specular: 0xffffff,
+      shininess: 140,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    // Keep only the lagoon segment (indices around t = 0.44..0.58)
+    const totalTris = lagoonGeo.index ? lagoonGeo.index.count / 3 : 0;
+    const startIdx = Math.floor(totalTris * 0.44) * 3;
+    const countIdx = Math.floor(totalTris * 0.14) * 3;
+    lagoonGeo.setDrawRange(startIdx, countIdx);
+    disposables.push(lagoonGeo, lagoonMat);
+    group.add(new THREE.Mesh(lagoonGeo, lagoonMat));
   } else if (config.id === 'bowsers_castle') {
     const lavaMat = createMoltenLavaMaterial();
     const lavaGeo = new THREE.PlaneGeometry(2400, 2400);
@@ -2031,18 +2052,54 @@ function buildTrackScenery(
     const leafMat1 = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xd8f8c4 });
     const leafMat2 = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xa7e888 });
 
-    const tentCapGeo = new THREE.SphereGeometry(5.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const tentStemGeo = new THREE.CylinderGeometry(3.1, 3.6, 5.2, 16);
-    const tentCapRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25, metalness: 0.15 });
-    const tentCapBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.25, metalness: 0.15 });
-    const tentStemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
-    const spotGeo = new THREE.SphereGeometry(1.2, 10, 8);
+    const makeShroomCapTex = (bg: string, hi: string) => {
+      const mc = document.createElement('canvas');
+      mc.width = 512;
+      mc.height = 256;
+      const mctx = mc.getContext('2d')!;
+      const mg = mctx.createLinearGradient(0, 0, 0, 256);
+      mg.addColorStop(0, hi);
+      mg.addColorStop(0.7, bg);
+      mg.addColorStop(1, '#1e1b4b');
+      mctx.fillStyle = mg;
+      mctx.fillRect(0, 0, 512, 256);
+      // Iconic big round glossy white Mario mushroom spots cleanly painted into the cap!
+      mctx.fillStyle = '#fffef5';
+      for (const [sx, sy, rx, ry] of [
+        [64, 138, 38, 32],
+        [192, 138, 38, 32],
+        [320, 138, 38, 32],
+        [448, 138, 38, 32],
+        [128, 62, 34, 24],
+        [256, 62, 34, 24],
+        [384, 62, 34, 24],
+      ]) {
+        mctx.beginPath();
+        mctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+        mctx.fill();
+      }
+      // Cream gill trim along the underside lip
+      mctx.fillStyle = '#fef3c7';
+      mctx.fillRect(0, 232, 512, 24);
+      const t = new THREE.CanvasTexture(mc);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    const shroomRedTex = makeShroomCapTex('#dc2626', '#f87171');
+    const shroomBlueTex = makeShroomCapTex('#2563eb', '#60a5fa');
+
+    const tentCapGeo = new THREE.SphereGeometry(5.8, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const tentStemGeo = new THREE.CylinderGeometry(2.8, 3.6, 5.4, 18);
+    const tentCapRed = new THREE.MeshPhongMaterial({ map: shroomRedTex, specular: 0xffffff, shininess: 95 });
+    const tentCapBlue = new THREE.MeshPhongMaterial({ map: shroomBlueTex, specular: 0xffffff, shininess: 95 });
+    const tentStemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.58 });
+    const spotGeo = new THREE.SphereGeometry(0.1, 4, 4);
 
     disposables.push(
       pipeMat, pipeHoleMat, pipeBodyGeo, pipeRimGeo, pipeHoleGeo,
       piranhaMat, whiteMat, piranhaHeadGeo, lipGeo, qTex, qGeo, qMat,
       barkTex, foliageTex, treeTrunkGeo, treeTrunkMat, leafGeo, leafMat1, leafMat2,
-      tentCapGeo, tentStemGeo, tentCapRed, tentCapBlue, tentStemMat, spotGeo,
+      shroomRedTex, shroomBlueTex, tentCapGeo, tentStemGeo, tentCapRed, tentCapBlue, tentStemMat, spotGeo,
     );
 
     // Architectural Modern Racing Stadium Grandstands (Steel Struts + Curved Roof Canopy + Concrete Seating Tiers!)
@@ -2118,19 +2175,99 @@ function buildTrackScenery(
       group.add(stand);
     }
 
-    // Detailed Peach's Castle Landmark!
+    // Detailed Peach's Castle Landmark with painted masonry, stained-glass medallion, battlements & pennants!
     const castle = new THREE.Group();
     castle.position.set(112, 1, -34);
-    const castleWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48 });
+    const cwCanvas = document.createElement('canvas');
+    cwCanvas.width = 256;
+    cwCanvas.height = 256;
+    const cwCtx = cwCanvas.getContext('2d')!;
+    cwCtx.fillStyle = '#faf5ef';
+    cwCtx.fillRect(0, 0, 256, 256);
+    cwCtx.strokeStyle = 'rgba(180, 162, 142, 0.45)';
+    cwCtx.lineWidth = 2;
+    for (let y = 0; y < 256; y += 32) {
+      cwCtx.beginPath(); cwCtx.moveTo(0, y); cwCtx.lineTo(256, y); cwCtx.stroke();
+      const off = (y / 32) % 2 === 0 ? 0 : 32;
+      for (let x = off; x < 256; x += 64) {
+        cwCtx.beginPath(); cwCtx.moveTo(x, y); cwCtx.lineTo(x, y + 32); cwCtx.stroke();
+      }
+    }
+    // Arched palace windows painted cleanly into masonry
+    for (const wx of [48, 128, 208]) {
+      cwCtx.fillStyle = '#38bdf8';
+      cwCtx.beginPath();
+      cwCtx.arc(wx, 120, 14, Math.PI, 0);
+      cwCtx.lineTo(wx + 14, 152);
+      cwCtx.lineTo(wx - 14, 152);
+      cwCtx.closePath();
+      cwCtx.fill();
+      cwCtx.strokeStyle = '#facc15';
+      cwCtx.lineWidth = 3;
+      cwCtx.stroke();
+    }
+    const castleWallTex = new THREE.CanvasTexture(cwCanvas);
+    castleWallTex.wrapS = THREE.RepeatWrapping;
+    castleWallTex.wrapT = THREE.RepeatWrapping;
+    castleWallTex.repeat.set(2, 1.5);
+    castleWallTex.colorSpace = THREE.SRGBColorSpace;
+
+    const glassCanvas = document.createElement('canvas');
+    glassCanvas.width = 256;
+    glassCanvas.height = 256;
+    const gctx = glassCanvas.getContext('2d')!;
+    const gg = gctx.createRadialGradient(128, 128, 12, 128, 128, 126);
+    gg.addColorStop(0, '#fef08a');
+    gg.addColorStop(0.45, '#f472b6');
+    gg.addColorStop(0.75, '#38bdf8');
+    gg.addColorStop(1, '#1d4ed8');
+    gctx.fillStyle = gg;
+    gctx.fillRect(0, 0, 256, 256);
+    gctx.strokeStyle = '#facc15';
+    gctx.lineWidth = 8;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      gctx.beginPath(); gctx.moveTo(128, 128); gctx.lineTo(128 + Math.cos(a) * 126, 128 + Math.sin(a) * 126); gctx.stroke();
+    }
+    gctx.fillStyle = '#facc15';
+    gctx.beginPath(); gctx.arc(128, 128, 36, 0, Math.PI * 2); gctx.fill();
+    const stainedGlassTex = new THREE.CanvasTexture(glassCanvas);
+    stainedGlassTex.colorSpace = THREE.SRGBColorSpace;
+
+    const castleWallMat = new THREE.MeshStandardMaterial({ map: castleWallTex, roughness: 0.55 });
     const castleRoofMat = new THREE.MeshStandardMaterial({ color: 0xe62429, roughness: 0.26, metalness: 0.2 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.92, roughness: 0.14 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.1 });
-    disposables.push(castleWallMat, castleRoofMat, goldMat, glassMat);
+    const glassMat = new THREE.MeshStandardMaterial({
+      map: stainedGlassTex,
+      emissiveMap: stainedGlassTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.55,
+      roughness: 0.1,
+    });
+    const castleGateMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 });
+    const pennantMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.4, side: THREE.DoubleSide });
+    disposables.push(castleWallTex, stainedGlassTex, castleWallMat, castleRoofMat, goldMat, glassMat, castleGateMat, pennantMat);
 
     const keep = new THREE.Mesh(new THREE.BoxGeometry(36, 24, 28), castleWallMat);
     keep.position.y = 12;
     const upperKeep = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 20), castleWallMat);
     upperKeep.position.y = 28;
+    // Crenellated stone battlements along the keep roof!
+    for (let bx = -16; bx <= 16; bx += 4) {
+      const mF = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.4, 1.4), castleWallMat);
+      mF.position.set(bx, 25.0, 13.6);
+      const mB = mF.clone();
+      mB.position.z = -13.6;
+      castle.add(mF, mB);
+    }
+    // Grand oak entrance door
+    const gate = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 1.2, 16, 1, false, 0, Math.PI), castleGateMat);
+    gate.rotation.x = Math.PI / 2;
+    gate.rotation.z = Math.PI / 2;
+    gate.position.set(0, 6.5, 14.1);
+    const gateBase = new THREE.Mesh(new THREE.BoxGeometry(11, 7, 1.2), castleGateMat);
+    gateBase.position.set(0, 3.5, 14.1);
+
     const centralTower = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 7.4, 46, 18), castleWallMat);
     centralTower.position.y = 23;
     const centralSpire = new THREE.Mesh(new THREE.ConeGeometry(8.8, 19, 18), castleRoofMat);
@@ -2139,18 +2276,24 @@ function buildTrackScenery(
     crown.position.y = 66;
     const crownGlow = makeGlowSprite(0xfef08a, 14, 0.55);
     crownGlow.position.y = 66;
-    const windowDisc = new THREE.Mesh(new THREE.CircleGeometry(4.8, 20), glassMat);
-    windowDisc.position.set(0, 22, 14.3);
+    const windowDisc = new THREE.Mesh(new THREE.CircleGeometry(4.8, 22), glassMat);
+    windowDisc.position.set(0, 22, 14.35);
     const windowRim = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.55, 8, 24), goldMat);
-    windowRim.position.set(0, 22, 14.3);
-    castle.add(keep, upperKeep, centralTower, centralSpire, crown, crownGlow, windowDisc, windowRim);
+    windowRim.position.set(0, 22, 14.35);
+    castle.add(keep, upperKeep, gate, gateBase, centralTower, centralSpire, crown, crownGlow, windowDisc, windowRim);
 
+    const pennantGeo = new THREE.PlaneGeometry(5.5, 2.2);
+    disposables.push(pennantGeo);
     for (const [tx, tz] of [[-18, 14], [18, 14], [-18, -14], [18, -14]]) {
       const tw = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.9, 34, 16), castleWallMat);
       tw.position.set(tx, 17, tz);
       const sp = new THREE.Mesh(new THREE.ConeGeometry(5.9, 13, 16), castleRoofMat);
       sp.position.set(tx, 40, tz);
-      castle.add(tw, sp);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 5.5, 6), goldMat);
+      pole.position.set(tx, 48.5, tz);
+      const flag = new THREE.Mesh(pennantGeo, pennantMat);
+      flag.position.set(tx + 2.8, 50.2, tz);
+      castle.add(tw, sp, pole, flag);
     }
     group.add(castle);
 
@@ -2323,19 +2466,11 @@ function buildTrackScenery(
     addInstanced(piranhaHeadGeo, piranhaMat, piranhaPos.map((pos) => ({ pos, oy: 8.6 })));
     addInstanced(lipGeo, whiteMat, piranhaPos.map((pos) => ({ pos, oy: 8.9, oz: 0.9 })));
 
-    // Mushroom Tents
+    // Mushroom Tents (glossy painted spotted caps + cream stalks!)
     const allTents = [...tentRedPos, ...tentBluePos];
-    addInstanced(tentStemGeo, tentStemMat, allTents.map((pos) => ({ pos, oy: 2.6 })));
-    addInstanced(tentCapGeo, tentCapRed, tentRedPos.map((pos) => ({ pos, oy: 5.4 })));
-    addInstanced(tentCapGeo, tentCapBlue, tentBluePos.map((pos) => ({ pos, oy: 5.4 })));
-    const spotItems: { pos: THREE.Vector3; ox: number; oy: number; oz: number }[] = [];
-    for (const pos of allTents) {
-      for (let sIdx = 0; sIdx < 4; sIdx++) {
-        const ang = (sIdx / 4) * Math.PI * 2 + 0.4;
-        spotItems.push({ pos, ox: Math.cos(ang) * 4.2, oy: 7.6, oz: Math.sin(ang) * 4.2 });
-      }
-    }
-    addInstanced(spotGeo, whiteMat, spotItems);
+    addInstanced(tentStemGeo, tentStemMat, allTents.map((pos) => ({ pos, oy: 2.7 })));
+    addInstanced(tentCapGeo, tentCapRed, tentRedPos.map((pos) => ({ pos, oy: 5.2 })));
+    addInstanced(tentCapGeo, tentCapBlue, tentBluePos.map((pos) => ({ pos, oy: 5.2 })));
 
     // Floating ?-Blocks
     addInstanced(qGeo, qMat, qBlockPos.map((pos) => ({ pos })));

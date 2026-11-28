@@ -52,6 +52,7 @@ export interface KartVisualRig {
     trickTimer: number;
     slopePitch: number;
     hitFlash: number;
+    isBraking?: boolean;
   }) => void;
 }
 
@@ -887,6 +888,7 @@ export function buildKartMesh(
     emissiveIntensity: 2.0,
     roughness: 0.1,
   });
+  const tailGlows: THREE.Sprite[] = [];
   for (const s of [-1, 1]) {
     const hlHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.16, 14), chromeMat);
     hlHousing.rotation.x = Math.PI / 2;
@@ -903,6 +905,7 @@ export function buildKartMesh(
     tl.position.set(s * 0.6, 0.75, -1.67);
     const tlGlow = makeGlowSprite(0xff2222, 0.78, 0.55);
     tlGlow.position.set(s * 0.6, 0.75, -1.78);
+    tailGlows.push(tlGlow);
     bodyGroup.add(hlHousing, hl, hlGlow, tlBezel, tl, tlGlow);
   }
 
@@ -1268,6 +1271,19 @@ export function buildKartMesh(
         const fScale = 0.92 + Math.sin(p.time * 62) * 0.32;
         flameLeft.scale.set(1, 1, fScale);
         flameRight.scale.set(1, 1, fScale);
+      }
+
+      // Reactive rear LED brake/drift flare & incandescent exhaust heat glow!
+      const brakeFlare = Boolean(p.isBraking || p.driftDir !== 0);
+      tailLightMat.emissiveIntensity = brakeFlare ? 3.8 : 1.7;
+      const gScale = brakeFlare ? 1.28 : 0.72;
+      for (const tg of tailGlows) {
+        tg.scale.setScalar(gScale);
+        tg.material.opacity = brakeFlare ? 0.86 : 0.48;
+      }
+      if (p.starTimer <= 0 && p.hitFlash <= 0) {
+        heatTipMat.emissive.setHex(p.isBoosting ? 0xff5500 : 0x000000);
+        heatTipMat.emissiveIntensity = p.isBoosting ? 1.2 : 0;
       }
 
       if (p.starTimer > 0) {

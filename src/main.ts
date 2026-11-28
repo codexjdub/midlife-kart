@@ -45,6 +45,9 @@ const hud = new HUD(appRoot, {
     engine.startDemoScene();
     menus.showTitle();
   },
+  onTouchInput: (partial) => {
+    engine.input.setTouchState(partial);
+  },
 });
 
 const menus = new Menus(appRoot, {
@@ -86,6 +89,7 @@ const menus = new Menus(appRoot, {
           saveRecords(rec);
         }
       }
+      engine.startPodiumScene(standings.slice(0, 3).map((s) => s.racer));
       menus.showPodium(standings, currentCC);
     }
   },
@@ -107,6 +111,10 @@ const menus = new Menus(appRoot, {
   onPreviewRacer: (racer) => {
     engine.previewRacer(racer);
   },
+  onSpinPreview: (deltaYaw) => {
+    engine.spinPreview(deltaYaw);
+  },
+  onGetTrackPreviews: (onReady) => engine.getTrackPreviews(onReady),
 });
 
 function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTime: number) {

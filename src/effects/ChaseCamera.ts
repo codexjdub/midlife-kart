@@ -10,9 +10,36 @@ export class ChaseCamera {
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private initialized = false;
+  private previewSpinOffset = 0;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
+  }
+
+  public addPreviewSpin(deltaYaw: number) {
+    this.previewSpinOffset += deltaYaw;
+  }
+
+  public resetPreviewSpin() {
+    this.previewSpinOffset = 0;
+  }
+
+  public updatePodium(dt: number, center: THREE.Vector3, time: number) {
+    const a = Math.sin(time * 0.42) * 0.48;
+    const dist = 14.5;
+    const desired = new THREE.Vector3(
+      center.x + Math.sin(a) * dist,
+      center.y + 4.9 + Math.sin(time * 0.85) * 0.35,
+      center.z + Math.cos(a) * dist,
+    );
+    const look = new THREE.Vector3(center.x, center.y + 2.35, center.z);
+    this.currentPos.lerp(desired, Math.min(1, dt * 4.5));
+    this.currentLook.lerp(look, Math.min(1, dt * 5.5));
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 54, Math.min(1, dt * 5));
+    this.camera.updateProjectionMatrix();
+    this.camera.up.set(0, 1, 0);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLook);
   }
 
   public reset(kart: Kart) {
@@ -47,14 +74,14 @@ export class ChaseCamera {
     if (!this.initialized) this.reset(kart);
 
     if (orbitDemo) {
-      const a = time * 0.45;
+      const a = time * 0.45 + this.previewSpinOffset;
       const desired = new THREE.Vector3(
-        kart.position.x + Math.sin(a) * 14,
-        kart.position.y + 5.8,
-        kart.position.z + Math.cos(a) * 14,
+        kart.position.x + Math.sin(a) * 12.2,
+        kart.position.y + 4.9,
+        kart.position.z + Math.cos(a) * 12.2,
       );
-      this.currentPos.lerp(desired, Math.min(1, dt * 4));
-      this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 6));
+      this.currentPos.lerp(desired, Math.min(1, dt * 6));
+      this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 7));
       this.camera.position.copy(this.currentPos);
       this.camera.up.set(0, 1, 0);
       this.camera.lookAt(this.currentLook);

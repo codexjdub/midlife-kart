@@ -118,16 +118,14 @@ function renderTargetToDataUrl(
  * matches the in-game 3D character 100%.
  */
 export function generate3DRacerPortraits(renderer: THREE.WebGLRenderer) {
-  const bustSize = 256;
-  const kartW = 420;
-  const kartH = 290;
+  const bustSize = 192;
+  const kartW = 320;
+  const kartH = 220;
 
   const bustRT = new THREE.WebGLRenderTarget(bustSize, bustSize, {
-    samples: 4,
     type: THREE.UnsignedByteType,
   });
   const kartRT = new THREE.WebGLRenderTarget(kartW, kartH, {
-    samples: 4,
     type: THREE.UnsignedByteType,
   });
 

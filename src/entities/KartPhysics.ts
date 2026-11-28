@@ -635,6 +635,7 @@ export class Kart {
       trickTimer: this.trickTimer,
       slopePitch,
       hitFlash: this.invulnTimer > 0 && this.spinoutTimer <= 0 && this.squishTimer <= 0 ? this.invulnTimer : 0,
+      isBraking: input.brake,
     });
 
     return newProj;
