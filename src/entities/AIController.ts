@@ -81,22 +81,38 @@ export class AIController {
     const upcomingCurve = Math.abs(spline.frames[(kart.splineIndex + 8) % n].curvature);
     const shouldDrift = upcomingCurve > 0.14 && Math.abs(angleDiff) > 0.28 && kart.speed > 26 && !targetFrame.openEdge;
 
-    // Smart item usage
+    // Smart Mario Kart item usage
     let useItemPressed = false;
     if (kart.heldItem && kart.rouletteTimer <= 0) {
       this.itemCooldown -= dt;
       if (this.itemCooldown <= 0) {
         const item = kart.heldItem.type;
-        if (item === 'star' || item === 'lightning' || item === 'blooper' || item === 'blue_shell') {
+        if (
+          item === 'star' ||
+          item === 'lightning' ||
+          item === 'blooper' ||
+          item === 'blue_shell' ||
+          item === 'bullet_bill'
+        ) {
           useItemPressed = true;
-          this.itemCooldown = 2.0;
+          this.itemCooldown = 1.8;
+        } else if (item === 'golden_mushroom') {
+          useItemPressed = true;
+          this.itemCooldown = 0.7;
         } else if (item === 'mushroom' || item === 'triple_mushroom') {
           if (Math.abs(angleDiff) < 0.25) {
             useItemPressed = true;
-            this.itemCooldown = 1.6;
+            this.itemCooldown = 1.5;
           }
-        } else if (item === 'banana') {
-          // Drop when someone is close behind or after holding briefly
+        } else if (item === 'super_horn') {
+          const threatClose = allKarts.some(
+            (o) => o.id !== kart.id && o.position.distanceToSquared(kart.position) < 180,
+          );
+          if (threatClose || Math.random() < 0.03) {
+            useItemPressed = true;
+            this.itemCooldown = 2.0;
+          }
+        } else if (item === 'banana' || item === 'triple_bananas') {
           const someoneBehind = allKarts.some((o) => {
             if (o.id === kart.id) return false;
             const dSq = o.position.distanceToSquared(kart.position);
@@ -104,13 +120,13 @@ export class AIController {
           });
           if (someoneBehind || Math.random() < 0.04) {
             useItemPressed = true;
-            this.itemCooldown = 2.5;
+            this.itemCooldown = 2.2;
           }
         } else {
-          // Shells: fire when aimed reasonably forward
+          // Shells & Bob-ombs: fire when aimed reasonably forward
           if (Math.abs(angleDiff) < 0.3) {
             useItemPressed = true;
-            this.itemCooldown = 2.0;
+            this.itemCooldown = 1.7;
           }
         }
       }

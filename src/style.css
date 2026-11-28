@@ -1131,3 +1131,144 @@ button:active {
     transform-origin: bottom left;
   }
 }
+
+/* ==================== MARIO KART ARCADE ENHANCEMENTS ==================== */
+.mk-title-card {
+  position: relative;
+  overflow: hidden;
+  border: 4px solid #ffffff;
+  box-shadow: var(--shadow-lg), 0 0 0 4px rgba(15, 23, 42, 0.16);
+}
+
+.mk-title-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: repeating-linear-gradient(
+    90deg,
+    #111827 0 18px,
+    #ffffff 18px 36px
+  );
+  border-bottom: 2px solid #111827;
+}
+
+.mk-logo {
+  transform: skewX(-6deg);
+  letter-spacing: -0.01em;
+  color: #1d4ed8;
+  -webkit-text-stroke: 3px #0f172a;
+  text-shadow: 0 6px 0 #0f172a, 0 12px 24px rgba(15, 23, 42, 0.25);
+}
+
+.mk-logo span {
+  color: #ef4444;
+  text-shadow: 0 6px 0 #0f172a;
+}
+
+.cc-selector.cc-4 {
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 560px;
+}
+
+.cc-btn.cc-200.active {
+  background: linear-gradient(180deg, #fee2e2, #fecaca);
+  border-color: #ef4444;
+  box-shadow: 0 4px 0 #b91c1c;
+}
+
+.cc-btn.cc-200 .cc-val {
+  color: #b91c1c;
+}
+
+.hud-speedlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0) 0deg 8deg,
+    rgba(255, 255, 255, 0.14) 8deg 9.5deg
+  );
+  -webkit-mask-image: radial-gradient(circle at center, transparent 54%, black 88%);
+  mask-image: radial-gradient(circle at center, transparent 54%, black 88%);
+}
+
+.hud-speedlines.active {
+  opacity: 1;
+  animation: speedPulse 0.18s infinite alternate;
+}
+
+@keyframes speedPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.04); }
+}
+
+.item-slot {
+  width: 122px;
+  border-radius: 22px;
+}
+
+.item-slot.shielding {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.4), var(--shadow-md);
+}
+
+.item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.item-icon svg {
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+}
+
+.hud-threat-banner {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(220, 38, 38, 0.94);
+  border: 3px solid #fef08a;
+  padding: 8px 22px;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  animation: threatBlink 0.25s infinite alternate;
+}
+
+.hud-threat-banner[data-threat="blue"] {
+  background: rgba(37, 99, 235, 0.96);
+  border-color: #38bdf8;
+}
+
+@keyframes threatBlink {
+  from { transform: translateX(-50%) scale(1); }
+  to { transform: translateX(-50%) scale(1.06); }
+}
+
+.drift-fill[data-tier="3"] {
+  background: linear-gradient(90deg, #a855f7, #f472b6);
+}
+
+.rank-badge {
+  transform: skewX(-8deg);
+  border-width: 4px;
+  box-shadow: 0 6px 0 #111827, var(--shadow-md);
+}
+
+.rank-badge[data-rank="other"] {
+  background: linear-gradient(180deg, #38bdf8 0%, #2563eb 100%);
+  color: #ffffff;
+}
+

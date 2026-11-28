@@ -68,9 +68,9 @@ export class ChaseCamera {
     const fwdX = Math.sin(viewDir);
     const fwdZ = Math.cos(viewDir);
 
-    const boosting = kart.boostTimer > 0 || kart.starTimer > 0;
-    const dist = boosting ? 12.2 : 10.6;
-    const height = boosting ? 4.8 : 5.1;
+    const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0;
+    const dist = kart.bulletTimer > 0 ? 13.6 : boosting ? 12.0 : 10.6;
+    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.8 : 5.1;
 
     const desiredPos = new THREE.Vector3(
       kart.position.x - fwdX * dist,
@@ -96,8 +96,8 @@ export class ChaseCamera {
       finalPos.y += (Math.random() - 0.5) * s;
     }
 
-    // Dynamic FOV boost feel
-    const targetFov = boosting ? 76 : 64 + Math.min(5, Math.abs(kart.speed) * 0.08);
+    // Dynamic Mario Kart speed FOV feel
+    const targetFov = kart.bulletTimer > 0 ? 82 : boosting ? 76 : 64 + Math.min(6, Math.abs(kart.speed) * 0.08);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7));
       this.camera.updateProjectionMatrix();

@@ -4,6 +4,7 @@ import { RacerConfig } from '../data/racers';
 export interface KartVisualRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  bulletBillGroup: THREE.Group;
   frontWheelPivots: THREE.Group[];
   wheels: THREE.Mesh[];
   driverGroup: THREE.Group;
@@ -30,6 +31,10 @@ export interface KartVisualRig {
     starTimer: number;
     shrinkTimer: number;
     spinoutTimer: number;
+    squishTimer: number;
+    bulletTimer: number;
+    trickTimer: number;
+    slopePitch: number;
     hitFlash: number;
   }) => void;
 }
@@ -560,11 +565,49 @@ export function buildKartMesh(racer: RacerConfig, showBadge = true): KartVisualR
     headGroup.add(backTuft);
   }
 
+  // ==================== BULLET BILL TRANSFORMATION MESH ====================
+  const bulletBillGroup = new THREE.Group();
+  bulletBillGroup.visible = false;
+  const bbBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.55 });
+  const bbWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const bbFlameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92 });
+  const bbCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+  const bbCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 3.6, 16), bbBodyMat);
+  bbCyl.rotation.x = Math.PI / 2;
+  bbCyl.position.set(0, 1.55, -0.1);
+  const bbNose = new THREE.Mesh(new THREE.SphereGeometry(1.35, 16, 12), bbBodyMat);
+  bbNose.position.set(0, 1.55, 1.7);
+  const bbTailRing = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.15, 0.5, 16), chromeMat);
+  bbTailRing.rotation.x = Math.PI / 2;
+  bbTailRing.position.set(0, 1.55, -1.95);
+  const bbFlame = new THREE.Mesh(new THREE.ConeGeometry(1.15, 3.8, 10), bbFlameMat);
+  bbFlame.rotation.x = -Math.PI / 2;
+  bbFlame.position.set(0, 1.55, -3.9);
+  const bbCore = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.2, 8), bbCoreMat);
+  bbCore.rotation.x = -Math.PI / 2;
+  bbCore.position.set(0, 1.55, -3.1);
+
+  // Angry white eyes & clenched fists on the sides of Bullet Bill
+  for (const s of [-1, 1]) {
+    const bEye = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), bbWhiteMat);
+    bEye.scale.set(0.35, 0.85, 1.15);
+    bEye.position.set(s * 1.26, 1.85, 1.1);
+    const bPupil = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), pupilMat);
+    bPupil.position.set(s * 1.37, 1.82, 1.25);
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), bbWhiteMat);
+    fist.position.set(s * 1.48, 1.15, -0.35);
+    bulletBillGroup.add(bEye, bPupil, fist);
+  }
+  bulletBillGroup.add(bbCyl, bbNose, bbTailRing, bbFlame, bbCore);
+  root.add(bulletBillGroup);
+
   let wheelAngle = 0;
 
   return {
     root,
     bodyGroup,
+    bulletBillGroup,
     frontWheelPivots,
     wheels,
     driverGroup,
@@ -580,6 +623,19 @@ export function buildKartMesh(racer: RacerConfig, showBadge = true): KartVisualR
     starMaterials,
     baseColors,
     updateAnimation: (p) => {
+      // Bullet Bill swap!
+      const isBullet = p.bulletTimer > 0;
+      bulletBillGroup.visible = isBullet;
+      bodyGroup.visible = !isBullet;
+      if (isBullet) {
+        const fScale = 0.85 + Math.sin(p.time * 65) * 0.25;
+        bbFlame.scale.set(1, 1, fScale);
+        bulletBillGroup.position.y = Math.sin(p.time * 16) * 0.14;
+        bulletBillGroup.rotation.z = -p.steer * 0.18;
+        bulletBillGroup.rotation.x = THREE.MathUtils.lerp(bulletBillGroup.rotation.x, p.slopePitch, 0.2);
+        return;
+      }
+
       // Wheel spin & front wheel steering
       wheelAngle += p.speed * p.dt * 2.0;
       for (const w of wheels) w.rotation.x = wheelAngle;
@@ -587,24 +643,29 @@ export function buildKartMesh(racer: RacerConfig, showBadge = true): KartVisualR
         piv.rotation.y = THREE.MathUtils.lerp(piv.rotation.y, p.steer * 0.42, 0.28);
       }
 
-      // Visual drift slide yaw + body roll
+      // Visual drift slide yaw + spinout + Trick Jump 360° celebratory spin!
       const targetSlideYaw = p.driftDir !== 0 ? p.driftDir * 0.36 + p.steer * 0.14 : p.steer * 0.06;
-      const spinExtra = p.spinoutTimer > 0 ? p.spinoutTimer * 14 : 0;
-      bodyGroup.rotation.y =
-        THREE.MathUtils.lerp(bodyGroup.rotation.y, targetSlideYaw, 0.22) + (p.spinoutTimer > 0 ? spinExtra - bodyGroup.rotation.y : 0);
       if (p.spinoutTimer > 0) {
         bodyGroup.rotation.y = p.spinoutTimer * 15;
+      } else if (p.trickTimer > 0) {
+        bodyGroup.rotation.y = (1 - p.trickTimer / 0.55) * Math.PI * 2;
+      } else {
+        bodyGroup.rotation.y = THREE.MathUtils.lerp(bodyGroup.rotation.y, targetSlideYaw, 0.22);
       }
 
-      const targetRoll = -(p.steer * 0.1 + p.driftDir * 0.12);
+      const targetRoll = -(p.steer * 0.11 + p.driftDir * 0.13);
       bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, targetRoll, 0.2);
 
-      // Driver lean, head bob & celebratory arms on jumps/boosts
+      // Pitch along hills/ramps + Trick Jump nose-up flair
+      const targetPitch = p.trickTimer > 0 ? -0.35 * Math.sin((p.trickTimer / 0.55) * Math.PI) : p.slopePitch;
+      bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, 0.2);
+
+      // Driver lean, head bob & celebratory arms on jumps/boosts/tricks
       driverGroup.rotation.z = THREE.MathUtils.lerp(driverGroup.rotation.z, -p.steer * 0.22 - p.driftDir * 0.16, 0.2);
       headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, p.steer * 0.35, 0.2);
       headGroup.position.y = 1.32 + Math.sin(p.time * 14) * Math.min(0.05, Math.abs(p.speed) * 0.0012);
 
-      const armRaise = !p.isGrounded || p.isBoosting || p.spinoutTimer > 0 ? -1.1 : 0;
+      const armRaise = !p.isGrounded || p.isBoosting || p.spinoutTimer > 0 || p.trickTimer > 0 ? -1.15 : 0;
       leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, armRaise, 0.25);
       rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, armRaise, 0.25);
 
@@ -616,25 +677,27 @@ export function buildKartMesh(racer: RacerConfig, showBadge = true): KartVisualR
         ponytail.rotation.y = Math.sin(p.time * 15) * Math.min(0.35, Math.abs(p.speed) * 0.008);
       }
 
-      // Shrink scale (Lightning)
-      const targetScale = p.shrinkTimer > 0 ? 0.54 : 1.0;
-      const curScale = THREE.MathUtils.lerp(root.scale.x, targetScale, 0.15);
-      root.scale.setScalar(curScale);
+      // Shrink scale (Lightning) & Flat Squish (Thwomp!)
+      const targetXZ = p.shrinkTimer > 0 ? 0.54 : p.squishTimer > 0 ? 1.3 : 1.0;
+      const targetY = p.squishTimer > 0 ? 0.28 : p.shrinkTimer > 0 ? 0.54 : 1.0;
+      root.scale.x = THREE.MathUtils.lerp(root.scale.x, targetXZ, 0.2);
+      root.scale.z = THREE.MathUtils.lerp(root.scale.z, targetXZ, 0.2);
+      root.scale.y = THREE.MathUtils.lerp(root.scale.y, targetY, 0.24);
 
-      // Drift sparks
+      // Drift sparks (Blue -> Orange -> Purple/Pink Ultra!)
       if (p.driftTier > 0 && p.isGrounded) {
         const sparkColor =
           p.driftTier === 1 ? 0x38bdf8 :
-          p.driftTier === 2 ? 0xf97316 : 0xf472b6;
+          p.driftTier === 2 ? 0xf97316 : 0xe879f9;
         (sparkLeft.material as THREE.MeshBasicMaterial).color.setHex(sparkColor);
         (sparkRight.material as THREE.MeshBasicMaterial).color.setHex(sparkColor);
         sparkLeft.visible = true;
         sparkRight.visible = true;
-        const sc = 0.75 + p.driftTier * 0.28 + Math.sin(p.time * 40) * 0.2;
+        const sc = 0.78 + p.driftTier * 0.3 + Math.sin(p.time * 42) * 0.22;
         sparkLeft.scale.setScalar(sc);
         sparkRight.scale.setScalar(sc);
-        sparkLeft.rotation.y += p.dt * 12;
-        sparkRight.rotation.y -= p.dt * 12;
+        sparkLeft.rotation.y += p.dt * 14;
+        sparkRight.rotation.y -= p.dt * 14;
       } else {
         sparkLeft.visible = false;
         sparkRight.visible = false;
@@ -644,17 +707,17 @@ export function buildKartMesh(racer: RacerConfig, showBadge = true): KartVisualR
       flameLeft.visible = p.isBoosting;
       flameRight.visible = p.isBoosting;
       if (p.isBoosting) {
-        const fScale = 0.9 + Math.sin(p.time * 55) * 0.28;
+        const fScale = 0.95 + Math.sin(p.time * 58) * 0.3;
         flameLeft.scale.set(1, 1, fScale);
         flameRight.scale.set(1, 1, fScale);
       }
 
       // Super Star rainbow glow
       if (p.starTimer > 0) {
-        const hue = (p.time * 2.6) % 1;
+        const hue = (p.time * 2.8) % 1;
         for (const m of starMaterials) {
           m.emissive.setHSL(hue, 0.95, 0.45);
-          m.emissiveIntensity = 0.85;
+          m.emissiveIntensity = 0.88;
         }
       } else if (p.hitFlash > 0) {
         const flash = Math.sin(p.time * 45) > 0 ? 0.5 : 0;

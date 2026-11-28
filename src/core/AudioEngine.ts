@@ -1,3 +1,64 @@
+import { TrackTheme } from '../data/tracks';
+
+const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo: number; wave: OscillatorType }> = {
+  mario_circuit: {
+    tempo: 152,
+    wave: 'triangle',
+    lead: [
+      523.25, 0, 659.25, 783.99, 0, 659.25, 587.33, 659.25,
+      698.46, 0, 880.0, 783.99, 0, 659.25, 587.33, 0,
+      523.25, 587.33, 659.25, 783.99, 1046.5, 0, 880.0, 783.99,
+      698.46, 659.25, 587.33, 493.88, 523.25, 0, 0, 0,
+    ],
+    bass: [
+      130.81, 196.0, 130.81, 196.0, 146.83, 220.0, 146.83, 220.0,
+      174.61, 220.0, 174.61, 220.0, 196.0, 246.94, 196.0, 146.83,
+    ],
+  },
+  koopa_beach: {
+    tempo: 146,
+    wave: 'sine',
+    lead: [
+      587.33, 0, 739.99, 880.0, 739.99, 0, 659.25, 587.33,
+      493.88, 587.33, 739.99, 0, 659.25, 0, 587.33, 0,
+      783.99, 0, 880.0, 987.77, 880.0, 739.99, 659.25, 587.33,
+      659.25, 739.99, 880.0, 0, 587.33, 0, 0, 0,
+    ],
+    bass: [
+      146.83, 220.0, 146.83, 220.0, 123.47, 185.0, 123.47, 185.0,
+      196.0, 246.94, 196.0, 246.94, 164.81, 220.0, 146.83, 196.0,
+    ],
+  },
+  bowsers_castle: {
+    tempo: 160,
+    wave: 'sawtooth',
+    lead: [
+      293.66, 0, 349.23, 329.63, 293.66, 0, 440.0, 415.3,
+      392.0, 0, 349.23, 329.63, 293.66, 261.63, 293.66, 0,
+      440.0, 0, 466.16, 440.0, 392.0, 349.23, 329.63, 293.66,
+      261.63, 293.66, 329.63, 349.23, 293.66, 0, 0, 0,
+    ],
+    bass: [
+      73.42, 73.42, 87.31, 82.41, 73.42, 73.42, 110.0, 103.83,
+      98.0, 98.0, 87.31, 82.41, 73.42, 65.41, 73.42, 110.0,
+    ],
+  },
+  rainbow_road: {
+    tempo: 164,
+    wave: 'square',
+    lead: [
+      659.25, 783.99, 987.77, 1318.51, 987.77, 783.99, 659.25, 783.99,
+      587.33, 739.99, 880.0, 1174.66, 880.0, 739.99, 587.33, 739.99,
+      523.25, 659.25, 783.99, 1046.5, 1174.66, 1046.5, 987.77, 783.99,
+      880.0, 987.77, 1174.66, 1318.51, 1046.5, 0, 783.99, 0,
+    ],
+    bass: [
+      164.81, 246.94, 164.81, 246.94, 146.83, 220.0, 146.83, 220.0,
+      130.81, 196.0, 130.81, 196.0, 146.83, 220.0, 196.0, 246.94,
+    ],
+  },
+};
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -8,12 +69,15 @@ export class AudioEngine {
 
   private bgmTimer: number | null = null;
   private bgmStep = 0;
-  private bgmTempo = 148;
+  private bgmTempo = 152;
+  private bgmTheme: TrackTheme = 'mario_circuit';
   private starMode = false;
 
   public unlock() {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.setupEngineSynth();
@@ -59,7 +123,6 @@ export class AudioEngine {
     this.engineFilter = filter;
     this.engineGain = gain;
 
-    // Tire screech filtered white noise
     const bufSize = this.ctx.sampleRate * 1;
     const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
@@ -91,23 +154,26 @@ export class AudioEngine {
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
       return;
     }
-    const clamped = Math.max(0, Math.min(1.5, speedRatio));
-    const targetFreq = 58 + clamped * 118 + (isBoosting ? 35 : 0);
+    const clamped = Math.max(0, Math.min(1.8, speedRatio));
+    const targetFreq = 58 + clamped * 118 + (isBoosting ? 38 : 0);
     this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(220 + clamped * 480 + (isBoosting ? 240 : 0), now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.045 + clamped * 0.03, now, 0.06);
-    this.screechGain.gain.setTargetAtTime(isDrifting && clamped > 0.35 ? 0.032 : 0, now, 0.04);
+    this.engineFilter.frequency.setTargetAtTime(220 + clamped * 500 + (isBoosting ? 260 : 0), now, 0.06);
+    this.engineGain.gain.setTargetAtTime(0.042 + clamped * 0.028, now, 0.06);
+    this.screechGain.gain.setTargetAtTime(isDrifting && clamped > 0.35 ? 0.03 : 0, now, 0.04);
   }
 
-  public startMusic(finalLap = false) {
-    this.bgmTempo = finalLap ? 174 : 148;
+  public startMusic(theme: TrackTheme = 'mario_circuit', finalLap = false) {
+    this.bgmTheme = theme;
+    const base = TRACK_MELODIES[theme].tempo;
+    this.bgmTempo = finalLap ? Math.round(base * 1.18) : base;
     if (this.bgmTimer !== null) return;
     this.bgmStep = 0;
     this.scheduleNextBeat();
   }
 
   public setFinalLapMusic() {
-    this.bgmTempo = 176;
+    const base = TRACK_MELODIES[this.bgmTheme].tempo;
+    this.bgmTempo = Math.round(base * 1.18);
   }
 
   public setStarMusic(active: boolean) {
@@ -123,7 +189,8 @@ export class AudioEngine {
   }
 
   private scheduleNextBeat() {
-    const stepMs = (60 / this.bgmTempo / 2) * 1000;
+    const tempo = this.starMode ? 196 : this.bgmTempo;
+    const stepMs = (60 / tempo / 2) * 1000;
     this.bgmTimer = window.setTimeout(() => {
       this.playBgmNote();
       if (this.bgmTimer !== null) this.scheduleNextBeat();
@@ -134,39 +201,30 @@ export class AudioEngine {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
 
-    // Upbeat Mario Kart-style bouncy major melody & bassline
-    const normalMelody = [
-      523.25, 0, 659.25, 783.99, 0, 659.25, 587.33, 659.25,
-      698.46, 0, 880.0, 783.99, 0, 659.25, 587.33, 0,
-      523.25, 587.33, 659.25, 783.99, 1046.5, 0, 880.0, 783.99,
-      698.46, 659.25, 587.33, 493.88, 523.25, 0, 0, 0,
-    ];
-    const normalBass = [
-      130.81, 196.0, 130.81, 196.0, 146.83, 220.0, 146.83, 220.0,
-      174.61, 220.0, 174.61, 220.0, 196.0, 246.94, 196.0, 146.83,
-    ];
     const starMelody = [
       523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1174.66, 1046.5,
       587.33, 739.99, 880.0, 1174.66, 880.0, 1174.66, 1318.5, 1174.66,
     ];
+    const themeData = TRACK_MELODIES[this.bgmTheme];
 
     const step = this.bgmStep++;
     const leadFreq = this.starMode
       ? starMelody[step % starMelody.length]
-      : normalMelody[step % normalMelody.length];
-    const bassFreq = normalBass[step % normalBass.length];
+      : themeData.lead[step % themeData.lead.length];
+    const bassFreq = themeData.bass[step % themeData.bass.length];
 
     if (leadFreq > 0) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = this.starMode ? 'square' : 'triangle';
+      osc.type = this.starMode ? 'square' : themeData.wave;
       osc.frequency.setValueAtTime(leadFreq, now);
-      g.gain.setValueAtTime(this.starMode ? 0.055 : 0.045, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      const vol = this.starMode ? 0.05 : themeData.wave === 'sawtooth' ? 0.032 : 0.044;
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
       osc.connect(g);
       g.connect(this.ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.17);
+      osc.stop(now + 0.16);
     }
 
     if (step % 2 === 0) {
@@ -174,12 +232,12 @@ export class AudioEngine {
       const bG = this.ctx.createGain();
       bOsc.type = 'sine';
       bOsc.frequency.setValueAtTime(bassFreq, now);
-      bG.gain.setValueAtTime(0.06, now);
-      bG.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      bG.gain.setValueAtTime(0.055, now);
+      bG.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       bOsc.connect(bG);
       bG.connect(this.ctx.destination);
       bOsc.start(now);
-      bOsc.stop(now + 0.19);
+      bOsc.stop(now + 0.18);
     }
   }
 
@@ -208,7 +266,38 @@ export class AudioEngine {
   }
 
   public playBoost() {
-    this.playTone(320, 0.28, 'sawtooth', 0.1, 920);
+    this.playTone(320, 0.28, 'sawtooth', 0.1, 960);
+  }
+
+  public playDriftTier(tier: number) {
+    const f = tier === 1 ? 660 : tier === 2 ? 880 : 1175;
+    this.playTone(f, 0.12, 'triangle', 0.09, f * 1.25);
+  }
+
+  public playTrick() {
+    this.playTone(587.33, 0.08, 'square', 0.08);
+    window.setTimeout(() => this.playTone(880, 0.16, 'square', 0.09, 1174.66), 65);
+  }
+
+  public playSlipstream() {
+    this.playTone(280, 0.32, 'sine', 0.09, 780);
+  }
+
+  public playSuperHorn() {
+    this.playTone(261.63, 0.42, 'sawtooth', 0.13, 392);
+    this.playTone(329.63, 0.42, 'square', 0.1, 523.25);
+  }
+
+  public playBulletBill() {
+    this.playTone(140, 0.48, 'sawtooth', 0.13, 420);
+  }
+
+  public playShieldBlock() {
+    this.playTone(920, 0.1, 'triangle', 0.1, 420);
+  }
+
+  public playSquish() {
+    this.playTone(150, 0.25, 'sawtooth', 0.14, 48);
   }
 
   public playHop() {

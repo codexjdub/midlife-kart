@@ -1,47 +1,62 @@
-import { RACERS, RacerConfig } from '../data/racers';
+import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { TRACKS, TrackConfig } from '../data/tracks';
 import { RaceResultEntry } from '../core/GameEngine';
 import { formatTime, ordinalSuffix } from './HUD';
 
-export type GameMode = 'grand_prix' | 'single_race';
+export type GameMode = 'grand_prix' | 'vs_race' | 'time_trial';
 
 export interface SavedRecords {
   bestLaps: Record<string, number>;
-  trophies: Record<string, 'gold' | 'silver' | 'bronze'>; // keyed by '50' | '100' | '150'
+  bestTotals: Record<string, number>;
+  trophies: Record<string, 'gold' | 'silver' | 'bronze'>; // keyed by '50' | '100' | '150' | '200'
 }
 
 export function loadRecords(): SavedRecords {
   try {
-    const raw = localStorage.getItem('midlife_kart_records_v1');
-    if (raw) return JSON.parse(raw);
+    const raw = localStorage.getItem('midlife_kart_records_v2');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        bestLaps: parsed.bestLaps ?? {},
+        bestTotals: parsed.bestTotals ?? {},
+        trophies: parsed.trophies ?? {},
+      };
+    }
   } catch {
     // ignore storage errors
   }
-  return { bestLaps: {}, trophies: {} };
+  return { bestLaps: {}, bestTotals: {}, trophies: {} };
 }
 
 export function saveRecords(rec: SavedRecords) {
   try {
-    localStorage.setItem('midlife_kart_records_v1', JSON.stringify(rec));
+    localStorage.setItem('midlife_kart_records_v2', JSON.stringify(rec));
   } catch {
     // ignore
   }
 }
 
 export interface MenuCallbacks {
-  onStartRace: (mode: GameMode, racer: RacerConfig, track: TrackConfig, cc: 50 | 100 | 150) => void;
+  onStartRace: (mode: GameMode, racer: RacerConfig, track: TrackConfig, cc: EngineClass) => void;
   onNextGrandPrixRace: () => void;
   onRestartCurrentRace: () => void;
   onReturnTitle: () => void;
   onToggleMute: () => boolean;
 }
 
+const TRACK_EMBLEMS: Record<string, string> = {
+  mario_circuit: '🍄',
+  koopa_beach: '🐢',
+  bowsers_castle: '🔥',
+  rainbow_road: '🌈',
+};
+
 export class Menus {
   private readonly root: HTMLElement;
   private readonly callbacks: MenuCallbacks;
 
   private mode: GameMode = 'grand_prix';
-  private selectedCC: 50 | 100 | 150 = 100;
+  private selectedCC: EngineClass = 100;
   private selectedRacer: RacerConfig = RACERS[0];
   private selectedTrack: TrackConfig = TRACKS[0];
 
@@ -62,7 +77,7 @@ export class Menus {
   public showTitle() {
     this.root.classList.remove('hidden');
     const records = loadRecords();
-    const trophyBadge = (cc: 50 | 100 | 150) => {
+    const trophyBadge = (cc: EngineClass) => {
       const t = records.trophies[String(cc)];
       if (t === 'gold') return '🏆';
       if (t === 'silver') return '🥈';
@@ -72,18 +87,20 @@ export class Menus {
 
     this.root.innerHTML = `
       <div class="screen title-screen">
-        <div class="title-card">
-          <div class="checkered-ribbon">MIDLIFE GRAND PRIX SERIES</div>
-          <h1 class="game-logo">MIDLIFE <span>KART</span></h1>
-          <p class="game-subtitle">8 Unhinged Middle-Aged Legends • Classic Drift, Shells &amp; Chaos</p>
+        <div class="title-card mk-title-card">
+          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ARCADE KART EDITION</div>
+          <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
+          <p class="game-subtitle">Classic Mario Kart Tracks, Drift &amp; Items • Starring 8 Middle-Aged Legends</p>
 
-          <div class="cc-selector" role="group" aria-label="Engine Class">
-            ${([50, 100, 150] as const)
+          <div class="cc-selector cc-4" role="group" aria-label="Engine Class">
+            ${([50, 100, 150, 200] as const)
               .map(
                 (cc) => `
-              <button class="cc-btn ${this.selectedCC === cc ? 'active' : ''}" data-cc="${cc}">
+              <button class="cc-btn ${this.selectedCC === cc ? 'active' : ''} ${cc === 200 ? 'cc-200' : ''}" data-cc="${cc}">
                 <span class="cc-val">${cc}cc</span>
-                <span class="cc-desc">${cc === 50 ? 'Cruisin’' : cc === 100 ? 'Classic' : 'Unhinged'} ${trophyBadge(cc)}</span>
+                <span class="cc-desc">${
+                  cc === 50 ? 'Cruisin’' : cc === 100 ? 'Classic' : cc === 150 ? 'Pro' : 'Frantic!'
+                } ${trophyBadge(cc)}</span>
               </button>
             `,
               )
@@ -91,8 +108,9 @@ export class Menus {
           </div>
 
           <div class="title-actions">
-            <button id="btn-mode-gp" class="btn-primary btn-lg">🏆 Grand Prix (4-Track Cup)</button>
-            <button id="btn-mode-single" class="btn-secondary btn-lg">🏁 Single Race</button>
+            <button id="btn-mode-gp" class="btn-primary btn-lg">🏆 Grand Prix</button>
+            <button id="btn-mode-vs" class="btn-secondary btn-lg">🏁 VS Race</button>
+            <button id="btn-mode-tt" class="btn-secondary btn-lg">⏱ Time Trials</button>
           </div>
 
           <div class="roster-strip">
@@ -100,7 +118,7 @@ export class Menus {
           </div>
 
           <div class="title-footer">
-            <span><strong>WASD / Arrows</strong> Drive • <strong>Space</strong> Hop &amp; Drift • <strong>E / Shift</strong> Use Item • <strong>R</strong> Rear View</span>
+            <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View</span>
             <button id="btn-title-mute" class="btn-ghost">🔊 Sound</button>
           </div>
         </div>
@@ -109,7 +127,7 @@ export class Menus {
 
     this.root.querySelectorAll('.cc-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.selectedCC = Number((btn as HTMLElement).dataset.cc) as 50 | 100 | 150;
+        this.selectedCC = Number((btn as HTMLElement).dataset.cc) as EngineClass;
         this.showTitle();
       });
     });
@@ -119,8 +137,13 @@ export class Menus {
       this.showCharacterSelect();
     });
 
-    this.root.querySelector('#btn-mode-single')!.addEventListener('click', () => {
-      this.mode = 'single_race';
+    this.root.querySelector('#btn-mode-vs')!.addEventListener('click', () => {
+      this.mode = 'vs_race';
+      this.showCharacterSelect();
+    });
+
+    this.root.querySelector('#btn-mode-tt')!.addEventListener('click', () => {
+      this.mode = 'time_trial';
       this.showCharacterSelect();
     });
 
@@ -134,6 +157,13 @@ export class Menus {
   public showCharacterSelect() {
     this.root.classList.remove('hidden');
     const r = this.selectedRacer;
+
+    const modeTitle =
+      this.mode === 'grand_prix'
+        ? 'Mushroom Cup Grand Prix (4 Tracks)'
+        : this.mode === 'time_trial'
+          ? 'Time Trials (3 Starting Mushrooms)'
+          : 'VS Race';
 
     const statBar = (label: string, val: number, col: string) => `
       <div class="stat-row">
@@ -151,8 +181,8 @@ export class Menus {
           <div class="panel-header">
             <button id="btn-back-title" class="btn-ghost">← Back</button>
             <div>
-              <h2>SELECT YOUR RACER</h2>
-              <p class="panel-sub">${this.mode === 'grand_prix' ? '4-Track Grand Prix Cup' : 'Single Race'} • ${this.selectedCC}cc</p>
+              <h2>SELECT DRIVER</h2>
+              <p class="panel-sub">${modeTitle} • ${this.selectedCC}cc</p>
             </div>
             <div class="header-spacer"></div>
           </div>
@@ -191,7 +221,7 @@ export class Menus {
               </div>
 
               <button id="btn-confirm-racer" class="btn-primary btn-lg full-w">
-                ${this.mode === 'grand_prix' ? '🏁 Start Grand Prix Cup →' : 'Choose Track →'}
+                ${this.mode === 'grand_prix' ? '🍄 Start Mushroom Cup →' : 'Choose Course →'}
               </button>
             </div>
           </div>
@@ -230,25 +260,31 @@ export class Menus {
       <div class="screen select-screen">
         <div class="panel-shell">
           <div class="panel-header">
-            <button id="btn-back-char" class="btn-ghost">← Racers</button>
+            <button id="btn-back-char" class="btn-ghost">← Drivers</button>
             <div>
-              <h2>SELECT TRACK</h2>
-              <p class="panel-sub">Racing as ${this.selectedRacer.name} (${this.selectedCC}cc)</p>
+              <h2>MUSHROOM CUP COURSES</h2>
+              <p class="panel-sub">${this.mode === 'time_trial' ? 'Time Trials' : 'VS Race'} • ${this.selectedRacer.name} (${this.selectedCC}cc)</p>
             </div>
             <div class="header-spacer"></div>
           </div>
 
           <div class="track-grid">
             ${TRACKS.map((t, idx) => {
-              const best = records.bestLaps[t.id];
+              const bestLap = records.bestLaps[t.id];
+              const bestTotal = records.bestTotals[t.id];
+              const emblem = TRACK_EMBLEMS[t.id] ?? '🏁';
               return `
                 <button class="track-card ${t.id === this.selectedTrack.id ? 'selected' : ''}" data-track="${t.id}" style="--accent:${t.accentColor}">
-                  <div class="track-num">TRACK ${idx + 1}</div>
+                  <div class="track-num">${emblem} COURSE ${idx + 1} • ${t.cupName.toUpperCase()}</div>
                   <h3>${t.name}</h3>
                   <p>${t.subtitle}</p>
                   <div class="track-meta">
                     <span>${t.difficulty}</span>
-                    <span>Best Lap: ${best ? formatTime(best) : '--:--.--'}</span>
+                    <span>${
+                      this.mode === 'time_trial'
+                        ? `Record: ${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
+                        : `Best Lap: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
+                    }</span>
                   </div>
                 </button>
               `;
@@ -276,7 +312,7 @@ export class Menus {
     });
 
     this.root.querySelector('#btn-start-single')!.addEventListener('click', () => {
-      this.callbacks.onStartRace('single_race', this.selectedRacer, this.selectedTrack, this.selectedCC);
+      this.callbacks.onStartRace(this.mode, this.selectedRacer, this.selectedTrack, this.selectedCC);
     });
   }
 
@@ -288,6 +324,7 @@ export class Menus {
     gpTotalRaces: number;
     gpScores: Map<string, number>;
     bestLap: number;
+    totalTime: number;
   }) {
     this.root.classList.remove('hidden');
     const playerRes = params.results.find((r) => r.isPlayer)!;
@@ -297,11 +334,21 @@ export class Menus {
       <div class="screen results-screen">
         <div class="panel-shell results-shell">
           <div class="results-banner">
-            <div class="results-place">#${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()} PLACE!</div>
+            <div class="results-place">${
+              params.mode === 'time_trial'
+                ? '⏱ TIME TRIAL'
+                : `#${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()} PLACE!`
+            }</div>
             <div>
               <h2>${params.track.name} — Finish</h2>
               <p class="panel-sub">
-                ${params.mode === 'grand_prix' ? `Grand Prix Race ${params.gpRaceIndex + 1} of ${params.gpTotalRaces}` : 'Single Race'}
+                ${
+                  params.mode === 'grand_prix'
+                    ? `Mushroom Cup Race ${params.gpRaceIndex + 1} of ${params.gpTotalRaces}`
+                    : params.mode === 'time_trial'
+                      ? `Total Time: ${formatTime(params.totalTime)}`
+                      : 'VS Race'
+                }
                 • Best Lap: ${formatTime(params.bestLap)}
               </p>
             </div>
@@ -332,7 +379,7 @@ export class Menus {
             ${
               params.mode === 'grand_prix'
                 ? `<button id="btn-res-next" class="btn-primary btn-lg">${
-                    isFinalGpRace ? '🏆 View Grand Prix Podium →' : '🏁 Next Track →'
+                    isFinalGpRace ? '🏆 View Mushroom Cup Podium →' : '🏁 Next Course →'
                   }</button>`
                 : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 Race Again</button>`
             }
@@ -353,20 +400,25 @@ export class Menus {
     });
   }
 
-  public showPodium(standings: { racer: RacerConfig; isPlayer: boolean; points: number }[], cc: 50 | 100 | 150) {
+  public showPodium(standings: { racer: RacerConfig; isPlayer: boolean; points: number }[], cc: EngineClass) {
     this.root.classList.remove('hidden');
     const top3 = standings.slice(0, 3);
     const playerIdx = standings.findIndex((s) => s.isPlayer);
+    const playerPts = standings[playerIdx]?.points ?? 0;
+    const stars = playerPts >= 60 ? '★★★' : playerPts >= 54 ? '★★' : playerIdx === 0 ? '★' : '';
     const trophyText =
-      playerIdx === 0 ? '🏆 GOLD TROPHY CHAMPION!' :
-      playerIdx === 1 ? '🥈 SILVER TROPHY WINNER!' :
-      playerIdx === 2 ? '🥉 BRONZE TROPHY FINISH!' :
-      `Finished #${playerIdx + 1} Overall — Time for More Coffee!`;
+      playerIdx === 0
+        ? `🏆 MUSHROOM CUP CHAMPION! ${stars}`
+        : playerIdx === 1
+          ? '🥈 SILVER TROPHY WINNER!'
+          : playerIdx === 2
+            ? '🥉 BRONZE TROPHY FINISH!'
+            : `Finished #${playerIdx + 1} Overall — Rematch Time!`;
 
     this.root.innerHTML = `
       <div class="screen results-screen">
         <div class="panel-shell podium-shell">
-          <div class="checkered-ribbon">MIDLIFE GRAND PRIX • ${cc}CC RESULTS</div>
+          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${cc}CC AWARD CEREMONY</div>
           <h2 class="podium-headline">${trophyText}</h2>
 
           <div class="podium-stage">

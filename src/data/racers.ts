@@ -231,6 +231,8 @@ export const RACERS: RacerConfig[] = [
   },
 ];
 
+export type EngineClass = 50 | 100 | 150 | 200;
+
 export interface PhysicsTuning {
   maxSpeed: number;
   accel: number;
@@ -239,14 +241,18 @@ export interface PhysicsTuning {
   weight: number;
 }
 
-export function getRacerPhysics(racer: RacerConfig, cc: 50 | 100 | 150): PhysicsTuning {
-  const ccScale = cc === 50 ? 0.84 : cc === 100 ? 1.0 : 1.16;
+export function getRacerPhysics(racer: RacerConfig, cc: EngineClass): PhysicsTuning {
+  const ccScale =
+    cc === 50 ? 0.84 :
+    cc === 100 ? 1.0 :
+    cc === 150 ? 1.16 :
+    1.34; // 200cc frantic Mario Kart mode!
   const s = racer.stats;
   return {
     maxSpeed: (46 + s.speed * 1.9) * ccScale,
-    accel: (25 + s.accel * 2.8) * ccScale,
-    handling: 1.85 + s.handling * 0.14,
-    driftTurnBonus: 0.55 + s.handling * 0.05,
+    accel: (26 + s.accel * 2.9) * ccScale,
+    handling: (1.92 + s.handling * 0.15) * (cc === 200 ? 1.12 : 1.0),
+    driftTurnBonus: (0.62 + s.handling * 0.055) * (cc === 200 ? 1.12 : 1.0),
     weight: 0.75 + s.weight * 0.15,
   };
 }

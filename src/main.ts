@@ -2,7 +2,7 @@ import './style.css';
 import { GameEngine, RaceResultEntry } from './core/GameEngine';
 import { HUD } from './ui/HUD';
 import { Menus, GameMode, loadRecords, saveRecords } from './ui/Menus';
-import { RACERS, RacerConfig } from './data/racers';
+import { RACERS, RacerConfig, EngineClass } from './data/racers';
 import { TRACKS, TrackConfig } from './data/tracks';
 
 const appRoot = document.getElementById('app')!;
@@ -10,7 +10,7 @@ const appRoot = document.getElementById('app')!;
 let currentMode: GameMode = 'grand_prix';
 let currentRacer: RacerConfig = RACERS[0];
 let currentTrack: TrackConfig = TRACKS[0];
-let currentCC: 50 | 100 | 150 = 100;
+let currentCC: EngineClass = 100;
 let gpRaceIndex = 0;
 let gpScores = new Map<string, number>();
 
@@ -19,8 +19,8 @@ const engine = new GameEngine(
   (snap) => {
     hud.update(snap);
   },
-  (results, bestLap) => {
-    handleRaceComplete(results, bestLap);
+  (results, bestLap, totalTime) => {
+    handleRaceComplete(results, bestLap, totalTime);
   },
 );
 
@@ -38,7 +38,7 @@ const hud = new HUD(appRoot, {
   },
   onRestartRace: () => {
     hud.setPausedUI(false);
-    engine.startRace(currentTrack, currentRacer, currentCC);
+    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
   },
   onQuitToMenu: () => {
     hud.hide();
@@ -59,7 +59,7 @@ const menus = new Menus(appRoot, {
     }
     menus.hide();
     hud.show();
-    engine.startRace(currentTrack, currentRacer, currentCC);
+    engine.startRace(currentTrack, currentRacer, currentCC, mode === 'time_trial');
   },
   onNextGrandPrixRace: () => {
     if (gpRaceIndex + 1 < TRACKS.length) {
@@ -67,9 +67,8 @@ const menus = new Menus(appRoot, {
       currentTrack = TRACKS[gpRaceIndex];
       menus.hide();
       hud.show();
-      engine.startRace(currentTrack, currentRacer, currentCC);
+      engine.startRace(currentTrack, currentRacer, currentCC, false);
     } else {
-      // Show Grand Prix Trophy Podium & save trophy!
       const standings = RACERS.map((r) => ({
         racer: r,
         isPlayer: r.id === currentRacer.id,
@@ -93,7 +92,7 @@ const menus = new Menus(appRoot, {
   onRestartCurrentRace: () => {
     menus.hide();
     hud.show();
-    engine.startRace(currentTrack, currentRacer, currentCC);
+    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
   },
   onReturnTitle: () => {
     hud.hide();
@@ -107,18 +106,25 @@ const menus = new Menus(appRoot, {
   },
 });
 
-function handleRaceComplete(results: RaceResultEntry[], bestLap: number) {
-  // Save best lap record
+function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTime: number) {
+  const rec = loadRecords();
+  let changed = false;
   if (isFinite(bestLap) && bestLap > 5) {
-    const rec = loadRecords();
     const prev = rec.bestLaps[currentTrack.id];
     if (!prev || bestLap < prev) {
       rec.bestLaps[currentTrack.id] = bestLap;
-      saveRecords(rec);
+      changed = true;
     }
   }
+  if (currentMode === 'time_trial' && isFinite(totalTime) && totalTime > 15) {
+    const prevTotal = rec.bestTotals[currentTrack.id];
+    if (!prevTotal || totalTime < prevTotal) {
+      rec.bestTotals[currentTrack.id] = totalTime;
+      changed = true;
+    }
+  }
+  if (changed) saveRecords(rec);
 
-  // Accumulate Grand Prix points
   if (currentMode === 'grand_prix') {
     for (const entry of results) {
       gpScores.set(entry.racer.id, (gpScores.get(entry.racer.id) ?? 0) + entry.pointsAwarded);
@@ -134,6 +140,7 @@ function handleRaceComplete(results: RaceResultEntry[], bestLap: number) {
     gpTotalRaces: TRACKS.length,
     gpScores,
     bestLap,
+    totalTime,
   });
 }
 
