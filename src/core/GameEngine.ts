@@ -9,6 +9,7 @@ import { AIController } from '../entities/AIController';
 import { ItemManager } from '../entities/ItemManager';
 import { ParticleSystem } from '../effects/ParticleSystem';
 import { SkidMarkSystem } from '../effects/SkidMarkSystem';
+import { createEnvCubeTexture } from '../effects/WorldShaders';
 import { ChaseCamera } from '../effects/ChaseCamera';
 import { InputManager, ControlInput } from './InputManager';
 import { AudioEngine } from './AudioEngine';
@@ -51,6 +52,7 @@ export class GameEngine {
   private readonly rimLight: THREE.DirectionalLight;
 
   private spline!: TrackSpline;
+  private envCube: THREE.CubeTexture | null = null;
   private builtTrack: BuiltTrack | null = null;
   private itemManager: ItemManager | null = null;
   private particles: ParticleSystem | null = null;
@@ -161,6 +163,10 @@ export class GameEngine {
   }
 
   private clearRaceEntities() {
+    if (this.envCube) {
+      this.envCube.dispose();
+      this.envCube = null;
+    }
     if (this.builtTrack) {
       this.builtTrack.dispose();
       this.builtTrack = null;
@@ -215,9 +221,17 @@ export class GameEngine {
   private setupTrackAndKarts(track: TrackConfig, playerRacer: RacerConfig, cc: EngineClass, timeTrial: boolean) {
     this.clearRaceEntities();
 
-    // Sync 3-point lighting per track theme
+    // Sync 3-point lighting per track theme with natural realistic ground bounce
     this.hemiLight.color.setHex(track.ambientLight);
-    this.hemiLight.groundColor.setHex(track.groundColor);
+    this.hemiLight.groundColor.setHex(
+      track.id === 'mario_circuit'
+        ? 0x627864
+        : track.id === 'koopa_beach'
+          ? 0xcbb892
+          : track.id === 'bowsers_castle'
+            ? 0x9a3412
+            : 0x3b2f7a,
+    );
     this.hemiLight.intensity = track.id === 'bowsers_castle' ? 1.2 : 0.96;
     this.sunLight.color.setHex(track.sunColor);
     this.sunLight.intensity = track.sunIntensity * 1.15;
@@ -230,14 +244,16 @@ export class GameEngine {
     );
     this.rimLight.intensity = track.id === 'bowsers_castle' ? 0.95 : 0.72;
 
+    const envCube = createEnvCubeTexture(track.id);
+    this.envCube = envCube;
     this.spline = new TrackSpline(track);
-    this.builtTrack = buildTrackScene(this.spline, this.scene);
+    this.builtTrack = buildTrackScene(this.spline, this.scene, envCube);
     this.itemManager = new ItemManager(this.spline, this.scene, !timeTrial);
     this.particles = new ParticleSystem(this.scene);
     this.skidMarks = new SkidMarkSystem(this.scene, track.id === 'rainbow_road');
 
     if (timeTrial) {
-      const rig = buildKartMesh(playerRacer, false, 1);
+      const rig = buildKartMesh(playerRacer, false, 1, envCube);
       this.kartGroup.add(rig.root);
       const kart = new Kart(0, playerRacer, true, cc, rig);
       kart.placeAtStartGrid(this.spline, 0);
@@ -251,7 +267,7 @@ export class GameEngine {
 
       lineup.forEach((racer, idx) => {
         const isPlayer = racer.id === playerRacer.id;
-        const rig = buildKartMesh(racer, !isPlayer, idx + 1);
+        const rig = buildKartMesh(racer, !isPlayer, idx + 1, envCube);
         this.kartGroup.add(rig.root);
         const kart = new Kart(idx, racer, isPlayer, cc, rig);
         kart.placeAtStartGrid(this.spline, idx);

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { TrackSpline } from './TrackSpline';
 import { TrackConfig } from '../data/tracks';
+import {
+  createAtmosphericSkyMaterial,
+  createTropicalWaterMaterial,
+  createMoltenLavaMaterial,
+} from '../effects/WorldShaders';
 
 export interface BoostPadInstance {
   t: number;
@@ -57,327 +62,374 @@ export interface BuiltTrack {
   dispose: () => void;
 }
 
-// ==================== PROCEDURAL PBR TEXTURES ====================
+// ==================== HIGH-CRAFT PROCEDURAL TEXTURES ====================
 
-function createSkyTexture(topHex: string, bottomHex: string, theme: TrackConfig['id']): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, topHex);
-  grad.addColorStop(0.55, bottomHex);
-  grad.addColorStop(0.85, theme === 'rainbow_road' ? '#1e1b4b' : bottomHex);
-  grad.addColorStop(1, theme === 'bowsers_castle' ? '#9a3412' : bottomHex);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 512);
-
-  if (theme === 'rainbow_road') {
-    const neb1 = ctx.createRadialGradient(280, 190, 20, 280, 190, 320);
-    neb1.addColorStop(0, 'rgba(236, 72, 153, 0.32)');
-    neb1.addColorStop(0.5, 'rgba(99, 102, 241, 0.16)');
-    neb1.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = neb1;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    const neb2 = ctx.createRadialGradient(780, 210, 10, 780, 210, 280);
-    neb2.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
-    neb2.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = neb2;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    for (let i = 0; i < 950; i++) {
-      const x = Math.random() * 1024;
-      const y = Math.random() * 470;
-      const r = Math.random() * 1.7 + 0.4;
-      ctx.fillStyle = i % 6 === 0 ? '#fde047' : i % 9 === 0 ? '#f472b6' : i % 13 === 0 ? '#38bdf8' : '#ffffff';
-      ctx.globalAlpha = Math.random() * 0.7 + 0.3;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  } else if (theme === 'bowsers_castle') {
-    const glow = ctx.createLinearGradient(0, 240, 0, 512);
-    glow.addColorStop(0, 'rgba(234, 88, 12, 0)');
-    glow.addColorStop(0.6, 'rgba(234, 88, 12, 0.38)');
-    glow.addColorStop(1, 'rgba(251, 146, 60, 0.65)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 240, 1024, 272);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createGrassTexture(): THREE.CanvasTexture {
+function createOrganicGrassTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  // Soft stadium-mowed grass stripes + subtle grass blades + wildflowers
-  const stripe = 128;
-  for (let y = 0; y < 512; y += stripe) {
-    for (let x = 0; x < 512; x += stripe) {
-      ctx.fillStyle = (x / stripe + y / stripe) % 2 === 0 ? '#52c43a' : '#44b22f';
-      ctx.fillRect(x, y, stripe, stripe);
-    }
-  }
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(20,83,45,0.08)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 6);
-  }
-  // Cheerful Mario wildflowers
-  const flowers = ['#fef08a', '#ffffff', '#f472b6', '#38bdf8'];
-  for (let i = 0; i < 90; i++) {
-    ctx.fillStyle = flowers[i % flowers.length];
-    ctx.beginPath();
-    ctx.arc(Math.random() * 512, Math.random() * 512, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createMarioHillTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#4ade80');
-  grad.addColorStop(1, '#16a34a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Iconic Mario World vertical oval dark-green hill spots!
-  ctx.fillStyle = 'rgba(21, 128, 61, 0.55)';
-  for (let i = 0; i < 12; i++) {
-    const x = (i * 47 + 22) % 256;
-    const y = 60 + (i % 3) * 58;
-    ctx.beginPath();
-    ctx.ellipse(x, y, 12, 24, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createWaterTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#06b6d4';
+  ctx.fillStyle = '#479c30';
   ctx.fillRect(0, 0, 512, 512);
-  // Stylized tropical wave caustic bands
-  for (let i = 0; i < 65; i++) {
+
+  // Soft natural mottled meadow patches (organic turf, no fake checkerboard!)
+  for (let i = 0; i < 95; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const rx = 20 + Math.random() * 48;
-    const ry = 8 + Math.random() * 14;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(186,230,253,0.22)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(28, 28);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createLavaTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#7f1d1d';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 60; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 18 + Math.random() * 44;
+    const r = 24 + Math.random() * 54;
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    g.addColorStop(0, '#fef08a');
-    g.addColorStop(0.35, '#f97316');
-    g.addColorStop(0.75, '#dc2626');
-    g.addColorStop(1, 'rgba(127, 29, 29, 0)');
+    const col = i % 3 === 0 ? 'rgba(116, 198, 66, 0.24)' : i % 3 === 1 ? 'rgba(42, 114, 34, 0.24)' : 'rgba(148, 178, 56, 0.16)';
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Fine grass blade strokes
+  for (let i = 0; i < 2200; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(215, 245, 130, 0.14)' : 'rgba(22, 68, 22, 0.16)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 7);
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 22);
+  tex.repeat.set(28, 28);
+  tex.anisotropy = 2;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function createRoadTextures(config: TrackConfig): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+function createOrganicSandTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e7ca88';
+  ctx.fillRect(0, 0, 512, 512);
+  // Subtle wind-swept sand ripples
+  for (let y = 0; y < 512; y += 16) {
+    ctx.strokeStyle = 'rgba(195, 152, 82, 0.22)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const wy = y + Math.sin(x * 0.03 + y * 0.1) * 4;
+      if (x === 0) ctx.moveTo(x, wy);
+      else ctx.lineTo(x, wy);
+    }
+    ctx.stroke();
+  }
+  for (let i = 0; i < 2000; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,230,0.22)' : 'rgba(165,120,62,0.16)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 22);
+  tex.anisotropy = 2;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFoliageTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#1f6f2c';
+  ctx.fillRect(0, 0, 256, 256);
+  // Layered dappled sunlit leaf clusters
+  const shades = ['#14532d', '#166534', '#228b22', '#4ade80', '#84cc16'];
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = shades[i % shades.length];
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 10 + Math.random() * 12, 6 + Math.random() * 8, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBarkTexture(palm = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = palm ? '#8f6440' : '#5e3c24';
+  ctx.fillRect(0, 0, 128, 256);
+  if (palm) {
+    // Horizontal ringed palm bark ridges
+    for (let y = 0; y < 256; y += 14) {
+      ctx.fillStyle = 'rgba(56, 34, 18, 0.55)';
+      ctx.fillRect(0, y, 128, 4);
+      ctx.fillStyle = 'rgba(210, 170, 125, 0.25)';
+      ctx.fillRect(0, y + 4, 128, 3);
+    }
+  } else {
+    // Vertical rough oak bark grooves
+    for (let x = 0; x < 128; x += 6) {
+      ctx.fillStyle = x % 12 === 0 ? 'rgba(35, 20, 10, 0.45)' : 'rgba(130, 92, 60, 0.25)';
+      ctx.fillRect(x, 0, 3, 256);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPalmFrondTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Central sunlit yellow-green rachis spine
+  const spineGrad = ctx.createLinearGradient(0, 512, 0, 0);
+  spineGrad.addColorStop(0, '#65a30d');
+  spineGrad.addColorStop(1, '#a3e635');
+  ctx.strokeStyle = spineGrad;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(128, 508);
+  ctx.lineTo(128, 12);
+  ctx.stroke();
+
+  // Individual feathered tapered palm leaflets fanning along both sides!
+  for (let i = 0; i < 26; i++) {
+    const t = i / 25;
+    const y = 480 - t * 455;
+    const span = Math.sin(t * Math.PI * 0.88 + 0.14) * 116;
+    const droop = 22 + (1 - t) * 18;
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = i % 2 === 0 ? '#15803d' : '#16a34a';
+      ctx.beginPath();
+      ctx.moveTo(128, y + 6);
+      ctx.quadraticCurveTo(128 + side * span * 0.55, y - 14, 128 + side * span, y + droop);
+      ctx.quadraticCurveTo(128 + side * span * 0.5, y + 8, 128, y - 5);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildCurvedPalmFrondGeo(): THREE.BufferGeometry {
+  // Arched 3D curved frond plane (base at origin, curves outward along +Z and droops gracefully downward!)
+  const geo = new THREE.PlaneGeometry(3.2, 7.6, 2, 8);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i); // -3.8 (base) to +3.8 (tip)
+    const t = (y + 3.8) / 7.6; // 0..1
+    const zOut = t * 7.2;
+    const yArch = Math.sin(t * Math.PI * 0.72) * 1.95 - t * t * 1.45;
+    const vFold = -Math.abs(x) * 0.22; // realistic V-folded frond cross-section!
+    pos.setXYZ(i, x, yArch + vFold, zOut);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createStoneMasonryTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#3f3b4d';
+  ctx.fillRect(0, 0, 256, 256);
+  const rows = 8;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * 32;
+    for (let x = -32; x < 256; x += 64) {
+      const shade = 48 + ((r * 13 + x * 7) % 28);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade + 8})`;
+      ctx.fillRect(x + off + 3, r * rh + 3, 58, rh - 6);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(x + off + 3, r * rh + 3, 58, 3);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStadiumTierTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  // Realistic architectural shadowed concrete grandstand steps & metallic seating rows (NO cartoon polka dots!)
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, 512, 256);
+  for (let row = 0; row < 8; row++) {
+    const y = row * 32;
+    // Deep recessed step shadow
+    const grad = ctx.createLinearGradient(0, y, 0, y + 32);
+    grad.addColorStop(0, '#475569');
+    grad.addColorStop(0.28, '#94a3b8');
+    grad.addColorStop(0.75, '#e2e8f0');
+    grad.addColorStop(1, '#64748b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, y, 512, 32);
+    // Subtle dark seat backs + concrete aisle staircases
+    ctx.fillStyle = row % 2 === 0 ? '#1d4ed8' : '#dc2626';
+    for (let x = 12; x < 500; x += 22) {
+      if (x > 225 && x < 285) continue; // center concrete stairwell
+      ctx.fillRect(x, y + 10, 14, 10);
+    }
+  }
+  // Center stairway lines
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(228, 0, 56, 256);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(226, 0, 4, 256);
+  ctx.fillRect(282, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
 
-  const bCanvas = document.createElement('canvas');
-  bCanvas.width = 512;
-  bCanvas.height = 512;
-  const bctx = bCanvas.getContext('2d')!;
-  bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, 512, 512);
-
   if (config.id === 'rainbow_road') {
-    const bands = ['#ff3b5c', '#ff8c24', '#ffe033', '#22e56b', '#2ec4ff', '#8b5cf6', '#f472b6'];
+    const bands = ['#ff3358', '#ff8c1a', '#ffdf2b', '#1de96b', '#1ec8ff', '#8b5cf6', '#f472b6'];
     const bandW = 1024 / bands.length;
     bands.forEach((c, idx) => {
       ctx.fillStyle = c;
       ctx.fillRect(idx * bandW, 0, bandW + 2, 1024);
     });
-    // Glass prism lattice + diagonal shine + star sparkles
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 6;
+    // Translucent glass mosaic facet grid + bright metallic gold edge rails
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+    ctx.lineWidth = 5;
     for (let y = 0; y < 1024; y += 128) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(1024, y);
       ctx.stroke();
     }
-    for (let i = 0; i < 220; i++) {
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      const s = 4 + (i % 5) * 2;
-      ctx.fillRect(Math.random() * 960 + 32, Math.random() * 1024, s, s);
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      const s = 4 + (i % 4) * 2;
+      ctx.fillRect(Math.random() * 940 + 42, Math.random() * 1024, s, s);
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, 26, 1024);
-    ctx.fillRect(998, 0, 26, 1024);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(0, 0, 28, 1024);
+    ctx.fillRect(996, 0, 28, 1024);
   } else if (config.id === 'koopa_beach') {
-    ctx.fillStyle = '#e7c582';
+    ctx.fillStyle = '#dec082';
     ctx.fillRect(0, 0, 1024, 1024);
-    // Warm beach sand texture + tire groove tracks + subtle seashells
-    for (let i = 0; i < 1400; i++) {
-      const x = Math.random() * 1024;
-      const y = Math.random() * 1024;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(166,112,48,0.14)';
-      ctx.fillRect(x, y, 4, 4);
-      if (i < 2200) {
-        bctx.fillStyle = i % 2 === 0 ? '#969696' : '#6a6a6a';
-        bctx.fillRect(x * 0.5, y * 0.5, 3, 3);
-      }
+    // Warm compacted damp beach track with subtle tire tracks & natural sand grain
+    const dampL = ctx.createLinearGradient(0, 0, 160, 0);
+    dampL.addColorStop(0, 'rgba(145, 102, 52, 0.32)');
+    dampL.addColorStop(1, 'rgba(145, 102, 52, 0)');
+    ctx.fillStyle = dampL;
+    ctx.fillRect(0, 0, 160, 1024);
+    const dampR = ctx.createLinearGradient(864, 0, 1024, 0);
+    dampR.addColorStop(0, 'rgba(145, 102, 52, 0)');
+    dampR.addColorStop(1, 'rgba(145, 102, 52, 0.32)');
+    ctx.fillStyle = dampR;
+    ctx.fillRect(864, 0, 160, 1024);
+
+    for (let i = 0; i < 2800; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,235,0.22)' : 'rgba(150,104,48,0.18)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 4, 4);
     }
-    // Packed racing groove lines
-    ctx.fillStyle = 'rgba(180, 128, 64, 0.22)';
-    ctx.fillRect(210, 0, 110, 1024);
-    ctx.fillRect(704, 0, 110, 1024);
+    ctx.fillStyle = 'rgba(165, 118, 56, 0.24)';
+    ctx.fillRect(220, 0, 110, 1024);
+    ctx.fillRect(694, 0, 110, 1024);
     ctx.fillStyle = 'rgba(255,255,255,0.82)';
-    ctx.fillRect(18, 0, 18, 1024);
-    ctx.fillRect(988, 0, 18, 1024);
+    ctx.fillRect(16, 0, 18, 1024);
+    ctx.fillRect(990, 0, 18, 1024);
   } else if (config.id === 'bowsers_castle') {
-    // Rich stone castle blocks with beveled mortar + glowing fiery runes/edges
-    ctx.fillStyle = '#3b3647';
+    // Weathered Gothic fortress stone slab bridge with subtle lava edge glow!
+    ctx.fillStyle = '#332f3e';
     ctx.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 900; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 6, 6);
-    }
-    ctx.strokeStyle = '#18151f';
-    ctx.lineWidth = 10;
-    bctx.strokeStyle = '#303030';
-    bctx.lineWidth = 6;
     for (let row = 0; row < 8; row++) {
       const y = row * 128;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(1024, y);
-      ctx.stroke();
-      bctx.beginPath();
-      bctx.moveTo(0, y * 0.5);
-      bctx.lineTo(512, y * 0.5);
-      bctx.stroke();
-      const offset = (row % 2) * 128;
-      for (let x = offset; x < 1024; x += 256) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y + 128);
-        ctx.stroke();
-        bctx.beginPath();
-        bctx.moveTo(x * 0.5, y * 0.5);
-        bctx.lineTo(x * 0.5, (y + 128) * 0.5);
-        bctx.stroke();
+      const off = (row % 2) * 128;
+      for (let x = -128; x < 1024; x += 256) {
+        const shade = 44 + ((row * 19 + x * 5) % 24);
+        ctx.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade + 10})`;
+        ctx.fillRect(x + off + 6, y + 6, 244, 116);
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x + off + 6, y + 6, 244, 6);
       }
     }
-    // Glowing molten orange edge strips & metallic studs
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(16, 0, 24, 1024);
-    ctx.fillRect(984, 0, 24, 1024);
+    // Fiery molten edge trims & bronze centerline markers
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(14, 0, 26, 1024);
+    ctx.fillRect(984, 0, 26, 1024);
     ctx.fillStyle = '#fb923c';
     for (let y = 40; y < 1024; y += 256) {
-      ctx.fillRect(496, y, 32, 124);
+      ctx.fillRect(498, y, 28, 122);
     }
   } else {
-    // High-detail Mario Circuit asphalt with mineral grain + dual racing-line tire wear!
-    ctx.fillStyle = '#47505c';
+    // Realistic Mario Kart 8 weathered racing tarmac with aggregate grain, rubber grooves & edge AO!
+    ctx.fillStyle = '#3d4550';
     ctx.fillRect(0, 0, 1024, 1024);
-    // Darker dual racing-line grooves
-    const grooveL = ctx.createLinearGradient(160, 0, 380, 0);
-    grooveL.addColorStop(0, 'rgba(15,23,42,0)');
-    grooveL.addColorStop(0.5, 'rgba(15,23,42,0.18)');
-    grooveL.addColorStop(1, 'rgba(15,23,42,0)');
-    ctx.fillStyle = grooveL;
-    ctx.fillRect(160, 0, 220, 1024);
 
-    const grooveR = ctx.createLinearGradient(644, 0, 864, 0);
-    grooveR.addColorStop(0, 'rgba(15,23,42,0)');
-    grooveR.addColorStop(0.5, 'rgba(15,23,42,0.18)');
-    grooveR.addColorStop(1, 'rgba(15,23,42,0)');
-    ctx.fillStyle = grooveR;
-    ctx.fillRect(644, 0, 220, 1024);
+    // Subtle edge ambient occlusion near curbs
+    const aoL = ctx.createLinearGradient(0, 0, 120, 0);
+    aoL.addColorStop(0, 'rgba(15, 23, 42, 0.35)');
+    aoL.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = aoL;
+    ctx.fillRect(0, 0, 120, 1024);
+    const aoR = ctx.createLinearGradient(904, 0, 1024, 0);
+    aoR.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    aoR.addColorStop(1, 'rgba(15, 23, 42, 0.35)');
+    ctx.fillStyle = aoR;
+    ctx.fillRect(904, 0, 120, 1024);
 
-    // Asphalt mineral speckle + bump noise
-    for (let i = 0; i < 1600; i++) {
-      const x = Math.random() * 1024;
-      const y = Math.random() * 1024;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-      ctx.fillRect(x, y, 4, 4);
-      if (i < 900) {
-        bctx.fillStyle = i % 2 === 0 ? '#9c9c9c' : '#646464';
-        bctx.fillRect(x * 0.5, y * 0.5, 2, 2);
-      }
+    // Dual racing-line rubber wear marks
+    for (const gx of [255, 769]) {
+      const gg = ctx.createLinearGradient(gx - 120, 0, gx + 120, 0);
+      gg.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      gg.addColorStop(0.5, 'rgba(15, 23, 42, 0.24)');
+      gg.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = gg;
+      ctx.fillRect(gx - 120, 0, 240, 1024);
     }
-    // Crisp white road edges + glowing golden dashed center line
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(22, 0, 24, 1024);
-    ctx.fillRect(978, 0, 24, 1024);
-    ctx.fillStyle = '#fde047';
+
+    // Fine mineral tarmac aggregate speckle
+    for (let i = 0; i < 4200; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.11)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    }
+    // Crisp painted white shoulder lines + weathered yellow center dashes
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(24, 0, 22, 1024);
+    ctx.fillRect(978, 0, 22, 1024);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
     for (let y = 40; y < 1024; y += 256) {
-      ctx.fillRect(498, y, 28, 136);
+      ctx.fillRect(498, y, 26, 132);
     }
   }
 
-  const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
-  map.colorSpace = THREE.SRGBColorSpace;
-
-  const bump = new THREE.CanvasTexture(bCanvas);
-  bump.wrapS = THREE.RepeatWrapping;
-  bump.wrapT = THREE.RepeatWrapping;
-  return { map, bump };
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createCurbTexture(colA: string, colB: string): THREE.CanvasTexture {
@@ -389,12 +441,15 @@ function createCurbTexture(colA: string, colB: string): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
   ctx.fillStyle = colB;
   ctx.fillRect(0, 128, 128, 128);
-  // Subtle bevel shadow & highlight along curb edge
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(0, 0, 14, 256);
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  ctx.fillRect(114, 0, 14, 256);
-
+  // Subtle rubber scuffing + 3D concrete curb bevel shading
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(0, 0, 16, 256);
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
+  ctx.fillRect(112, 0, 16, 256);
+  for (let i = 0; i < 320; i++) {
+    ctx.fillStyle = 'rgba(0,0,0,0.07)';
+    ctx.fillRect(Math.random() * 128, Math.random() * 256, 6, 3);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -412,18 +467,20 @@ function createGuardRailTexture(theme: TrackConfig['id']): THREE.CanvasTexture {
     ctx.fillStyle = '#334155';
     ctx.fillRect(0, 0, 512, 128);
     ctx.fillStyle = '#1e293b';
-    for (let x = 0; x < 512; x += 64) {
-      ctx.fillRect(x, 0, 32, 36);
-    }
-    ctx.fillStyle = '#f97316';
+    for (let x = 0; x < 512; x += 64) ctx.fillRect(x, 0, 32, 34);
+    ctx.fillStyle = '#ea580c';
     ctx.fillRect(0, 96, 512, 16);
   } else if (theme === 'koopa_beach') {
-    ctx.fillStyle = '#f8fafc';
+    // Natural bleached beach driftwood fence slats + blue nautical rope trim
+    ctx.fillStyle = '#d6c19e';
     ctx.fillRect(0, 0, 512, 128);
-    ctx.fillStyle = '#06b6d4';
-    ctx.fillRect(0, 0, 512, 34);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, 92, 512, 22);
+    for (let x = 0; x < 512; x += 32) {
+      ctx.fillStyle = x % 64 === 0 ? 'rgba(120,86,46,0.22)' : 'rgba(255,255,255,0.16)';
+      ctx.fillRect(x, 0, 28, 128);
+    }
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 12, 512, 16);
+    ctx.fillRect(0, 96, 512, 16);
   } else if (theme === 'rainbow_road') {
     const grad = ctx.createLinearGradient(0, 0, 512, 0);
     grad.addColorStop(0, '#fde047');
@@ -432,20 +489,24 @@ function createGuardRailTexture(theme: TrackConfig['id']): THREE.CanvasTexture {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 128);
   } else {
-    // Classic Mario Kart red/white/blue sponsor racing barrier!
-    ctx.fillStyle = '#ffffff';
+    // Sleek FIA / Mario Kart 8 modern racing sponsor barrier!
+    const bg = ctx.createLinearGradient(0, 0, 0, 128);
+    bg.addColorStop(0, '#f8fafc');
+    bg.addColorStop(0.85, '#e2e8f0');
+    bg.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 512, 128);
     ctx.fillStyle = '#dc2626';
-    ctx.fillRect(0, 0, 256, 42);
-    ctx.fillStyle = '#2563eb';
-    ctx.fillRect(256, 0, 256, 42);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 104, 512, 24);
-    ctx.font = '900 38px system-ui, sans-serif';
+    ctx.fillRect(0, 0, 256, 30);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(256, 0, 256, 30);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 108, 512, 20);
+    ctx.font = '900 34px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#1e293b';
-    ctx.fillText('★ MIDLIFE GRAND PRIX ★', 256, 74);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText('MIDLIFE GRAND PRIX', 256, 70);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
@@ -465,7 +526,6 @@ function createChevronSignTexture(neon = false): THREE.CanvasTexture {
   ctx.strokeStyle = neon ? '#f472b6' : '#facc15';
   ctx.lineWidth = 8;
   ctx.strokeRect(4, 4, 248, 120);
-
   ctx.strokeStyle = neon ? '#38bdf8' : '#facc15';
   ctx.lineWidth = 18;
   ctx.lineCap = 'round';
@@ -494,7 +554,6 @@ function createBoostTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, '#ef4444');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 256);
-
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 15;
   ctx.lineCap = 'round';
@@ -506,7 +565,6 @@ function createBoostTexture(): THREE.CanvasTexture {
     ctx.lineTo(106, y + 26);
     ctx.stroke();
   }
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -536,30 +594,52 @@ function createBannerTexture(title: string): THREE.CanvasTexture {
   canvas.width = 1024;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
-  grad.addColorStop(0, '#dc2626');
-  grad.addColorStop(0.5, '#facc15');
-  grad.addColorStop(1, '#2563eb');
+  // Modern brushed metallic dark-slate Mario Kart 8 LED scoreboard arch!
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#1e293b');
+  grad.addColorStop(0.5, '#0f172a');
+  grad.addColorStop(1, '#1e293b');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 256);
 
+  // Vibrant racing accent bars + checkered trim
+  ctx.fillStyle = '#e62429';
+  ctx.fillRect(0, 0, 1024, 20);
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(0, 236, 1024, 20);
   for (let x = 0; x < 1024; x += 32) {
     ctx.fillStyle = (x / 32) % 2 === 0 ? '#ffffff' : '#0f172a';
-    ctx.fillRect(x, 0, 32, 28);
-    ctx.fillRect(x, 228, 32, 28);
+    ctx.fillRect(x, 20, 32, 16);
+    ctx.fillRect(x, 220, 32, 16);
   }
 
-  ctx.font = '900 92px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 88px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 18;
-  ctx.strokeStyle = '#ffffff';
-  ctx.strokeText(title.toUpperCase(), 512, 132, 920);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillText(title.toUpperCase(), 512, 132, 920);
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(title.toUpperCase(), 512, 130, 920);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStartGridBoxTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(16, 118);
+  ctx.lineTo(16, 18);
+  ctx.lineTo(112, 18);
+  ctx.lineTo(112, 118);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -595,7 +675,108 @@ function createQBlockTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// ==================== GEOMETRY RIBBON BUILDERS ====================
+// ==================== 3D UNDULATING TERRAIN & GEOMETRY BUILDERS ====================
+
+function buildUndulatingTerrain(
+  spline: TrackSpline,
+  theme: 'mario_circuit' | 'koopa_beach',
+  disposables: { dispose: () => void }[],
+): THREE.Mesh {
+  const size = theme === 'koopa_beach' ? 680 : 1280;
+  const segs = 48;
+  const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+  geo.rotateX(-Math.PI / 2);
+
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const tmpPt = new THREE.Vector3();
+  const cCol = new THREE.Color();
+
+  // Offset terrain to surround the track center (110, 0, -10)
+  const centerX = 110;
+  const centerZ = -10;
+
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + centerX;
+    const wz = pos.getZ(i) + centerZ;
+    pos.setX(i, wx);
+    pos.setZ(i, wz);
+
+    // Measure distance from track spline (sample every 6th frame for fast generation!)
+    let minDistSq = Infinity;
+    let nearestY = 0;
+    for (let f = 0; f < spline.frames.length; f += 6) {
+      const fp = spline.frames[f].position;
+      const dx = wx - fp.x;
+      const dz = wz - fp.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        nearestY = fp.y;
+      }
+    }
+    const dist = Math.sqrt(minDistSq);
+    const roadClearance = spline.config.defaultHalfWidth + 19;
+
+    // Smooth blend factor: 0 near road -> 1 out in rolling countryside / cliffs!
+    const hillBlend = THREE.MathUtils.smoothstep(dist, roadClearance, roadClearance + 75);
+
+    if (theme === 'mario_circuit') {
+      // Multi-octave rolling Mario countryside hills + dramatic outer mountain ridge!
+      const hWave =
+        Math.sin(wx * 0.011 + 0.5) * Math.cos(wz * 0.012 - 0.3) * 26 +
+        Math.sin(wx * 0.025 - wz * 0.019) * 12 +
+        Math.cos(wx * 0.006 + wz * 0.007) * 22;
+      const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
+      const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 270, 560) * 62;
+      const finalY = THREE.MathUtils.lerp(nearestY - 0.4, Math.max(0.5, hWave + 18 + rimRidge), hillBlend);
+      pos.setY(i, finalY);
+
+      // Natural vertex color blending: rich emerald meadow -> warm sunlit ridge -> misty green-grey peaks
+      const elev = THREE.MathUtils.clamp(finalY / 80, 0, 1);
+      cCol.setRGB(
+        THREE.MathUtils.lerp(0.86, 1.05, elev),
+        THREE.MathUtils.lerp(0.95, 1.04, elev),
+        THREE.MathUtils.lerp(0.82, 0.92, elev),
+      );
+      colors[i * 3] = cCol.r;
+      colors[i * 3 + 1] = cCol.g;
+      colors[i * 3 + 2] = cCol.b;
+    } else {
+      // Koopa Beach: gently undulating warm sandy island sloping smoothly into the turquoise sea!
+      const distFromIsland = Math.hypot(wx - centerX, wz - centerZ);
+      const duneWave =
+        Math.sin(wx * 0.022) * Math.cos(wz * 0.02) * 4.5 +
+        Math.cos(wx * 0.04 + wz * 0.035) * 1.8;
+      const islandEdgeDrop = THREE.MathUtils.smoothstep(distFromIsland, 270, 338) * 6.5;
+      const finalY =
+        THREE.MathUtils.lerp(nearestY - 0.35, Math.max(-1.5, duneWave + 2.2), hillBlend) - islandEdgeDrop;
+      pos.setY(i, finalY);
+
+      // Wet darker sand near water -> bright sunlit golden dunes higher up!
+      const dry = THREE.MathUtils.clamp((finalY + 1.2) / 3.5, 0, 1);
+      cCol.setRGB(
+        THREE.MathUtils.lerp(0.76, 1.03, dry),
+        THREE.MathUtils.lerp(0.72, 1.01, dry),
+        THREE.MathUtils.lerp(0.64, 0.96, dry),
+      );
+      colors[i * 3] = cCol.r;
+      colors[i * 3 + 1] = cCol.g;
+      colors[i * 3 + 2] = cCol.b;
+    }
+    tmpPt.set(0, 0, 0);
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+
+  const tex = theme === 'mario_circuit' ? createOrganicGrassTexture() : createOrganicSandTexture();
+  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true });
+  disposables.push(geo, tex, mat);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  return mesh;
+}
 
 function buildRibbonGeometry(
   spline: TrackSpline,
@@ -644,7 +825,6 @@ function buildRibbonGeometry(
   return geo;
 }
 
-// Continuous vertical 3D wall/barrier/deck-thickness ribbon along the spline!
 function buildVerticalWallRibbon(
   spline: TrackSpline,
   lateralFn: (halfWidth: number) => number,
@@ -691,22 +871,26 @@ function buildVerticalWallRibbon(
   return geo;
 }
 
-function buildLakituRig(disposables: { dispose: () => void }[]): LakituRig {
+function buildLakituRig(disposables: { dispose: () => void }[], envMap?: THREE.CubeTexture): LakituRig {
   const group = new THREE.Group();
 
-  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
-  const shellMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.22 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 0.45 });
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0x16a34a,
+    roughness: 0.2,
+    metalness: 0.22,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
   const blackMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
   const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 });
   disposables.push(cloudMat, shellMat, skinMat, blackMat, redMat);
 
-  const puffGeo = new THREE.SphereGeometry(0.92, 14, 12);
+  const puffGeo = new THREE.SphereGeometry(0.9, 14, 12);
   disposables.push(puffGeo);
   for (const [x, y, z, s] of [
     [0, 0, 0, 1.12],
-    [-0.88, -0.05, 0.1, 0.82],
-    [0.88, -0.05, 0.1, 0.82],
+    [-0.86, -0.05, 0.1, 0.82],
+    [0.86, -0.05, 0.1, 0.82],
     [0, 0.14, -0.45, 0.82],
   ]) {
     const p = new THREE.Mesh(puffGeo, cloudMat);
@@ -715,8 +899,8 @@ function buildLakituRig(disposables: { dispose: () => void }[]): LakituRig {
     group.add(p);
   }
 
-  const bodyGeo = new THREE.SphereGeometry(0.6, 12, 12);
-  const headGeo = new THREE.SphereGeometry(0.52, 14, 12);
+  const bodyGeo = new THREE.SphereGeometry(0.58, 12, 12);
+  const headGeo = new THREE.SphereGeometry(0.5, 14, 12);
   const glassGeo = new THREE.TorusGeometry(0.18, 0.045, 8, 14);
   const poleGeo = new THREE.CylinderGeometry(0.05, 0.06, 4.4, 8);
   const lineGeo = new THREE.CylinderGeometry(0.025, 0.025, 2.1, 6);
@@ -725,13 +909,13 @@ function buildLakituRig(disposables: { dispose: () => void }[]): LakituRig {
   disposables.push(bodyGeo, headGeo, glassGeo, poleGeo, lineGeo, boxGeo, bulbGeo);
 
   const shell = new THREE.Mesh(bodyGeo, shellMat);
-  shell.position.set(0, 0.75, -0.25);
+  shell.position.set(0, 0.74, -0.24);
   const head = new THREE.Mesh(headGeo, skinMat);
-  head.position.set(0, 1.48, 0.15);
+  head.position.set(0, 1.44, 0.15);
   const gL = new THREE.Mesh(glassGeo, blackMat);
-  gL.position.set(-0.2, 1.54, 0.62);
+  gL.position.set(-0.2, 1.5, 0.6);
   const gR = new THREE.Mesh(glassGeo, blackMat);
-  gR.position.set(0.2, 1.54, 0.62);
+  gR.position.set(0.2, 1.5, 0.6);
   group.add(shell, head, gL, gR);
 
   const pole = new THREE.Mesh(poleGeo, redMat);
@@ -776,128 +960,54 @@ function buildLakituRig(disposables: { dispose: () => void }[]): LakituRig {
 
 // ==================== MAIN TRACK SCENE BUILDER ====================
 
-export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?: THREE.Texture): BuiltTrack {
+export function buildTrackScene(
+  spline: TrackSpline,
+  scene: THREE.Scene,
+  envMap?: THREE.CubeTexture,
+): BuiltTrack {
   const config = spline.config;
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
+  const shaderMaterials: THREE.ShaderMaterial[] = [];
 
-  // Sky dome
-  const skyTex = createSkyTexture(config.skyTop, config.skyBottom, config.id);
-  const skyGeo = new THREE.SphereGeometry(1050, 28, 18);
-  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
-  disposables.push(skyTex, skyGeo, skyMat);
+  // 1. Custom GLSL Atmospheric Rayleigh/Mie Sky Dome with Volumetric Clouds & Sun!
+  const skyMat = createAtmosphericSkyMaterial(config.id);
+  const skyGeo = new THREE.SphereGeometry(1100, 32, 20);
+  disposables.push(skyGeo, skyMat);
+  shaderMaterials.push(skyMat);
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
   scene.fog = new THREE.Fog(config.fogColor, config.fogNear, config.fogFar);
 
-  // Volumetric 3D Fluffy Clouds + Glowing 3D Sun for daytime tracks!
-  const driftingClouds: THREE.Group[] = [];
-  if (config.id === 'mario_circuit' || config.id === 'koopa_beach') {
-    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false });
-    const sunHaloMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.28, fog: false });
-    const sunGeo = new THREE.SphereGeometry(26, 20, 16);
-    const haloGeo = new THREE.SphereGeometry(42, 20, 16);
-    disposables.push(sunMat, sunHaloMat, sunGeo, haloGeo);
-    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-    sunMesh.position.set(320, 290, -440);
-    const haloMesh = new THREE.Mesh(haloGeo, sunHaloMat);
-    haloMesh.position.copy(sunMesh.position);
-    group.add(sunMesh, haloMesh);
-
-    const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
-    const cloudMat = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      emissive: 0xe0f2fe,
-      emissiveIntensity: 0.55,
-      fog: true,
-    });
-    disposables.push(cloudGeo, cloudMat);
-
-    for (let i = 0; i < 20; i++) {
-      const cGroup = new THREE.Group();
-      const ang = (i / 20) * Math.PI * 2;
-      const rad = 180 + (i % 4) * 115;
-      cGroup.position.set(110 + Math.cos(ang) * rad, 88 + (i % 3) * 24, Math.sin(ang) * rad);
-      const puffs: [number, number, number, number][] = [
-        [0, 0, 0, 14],
-        [-11, -2, 2, 10],
-        [12, -1, -2, 11],
-        [4, 5, 3, 9],
-      ];
-      for (const [px, py, pz, ps] of puffs) {
-        const m = new THREE.Mesh(cloudGeo, cloudMat);
-        m.position.set(px, py, pz);
-        m.scale.set(ps * 1.25, ps * 0.72, ps * 0.9);
-        cGroup.add(m);
-      }
-      group.add(cGroup);
-      driftingClouds.push(cGroup);
-    }
-  }
-
-  let lavaTex: THREE.CanvasTexture | null = null;
-  let waterTex: THREE.CanvasTexture | null = null;
-
-  // Ground / ocean / lava plane
+  // 2. Real Sculpted 3D Undulating Terrain & GLSL Water / Lava!
   if (config.id === 'mario_circuit') {
-    const grassTex = createGrassTexture();
-    const groundGeo = new THREE.PlaneGeometry(2200, 2200);
-    const groundMat = new THREE.MeshLambertMaterial({ map: grassTex });
-    disposables.push(grassTex, groundGeo, groundMat);
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(110, -0.38, 0);
-    ground.receiveShadow = true;
-    group.add(ground);
+    const terrain = buildUndulatingTerrain(spline, 'mario_circuit', disposables);
+    group.add(terrain);
   } else if (config.id === 'koopa_beach') {
-    waterTex = createWaterTexture();
-    const sandGeo = new THREE.CylinderGeometry(315, 340, 1.4, 40);
-    const sandMat = new THREE.MeshStandardMaterial({ color: 0xf4d380, roughness: 0.88 });
-    const foamGeo = new THREE.RingGeometry(315, 346, 48);
-    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+    const terrain = buildUndulatingTerrain(spline, 'koopa_beach', disposables);
+    group.add(terrain);
+
+    const waterMat = createTropicalWaterMaterial();
     const seaGeo = new THREE.PlaneGeometry(2600, 2600);
-    const seaMat = new THREE.MeshStandardMaterial({
-      map: waterTex,
-      color: 0x06b6d4,
-      roughness: 0.14,
-      metalness: 0.12
-    });
-    disposables.push(waterTex, sandGeo, sandMat, foamGeo, foamMat, seaGeo, seaMat);
-
-    const sand = new THREE.Mesh(sandGeo, sandMat);
-    sand.position.set(110, -0.92, -15);
-    sand.receiveShadow = true;
-    group.add(sand);
-
-    const foam = new THREE.Mesh(foamGeo, foamMat);
-    foam.rotation.x = -Math.PI / 2;
-    foam.position.set(110, -0.95, -15);
-    group.add(foam);
-
-    const sea = new THREE.Mesh(seaGeo, seaMat);
+    disposables.push(seaGeo, waterMat);
+    shaderMaterials.push(waterMat);
+    const sea = new THREE.Mesh(seaGeo, waterMat);
     sea.rotation.x = -Math.PI / 2;
-    sea.position.set(110, -1.25, 0);
+    sea.position.set(110, -1.05, -10);
     group.add(sea);
   } else if (config.id === 'bowsers_castle') {
-    lavaTex = createLavaTexture();
+    const lavaMat = createMoltenLavaMaterial();
     const lavaGeo = new THREE.PlaneGeometry(2400, 2400);
-    const lavaMat = new THREE.MeshStandardMaterial({
-      map: lavaTex,
-      emissive: 0xff4500,
-      emissiveMap: lavaTex,
-      emissiveIntensity: 1.35,
-      roughness: 0.35,
-    });
-    disposables.push(lavaTex, lavaGeo, lavaMat);
+    disposables.push(lavaGeo, lavaMat);
+    shaderMaterials.push(lavaMat);
     const lava = new THREE.Mesh(lavaGeo, lavaMat);
     lava.rotation.x = -Math.PI / 2;
     lava.position.set(110, -2.5, 0);
     group.add(lava);
   }
 
-  // Main road ribbon with high-res PBR texture + bump relief!
-  const { map: roadTex, bump: roadBump } = createRoadTextures(config);
-  disposables.push(roadTex, roadBump);
+  // 3. Main Road Ribbon with High-Detail Weathered Tarmac / Stone / Rainbow Texture!
+  const roadTex = createRoadTexture(config);
   const roadGeo = buildRibbonGeometry(
     spline,
     (hw) => -hw,
@@ -909,26 +1019,26 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     config.id === 'rainbow_road'
       ? new THREE.MeshStandardMaterial({
           map: roadTex,
-          roughness: 0.12,
-          metalness: 0.25,
+          roughness: 0.14,
+          metalness: 0.35,
           emissive: 0x3b1768,
           emissiveMap: roadTex,
-          emissiveIntensity: 0.62,
+          emissiveIntensity: 0.65,
           transparent: true,
           opacity: 0.92,
           side: THREE.DoubleSide,
         })
       : new THREE.MeshStandardMaterial({
           map: roadTex,
-          roughness: config.id === 'bowsers_castle' ? 0.58 : 0.78,
-          metalness: config.id === 'bowsers_castle' ? 0.16 : 0.06,
+          roughness: config.id === 'bowsers_castle' ? 0.62 : 0.76,
+          metalness: config.id === 'bowsers_castle' ? 0.18 : 0.08,
         });
-  disposables.push(roadGeo, roadMat);
+  disposables.push(roadTex, roadGeo, roadMat);
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // 3D Solid Road Deck Side-Thickness Skirt (so elevated roads/bridges have real thickness!)
+  // 4. Solid 3D Road Deck Side-Walls
   const deckWallMat = new THREE.MeshStandardMaterial({
     color:
       config.id === 'rainbow_road'
@@ -937,49 +1047,36 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
           ? 0x1e293b
           : 0x64748b,
     emissive: config.id === 'rainbow_road' ? 0xfacc15 : 0x000000,
-    emissiveIntensity: config.id === 'rainbow_road' ? 0.85 : 0,
+    emissiveIntensity: config.id === 'rainbow_road' ? 0.75 : 0,
     roughness: 0.5,
-    metalness: 0.35,
+    metalness: 0.3,
     side: THREE.DoubleSide,
   });
-  const deckDrop = config.id === 'bowsers_castle' ? -4.5 : config.id === 'rainbow_road' ? -1.4 : -2.2;
-  const leftDeckEdge = buildVerticalWallRibbon(spline, (hw) => -hw - 1.65, deckDrop, 0.14, 32, false);
-  const rightDeckEdge = buildVerticalWallRibbon(spline, (hw) => hw + 1.65, deckDrop, 0.14, 32, false);
+  const deckDrop = config.id === 'bowsers_castle' ? -4.8 : config.id === 'rainbow_road' ? -1.4 : -2.4;
+  const leftDeckEdge = buildVerticalWallRibbon(spline, (hw) => -hw - 1.7, deckDrop, 0.14, 32, false);
+  const rightDeckEdge = buildVerticalWallRibbon(spline, (hw) => hw + 1.7, deckDrop, 0.14, 32, false);
   disposables.push(deckWallMat, leftDeckEdge, rightDeckEdge);
   group.add(new THREE.Mesh(leftDeckEdge, deckWallMat), new THREE.Mesh(rightDeckEdge, deckWallMat));
 
-  // Beveled Curbs on both edges
+  // 5. Beveled Curbs on both edges
   const curbTex = createCurbTexture(config.curbA, config.curbB);
-  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.42 });
+  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.48, metalness: 0.08 });
   const curbRepeat = Math.round(spline.totalLength / 6);
   const leftCurbGeo = buildRibbonGeometry(spline, (hw) => -hw - 1.7, (hw) => -hw, 0.13, curbRepeat);
   const rightCurbGeo = buildRibbonGeometry(spline, (hw) => hw, (hw) => hw + 1.7, 0.13, curbRepeat);
   disposables.push(curbTex, curbMat, leftCurbGeo, rightCurbGeo);
-  const leftCurbMesh = new THREE.Mesh(leftCurbGeo, curbMat);
-  const rightCurbMesh = new THREE.Mesh(rightCurbGeo, curbMat);
-  leftCurbMesh.receiveShadow = true;
-  rightCurbMesh.receiveShadow = true;
-  group.add(leftCurbMesh, rightCurbMesh);
+  const lc = new THREE.Mesh(leftCurbGeo, curbMat);
+  const rc = new THREE.Mesh(rightCurbGeo, curbMat);
+  lc.receiveShadow = true;
+  rc.receiveShadow = true;
+  group.add(lc, rc);
 
-  // Off-road shoulder skirt (smooth slope from road to ground)
-  if (config.id !== 'rainbow_road' && config.id !== 'bowsers_castle') {
-    const skirtMat = new THREE.MeshLambertMaterial({ color: config.groundColor });
-    const leftSkirt = buildRibbonGeometry(spline, (hw) => -hw - 22, (hw) => -hw - 1.6, -0.05, 12);
-    const rightSkirt = buildRibbonGeometry(spline, (hw) => hw + 1.6, (hw) => hw + 22, -0.05, 12);
-    disposables.push(skirtMat, leftSkirt, rightSkirt);
-    const ls = new THREE.Mesh(leftSkirt, skirtMat);
-    const rs = new THREE.Mesh(rightSkirt, skirtMat);
-    ls.receiveShadow = true;
-    rs.receiveShadow = true;
-    group.add(ls, rs);
-  }
-
-  // Continuous Sleek 3D Racing Guardrails (instead of lonely disconnected pegs!)
+  // 6. Continuous Sleek 3D Racing Guardrails (with properly oriented sponsor text on BOTH sides!)
   const railTex = createGuardRailTexture(config.id);
   const railMat = new THREE.MeshStandardMaterial({
     map: railTex,
     roughness: 0.35,
-    metalness: config.id === 'rainbow_road' ? 0.5 : 0.25,
+    metalness: config.id === 'rainbow_road' ? 0.5 : 0.2,
     emissive: config.id === 'rainbow_road' ? 0xf472b6 : 0x000000,
     emissiveIntensity: config.id === 'rainbow_road' ? 0.55 : 0,
     side: THREE.DoubleSide,
@@ -993,24 +1090,27 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
   disposables.push(railTex, railMat, leftRailGeo, rightRailGeo);
   group.add(new THREE.Mesh(leftRailGeo, railMat), new THREE.Mesh(rightRailGeo, railMat));
 
-  // Automatic Mario Kart Glowing Corner Chevron Signs (`>>>`) on sharp turns!
+  // 7. Automatic Glowing Corner Chevron Signs (`>>>`) on sharp curves!
   const chevTex = createChevronSignTexture(config.id === 'rainbow_road');
   const chevGeo = new THREE.BoxGeometry(5.6, 2.6, 0.35);
   const chevMat = new THREE.MeshStandardMaterial({
     map: chevTex,
     emissiveMap: chevTex,
     emissive: config.id === 'rainbow_road' ? 0x38bdf8 : 0xfacc15,
-    emissiveIntensity: 0.55,
+    emissiveIntensity: 0.65,
     roughness: 0.3,
   });
-  const poleGeo = new THREE.CylinderGeometry(0.14, 0.14, 3.2, 8);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.25 });
-  disposables.push(chevTex, chevGeo, chevMat, poleGeo, poleMat);
+  const signPoleGeo = new THREE.CylinderGeometry(0.12, 0.12, 3.2, 8);
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    metalness: 0.8,
+    roughness: 0.22,
+  });
+  disposables.push(chevTex, chevGeo, chevMat, signPoleGeo, steelMat);
 
   for (let i = 10; i < spline.frames.length; i += 14) {
     const f = spline.frames[i];
     if (f.openEdge || Math.abs(f.curvature) < 0.13) continue;
-    // Place sign on the OUTSIDE of the corner facing oncoming racers!
     const outsideSign = f.curvature > 0 ? -1 : 1;
     const dist = f.halfWidth + 4.4;
     const pos = f.position.clone().addScaledVector(f.right, outsideSign * dist);
@@ -1020,21 +1120,21 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
 
     const board = new THREE.Mesh(chevGeo, chevMat);
     board.position.y = 3.2;
-    if (f.curvature < 0) board.scale.x = -1; // Mirror arrows for left vs right turn!
-    const p1 = new THREE.Mesh(poleGeo, poleMat);
+    if (f.curvature < 0) board.scale.x = -1;
+    const p1 = new THREE.Mesh(signPoleGeo, steelMat);
     p1.position.set(-1.6, 1.5, 0);
-    const p2 = new THREE.Mesh(poleGeo, poleMat);
+    const p2 = new THREE.Mesh(signPoleGeo, steelMat);
     p2.position.set(1.6, 1.5, 0);
     signGroup.add(board, p1, p2);
     group.add(signGroup);
   }
 
-  // Start/Finish Checkered Strip & Iconic Mario Kart Overhead Truss Gantry
+  // 8. Checkered Start/Finish Line + Painted Starting Grid Boxes (1..8) + Steel Truss Gantry!
   const startFrame = spline.frames[0];
   const startYaw = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
   const checkerTex = createCheckerTexture();
   const startLineGeo = new THREE.PlaneGeometry(startFrame.halfWidth * 2, 5.4);
-  const startLineMat = new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.6 });
+  const startLineMat = new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.65 });
   disposables.push(checkerTex, startLineGeo, startLineMat);
   const startLine = new THREE.Mesh(startLineGeo, startLineMat);
   startLine.position.copy(startFrame.position).add(new THREE.Vector3(0, 0.14, 0));
@@ -1044,32 +1144,63 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
   startLine.receiveShadow = true;
   group.add(startLine);
 
+  // Painted Starting Grid Boxes for all 8 karts!
+  const gridTex = createStartGridBoxTexture();
+  const gridGeo = new THREE.PlaneGeometry(3.4, 4.4);
+  const gridMat = new THREE.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false });
+  disposables.push(gridTex, gridGeo, gridMat);
+  for (let gIdx = 0; gIdx < 8; gIdx++) {
+    const row = Math.floor(gIdx / 2);
+    const col = gIdx % 2 === 0 ? -1 : 1;
+    const distBack = 9 + row * 7.5;
+    const tPos = (((-distBack / spline.totalLength) % 1) + 1) % 1;
+    const gf = spline.getFrameAtT(tPos);
+    const gp = gf.position.clone().addScaledVector(gf.right, col * 3.6);
+    const box = new THREE.Mesh(gridGeo, gridMat);
+    box.position.set(gp.x, gp.y + 0.12, gp.z);
+    box.rotation.order = 'YXZ';
+    box.rotation.y = Math.atan2(gf.tangent.x, gf.tangent.z);
+    box.rotation.x = -Math.PI / 2;
+    group.add(box);
+  }
+
+  // Architectural Steel Truss Gantry
   const gantry = new THREE.Group();
   gantry.position.copy(startFrame.position);
   gantry.rotation.y = startYaw;
 
-  const pillarGeo = new THREE.CylinderGeometry(0.8, 1.05, 14, 16);
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: config.id === 'bowsers_castle' ? 0x475569 : 0xf8fafc,
-    metalness: 0.45,
-    roughness: 0.25
+  const trussTubeGeo = new THREE.CylinderGeometry(0.24, 0.24, 14.5, 10);
+  const crossBarGeo = new THREE.BoxGeometry(1.4, 0.18, 0.18);
+  const gantrySteelMat = new THREE.MeshStandardMaterial({
+    color: config.id === 'bowsers_castle' ? 0x475569 : 0xe2e8f0,
+    metalness: 0.78,
+    roughness: 0.22,
   });
-  const capGeo = new THREE.SphereGeometry(1.15, 14, 12);
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xe62429, roughness: 0.25 });
-  disposables.push(pillarGeo, pillarMat, capGeo, capMat);
+  disposables.push(trussTubeGeo, crossBarGeo, gantrySteelMat);
 
   for (const s of [-1, 1]) {
-    const pil = new THREE.Mesh(pillarGeo, pillarMat);
-    pil.position.set(s * (startFrame.halfWidth + 1.4), 7, 0);
-    pil.castShadow = true;
-    const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.set(s * (startFrame.halfWidth + 1.4), 14.3, 0);
-    gantry.add(pil, cap);
+    const bx = s * (startFrame.halfWidth + 1.6);
+    for (const dx of [-0.55, 0.55]) {
+      const tube = new THREE.Mesh(trussTubeGeo, gantrySteelMat);
+      tube.position.set(bx + dx, 7.25, 0);
+      tube.castShadow = true;
+      gantry.add(tube);
+    }
+    for (let y = 1.5; y <= 13.5; y += 2.4) {
+      const bar = new THREE.Mesh(crossBarGeo, gantrySteelMat);
+      bar.position.set(bx, y, 0);
+      bar.rotation.z = (y % 4.8 < 2.4 ? 1 : -1) * 0.45;
+      gantry.add(bar);
+    }
   }
 
   const bannerTex = createBannerTexture(config.name);
-  const bannerGeo = new THREE.BoxGeometry(startFrame.halfWidth * 2 + 4.0, 3.6, 1.3);
-  const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.25 });
+  const bannerGeo = new THREE.BoxGeometry(startFrame.halfWidth * 2 + 4.4, 3.5, 1.35);
+  const bannerMat = new THREE.MeshStandardMaterial({
+    map: bannerTex,
+    roughness: 0.25,
+    metalness: 0.35,
+  });
   disposables.push(bannerTex, bannerGeo, bannerMat);
   const banner = new THREE.Mesh(bannerGeo, bannerMat);
   banner.position.set(0, 12.8, 0);
@@ -1105,10 +1236,10 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
   group.add(gantry);
 
   // 3D Lakitu
-  const lakitu = buildLakituRig(disposables);
+  const lakitu = buildLakituRig(disposables, envMap);
   group.add(lakitu.group);
 
-  // Emissive Glowing Rainbow Boost Pads
+  // 9. Emissive Rainbow Boost Pads & Jump Trick Ramps
   const boostTex = createBoostTexture();
   const boostMat = new THREE.MeshStandardMaterial({
     map: boostTex,
@@ -1137,13 +1268,13 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     boostPads.push({ t: bp.t, lateral: lat, position: pos, radius: 4.9 });
   }
 
-  // Mario Kart Jump Trick Ramps
   const ramps: RampInstance[] = [];
   const rampMat = new THREE.MeshStandardMaterial({
     color: 0x1d4ed8,
     emissive: 0x1e40af,
     emissiveIntensity: 0.35,
-    roughness: 0.25
+    roughness: 0.28,
+    metalness: 0.35,
   });
   disposables.push(rampMat);
 
@@ -1162,7 +1293,6 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     const wedge = new THREE.Mesh(wedgeGeo, rampMat);
     wedge.position.set(0, 0.72, 0);
     wedge.rotation.x = -0.22;
-    wedge.castShadow = true;
     rampGroup.add(wedge);
 
     const topStrip = new THREE.Mesh(topGeo, boostMat);
@@ -1174,18 +1304,23 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     ramps.push({ t: rDef.t, lateral: lat, position: pos, radius: 4.9 });
   }
 
-  // Slamming Stone Thwomp Hazards (Bowser's Castle!)
+  // 10. Slamming Stone Thwomps (Bowser's Castle!)
   const thwomps: ThwompInstance[] = [];
   if (config.thwomps && config.thwomps.length > 0) {
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75, metalness: 0.2 });
-    const spikeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.75 });
+    const stoneTex = createStoneMasonryTexture();
+    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.75, metalness: 0.2 });
+    const spikeMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.22,
+      metalness: 0.85,
+    });
     const mouthMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const bodyGeo = new THREE.BoxGeometry(4.5, 5.3, 3.1);
     const spikeGeo = new THREE.ConeGeometry(0.62, 1.4, 6);
     const eyeGeo = new THREE.BoxGeometry(0.95, 0.58, 0.25);
     const browGeo = new THREE.BoxGeometry(1.15, 0.26, 0.32);
     const mouthGeo = new THREE.BoxGeometry(2.3, 0.78, 0.22);
-    disposables.push(stoneMat, spikeMat, mouthMat, bodyGeo, spikeGeo, eyeGeo, browGeo, mouthGeo);
+    disposables.push(stoneTex, stoneMat, spikeMat, mouthMat, bodyGeo, spikeGeo, eyeGeo, browGeo, mouthGeo);
 
     for (const td of config.thwomps) {
       const frame = spline.getFrameAtT(td.t);
@@ -1194,9 +1329,7 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
       tGroup.position.set(basePos.x, basePos.y + 8.5, basePos.z);
       tGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z) + Math.PI;
 
-      const body = new THREE.Mesh(bodyGeo, stoneMat);
-      
-      tGroup.add(body);
+      tGroup.add(new THREE.Mesh(bodyGeo, stoneMat));
 
       for (const sx of [-2.45, 2.45]) {
         for (const sy of [-1.6, 0, 1.6]) {
@@ -1243,18 +1376,19 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     }
   }
 
-  // Gleaming Gold Mario Coins (reflecting environment map!)
+  // 11. Mirror-Gleaming Gold Mario Coins (reflecting native CubeTexture!)
   const coins: CoinInstance[] = [];
-  const coinGeo = new THREE.CylinderGeometry(0.9, 0.9, 0.24, 20);
+  const coinGeo = new THREE.CylinderGeometry(0.9, 0.9, 0.24, 18);
   coinGeo.rotateX(Math.PI / 2);
-  const coinMat = new THREE.MeshStandardMaterial({
+  const coinMat = new THREE.MeshPhongMaterial({
     color: 0xfacc15,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.45,
-    metalness: 0.92,
-    roughness: 0.14,
+    emissive: 0x92400e,
+    emissiveIntensity: 0.34,
+    specular: 0xffffff,
+    shininess: 145,
     envMap: envMap ?? null,
-    envMapIntensity: 1.3,
+    reflectivity: 0.35,
+    combine: THREE.AddOperation,
   });
   disposables.push(coinGeo, coinMat);
 
@@ -1267,7 +1401,6 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
       pos.y += 1.25;
       const mesh = new THREE.Mesh(coinGeo, coinMat);
       mesh.position.copy(pos);
-      
       group.add(mesh);
       coins.push({ id: coinId++, position: pos, mesh, active: true, respawnTimer: 0 });
     }
@@ -1295,10 +1428,11 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     }
   };
 
-  // Track-specific High-Craft 3D Scenery
+  // 12. High-Craft Architectural & Natural Track Scenery
   const animatedProps: THREE.Object3D[] = [];
   const fireProps: THREE.Object3D[] = [];
-  buildTrackScenery(spline, group, disposables, animatedProps, fireProps, envMap);
+  const swayingPalms: THREE.Object3D[] = [];
+  buildTrackScenery(spline, group, disposables, animatedProps, fireProps, swayingPalms, envMap);
 
   scene.add(group);
 
@@ -1312,26 +1446,20 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
     lakitu,
     spawnSpilledCoins,
     updateVisuals: (time: number, dt: number) => {
+      for (const sm of shaderMaterials) {
+        sm.uniforms.uTime.value = time;
+      }
       boostTex.offset.y = -(time * 2.5) % 1;
       if (config.id === 'rainbow_road') {
         roadTex.offset.y = -(time * 0.25) % 1;
       }
-      if (lavaTex) {
-        lavaTex.offset.x = (time * 0.035) % 1;
-        lavaTex.offset.y = Math.sin(time * 0.4) * 0.06;
-      }
-      if (waterTex) {
-        waterTex.offset.x = (time * 0.015) % 1;
-        waterTex.offset.y = (time * 0.01) % 1;
+
+      // Gentle sea-breeze sway on palm tree crowns
+      for (let i = 0; i < swayingPalms.length; i++) {
+        swayingPalms[i].rotation.z = Math.sin(time * 1.4 + i) * 0.04;
       }
 
-      // Gently drift 3D clouds across the sky
-      for (let i = 0; i < driftingClouds.length; i++) {
-        driftingClouds[i].position.x += dt * (1.2 + (i % 3) * 0.45);
-        if (driftingClouds[i].position.x > 640) driftingClouds[i].position.x = -420;
-      }
-
-      // Update coins
+      // Coins
       for (let i = coins.length - 1; i >= 0; i--) {
         const c = coins[i];
         if (c.temporary) {
@@ -1357,7 +1485,6 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
           c.mesh.rotation.y = time * 6 + c.id;
           continue;
         }
-
         if (!c.active) {
           c.respawnTimer -= dt;
           if (c.respawnTimer <= 0) {
@@ -1370,7 +1497,7 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
         }
       }
 
-      // Animate Thwomps
+      // Thwomps
       for (const th of thwomps) {
         const cycle = (time + th.phase) % 3.8;
         let heightOffset = 8.2;
@@ -1401,9 +1528,7 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
         th.mesh.position.set(th.basePos.x + shakeX, th.currentY, th.basePos.z);
       }
 
-      for (const p of animatedProps) {
-        p.rotation.z += dt * 0.55;
-      }
+      for (const p of animatedProps) p.rotation.z += dt * 0.55;
       for (const f of fireProps) {
         const s = 0.88 + Math.sin(time * 18 + f.position.x) * 0.22;
         f.scale.set(s, 0.95 + Math.cos(time * 22 + f.position.z) * 0.25, s);
@@ -1416,7 +1541,7 @@ export function buildTrackScene(spline: TrackSpline, scene: THREE.Scene, envMap?
   };
 }
 
-// ==================== HIGH-CRAFT SCENERY BUILDERS ====================
+// ==================== REALISTIC ARCHITECTURAL & NATURAL SCENERY ====================
 
 function buildTrackScenery(
   spline: TrackSpline,
@@ -1424,43 +1549,21 @@ function buildTrackScenery(
   disposables: { dispose: () => void }[],
   animatedProps: THREE.Object3D[],
   fireProps: THREE.Object3D[],
-  envMap?: THREE.Texture,
+  swayingPalms: THREE.Object3D[],
+  envMap?: THREE.CubeTexture,
 ) {
   const theme = spline.config.id;
   const frames = spline.frames;
 
   if (theme === 'mario_circuit') {
-    // 1. Iconic Mario-World Rolling Spotted Green Dome Hills around the horizon!
-    const hillTex = createMarioHillTexture();
-    const hillMat = new THREE.MeshLambertMaterial({ map: hillTex });
-    const hillGeo = new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    disposables.push(hillTex, hillMat, hillGeo);
-
-    const hillDefs: [number, number, number, number][] = [
-      [-180, -240, 75, 58],
-      [60, -420, 95, 78],
-      [330, -340, 82, 65],
-      [440, -60, 105, 86],
-      [410, 230, 88, 70],
-      [210, 410, 98, 76],
-      [-90, 360, 84, 62],
-      [-230, 70, 92, 72],
-      [115, 115, 36, 26], // Cheerful rolling infield knoll!
-    ];
-    for (const [hx, hz, hr, hh] of hillDefs) {
-      const h = new THREE.Mesh(hillGeo, hillMat);
-      h.position.set(hx, -1, hz);
-      h.scale.set(hr, hh, hr);
-      group.add(h);
-    }
-
-    // 2. Glossy Specular Green Warp Pipes + Piranha Plants + ?-Blocks + Multi-Canopy Trees
-    const pipeMat = new THREE.MeshStandardMaterial({
+    // Glossy Metallic Green Warp Pipes, Bark-Textured Organic Leafy Trees, Modern Stadium Grandstands & Peach's Castle!
+    const pipeMat = new THREE.MeshPhongMaterial({
       color: 0x16a34a,
-      roughness: 0.18,
-      metalness: 0.25,
+      specular: 0xdcfce7,
+      shininess: 125,
       envMap: envMap ?? null,
-      envMapIntensity: 1.1,
+      reflectivity: 0.16,
+      combine: THREE.AddOperation,
     });
     const pipeHoleMat = new THREE.MeshBasicMaterial({ color: 0x052e16 });
     const pipeBodyGeo = new THREE.CylinderGeometry(2.15, 2.15, 6.4, 20);
@@ -1469,52 +1572,114 @@ function buildTrackScenery(
     pipeHoleGeo.rotateX(-Math.PI / 2);
 
     const piranhaMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
     const piranhaHeadGeo = new THREE.SphereGeometry(1.45, 14, 12);
+    const lipGeo = new THREE.TorusGeometry(1.12, 0.25, 10, 14);
     const qTex = createQBlockTexture();
     const qGeo = new THREE.BoxGeometry(2.7, 2.7, 2.7);
-    const qMat = new THREE.MeshStandardMaterial({ map: qTex, roughness: 0.25, metalness: 0.25 });
+    const qMat = new THREE.MeshStandardMaterial({
+      map: qTex,
+      roughness: 0.25,
+      metalness: 0.35,
+    });
 
-    const treeTrunkGeo = new THREE.CylinderGeometry(0.65, 1.05, 5.2, 10);
-    const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
-    const leafGeo = new THREE.SphereGeometry(2.6, 12, 10);
-    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.75 });
-    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.72 });
+    const barkTex = createBarkTexture(false);
+    const foliageTex = createFoliageTexture();
+    const treeTrunkGeo = new THREE.CylinderGeometry(0.58, 1.05, 5.6, 10);
+    const treeTrunkMat = new THREE.MeshLambertMaterial({ map: barkTex });
+    const leafGeo = new THREE.DodecahedronGeometry(2.7, 1);
+    const leafMat1 = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xd8f8c4 });
+    const leafMat2 = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xa7e888 });
 
-    const tentCapGeo = new THREE.SphereGeometry(5.8, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const tentStemGeo = new THREE.CylinderGeometry(3.2, 3.7, 5.2, 16);
-    const tentCapRed = new THREE.MeshStandardMaterial({ color: 0xe62429, roughness: 0.28 });
-    const tentCapBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.28 });
+    const tentCapGeo = new THREE.SphereGeometry(5.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const tentStemGeo = new THREE.CylinderGeometry(3.1, 3.6, 5.2, 16);
+    const tentCapRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25, metalness: 0.15 });
+    const tentCapBlue = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.25, metalness: 0.15 });
     const tentStemMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
+    const spotGeo = new THREE.SphereGeometry(1.2, 10, 8);
 
     disposables.push(
       pipeMat, pipeHoleMat, pipeBodyGeo, pipeRimGeo, pipeHoleGeo,
-      piranhaMat, whiteMat, piranhaHeadGeo, qTex, qGeo, qMat,
-      treeTrunkGeo, treeTrunkMat, leafGeo, leafMat1, leafMat2,
-      tentCapGeo, tentStemGeo, tentCapRed, tentCapBlue, tentStemMat,
+      piranhaMat, whiteMat, piranhaHeadGeo, lipGeo, qTex, qGeo, qMat,
+      barkTex, foliageTex, treeTrunkGeo, treeTrunkMat, leafGeo, leafMat1, leafMat2,
+      tentCapGeo, tentStemGeo, tentCapRed, tentCapBlue, tentStemMat, spotGeo,
     );
 
-    // 3. Detailed Peach's Castle Landmark!
-    const castle = new THREE.Group();
-    castle.position.set(112, 0, -34);
-    const castleWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-    const castleRoofMat = new THREE.MeshStandardMaterial({ color: 0xe62429, roughness: 0.28 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.16 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.65,
-      roughness: 0.1,
+    // Architectural Modern Racing Stadium Grandstands (Steel Struts + Curved Roof Canopy + Concrete Seating Tiers!)
+    const tierTex = createStadiumTierTexture();
+    const tierMat = new THREE.MeshLambertMaterial({ map: tierTex });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.28,
+      metalness: 0.25,
     });
+    const strutSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      metalness: 0.8,
+      roughness: 0.25,
+    });
+    const floodLightMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    disposables.push(tierTex, tierMat, canopyMat, strutSteelMat, floodLightMat);
+
+    const startF = frames[0];
+    const startYaw = Math.atan2(startF.tangent.x, startF.tangent.z);
+    for (const side of [-1, 1]) {
+      const stand = new THREE.Group();
+      const sp = startF.position.clone().addScaledVector(startF.right, side * (startF.halfWidth + 24));
+      stand.position.set(sp.x, sp.y, sp.z);
+      stand.rotation.y = startYaw;
+
+      // Stepped architectural concrete stadium seating
+      const seatingBlock = new THREE.Mesh(new THREE.BoxGeometry(9.5, 9.2, 42), tierMat);
+      seatingBlock.position.set(side * 1.0, 4.6, 0);
+      stand.add(seatingBlock);
+
+      // Angled white tubular steel roof columns
+      for (let z = -18; z <= 18; z += 9) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 13.5, 8), strutSteelMat);
+        col.position.set(side * 5.2, 6.75, z);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.32, 0.32), strutSteelMat);
+        arm.position.set(side * 0.4, 13.0, z);
+        arm.rotation.z = side * 0.14;
+        stand.add(col, arm);
+      }
+
+      // Sleek overhanging curved white fiberglass stadium canopy roof + racing color fascia
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.55, 44), canopyMat);
+      roof.position.set(side * 0.2, 13.3, 0);
+      roof.rotation.z = side * 0.14;
+      const fascia = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 1.05, 44),
+        side > 0 ? tentCapRed : tentCapBlue,
+      );
+      fascia.position.set(-side * 5.7, 12.5, 0);
+      stand.add(roof, fascia);
+
+      // Stadium Floodlight Banks at each end!
+      for (const fz of [-20, 20]) {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 22, 10), strutSteelMat);
+        tower.position.set(side * 6.0, 11, fz);
+        const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.2, 4.2), floodLightMat);
+        lampHead.position.set(side * 5.4, 21.5, fz);
+        lampHead.rotation.z = side * 0.45;
+        stand.add(tower, lampHead);
+      }
+      group.add(stand);
+    }
+
+    // Detailed Peach's Castle Landmark!
+    const castle = new THREE.Group();
+    castle.position.set(112, 1, -34);
+    const castleWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48 });
+    const castleRoofMat = new THREE.MeshStandardMaterial({ color: 0xe62429, roughness: 0.26, metalness: 0.2 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.92, roughness: 0.14 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.1 });
     disposables.push(castleWallMat, castleRoofMat, goldMat, glassMat);
 
     const keep = new THREE.Mesh(new THREE.BoxGeometry(36, 24, 28), castleWallMat);
     keep.position.y = 12;
-    
-    castle.add(keep);
     const upperKeep = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 20), castleWallMat);
     upperKeep.position.y = 28;
-    castle.add(upperKeep);
     const centralTower = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 7.4, 46, 18), castleWallMat);
     centralTower.position.y = 23;
     const centralSpire = new THREE.Mesh(new THREE.ConeGeometry(8.8, 19, 18), castleRoofMat);
@@ -1525,7 +1690,7 @@ function buildTrackScenery(
     windowDisc.position.set(0, 22, 14.3);
     const windowRim = new THREE.Mesh(new THREE.TorusGeometry(4.9, 0.55, 8, 24), goldMat);
     windowRim.position.set(0, 22, 14.3);
-    castle.add(centralTower, centralSpire, crown, windowDisc, windowRim);
+    castle.add(keep, upperKeep, centralTower, centralSpire, crown, windowDisc, windowRim);
 
     for (const [tx, tz] of [[-18, 14], [18, 14], [-18, -14], [18, -14]]) {
       const tw = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.9, 34, 16), castleWallMat);
@@ -1536,58 +1701,16 @@ function buildTrackScenery(
     }
     group.add(castle);
 
-    // 4. Open-Tiered Bright Mario Grandstands with Colorful Spectators & Pennants!
-    const standCanvas = document.createElement('canvas');
-    standCanvas.width = 256;
-    standCanvas.height = 128;
-    const sctx = standCanvas.getContext('2d')!;
-    sctx.fillStyle = '#f1f5f9';
-    sctx.fillRect(0, 0, 256, 128);
-    const crowdColors = ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#ec4899', '#f97316'];
-    for (let row = 0; row < 5; row++) {
-      const y = 14 + row * 22;
-      sctx.fillStyle = '#cbd5e1';
-      sctx.fillRect(0, y + 12, 256, 5);
-      for (let x = 10; x < 248; x += 14) {
-        sctx.fillStyle = crowdColors[(x + row * 7) % crowdColors.length];
-        sctx.beginPath();
-        sctx.arc(x, y + 5, 5.2, 0, Math.PI * 2);
-        sctx.fill();
-      }
-    }
-    const standTex = new THREE.CanvasTexture(standCanvas);
-    standTex.colorSpace = THREE.SRGBColorSpace;
-    const standMat = new THREE.MeshStandardMaterial({ map: standTex, roughness: 0.7 });
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
-    disposables.push(standTex, standMat, concreteMat);
+    // Roadside Scenery: Batched with InstancedMesh for silky-smooth 60 FPS!
+    const dummy = new THREE.Object3D();
+    const pipePos: THREE.Vector3[] = [];
+    const piranhaPos: THREE.Vector3[] = [];
+    const tentRedPos: THREE.Vector3[] = [];
+    const tentBluePos: THREE.Vector3[] = [];
+    const qBlockPos: THREE.Vector3[] = [];
+    const treePos: THREE.Vector3[] = [];
 
-    const startF = frames[0];
-    const startYaw = Math.atan2(startF.tangent.x, startF.tangent.z);
-    for (const side of [-1, 1]) {
-      const stand = new THREE.Group();
-      const sp = startF.position.clone().addScaledVector(startF.right, side * (startF.halfWidth + 24));
-      stand.position.set(sp.x, sp.y, sp.z);
-      stand.rotation.y = startYaw;
-
-      // Stepped stadium tiers
-      for (let tier = 0; tier < 3; tier++) {
-        const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.2 + tier * 2.6, 38), standMat);
-        stepMesh.position.set(side * (tier * 2.8 - 2.8), (3.2 + tier * 2.6) * 0.5, 0);
-        
-        stand.add(stepMesh);
-      }
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(11.5, 1.0, 40),
-        side > 0 ? tentCapRed : tentCapBlue,
-      );
-      roof.position.set(side * 0.5, 11.4, 0);
-      roof.rotation.z = side * 0.14;
-      stand.add(roof);
-      group.add(stand);
-    }
-
-    // 5. Roadside Scenery Props (Pipes, Mushroom Tents, ?-Blocks, Multi-Canopy Trees)
-    for (let i = 10; i < frames.length; i += 14) {
+    for (let i = 24; i < frames.length - 20; i += 14) {
       const f = frames[i];
       for (const side of [-1, 1]) {
         const dist = f.halfWidth + 16 + ((i * 5) % 12);
@@ -1597,82 +1720,83 @@ function buildTrackScenery(
 
         const kind = (i + (side > 0 ? 1 : 0)) % 4;
         if (kind === 0) {
-          const pipe = new THREE.Group();
-          pipe.position.set(pos.x, pos.y, pos.z);
-          const body = new THREE.Mesh(pipeBodyGeo, pipeMat);
-          body.position.y = 3.2;
-          
-          const rim = new THREE.Mesh(pipeRimGeo, pipeMat);
-          rim.position.y = 6.4;
-          
-          const hole = new THREE.Mesh(pipeHoleGeo, pipeHoleMat);
-          hole.position.y = 7.2;
-          pipe.add(body, rim, hole);
-          if (i % 28 === 10) {
-            const pHead = new THREE.Mesh(piranhaHeadGeo, piranhaMat);
-            pHead.position.y = 8.6;
-            const lip = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.25, 10, 14), whiteMat);
-            lip.position.set(0, 8.9, 0.9);
-            pipe.add(pHead, lip);
-          }
-          group.add(pipe);
+          pipePos.push(pos);
+          if (i % 28 === 10) piranhaPos.push(pos);
         } else if (kind === 1) {
-          const tent = new THREE.Group();
-          tent.position.set(pos.x, pos.y, pos.z);
-          const stem = new THREE.Mesh(tentStemGeo, tentStemMat);
-          stem.position.y = 2.6;
-          const cap = new THREE.Mesh(tentCapGeo, i % 2 === 0 ? tentCapRed : tentCapBlue);
-          cap.position.y = 5.4;
-          
-          // Iconic white mushroom spots!
-          for (let sIdx = 0; sIdx < 4; sIdx++) {
-            const ang = (sIdx / 4) * Math.PI * 2 + 0.4;
-            const spot = new THREE.Mesh(new THREE.SphereGeometry(1.25, 10, 8), whiteMat);
-            spot.position.set(Math.cos(ang) * 4.4, 7.6, Math.sin(ang) * 4.4);
-            tent.add(spot);
-          }
-          tent.add(stem, cap);
-          group.add(tent);
+          if (i % 2 === 0) tentRedPos.push(pos);
+          else tentBluePos.push(pos);
         } else if (kind === 2) {
           for (let b = -1; b <= 1; b++) {
-            const qb = new THREE.Mesh(qGeo, qMat);
-            qb.position.set(pos.x + b * 2.9, pos.y + 6.6, pos.z);
-            
-            group.add(qb);
+            qBlockPos.push(new THREE.Vector3(pos.x + b * 2.9, pos.y + 6.6, pos.z));
           }
         } else {
-          // Multi-Canopy Lush 3D Tree!
-          const tree = new THREE.Group();
-          tree.position.set(pos.x, pos.y, pos.z);
-          const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
-          trunk.position.y = 2.6;
-          
-          const c1 = new THREE.Mesh(leafGeo, leafMat1);
-          c1.position.set(0, 6.2, 0);
-          c1.scale.set(1.2, 1.0, 1.2);
-          
-          const c2 = new THREE.Mesh(leafGeo, leafMat2);
-          c2.position.set(1.4, 7.6, 0.8);
-          c2.scale.set(0.85, 0.85, 0.85);
-          const c3 = new THREE.Mesh(leafGeo, leafMat2);
-          c3.position.set(-1.3, 7.4, -0.7);
-          c3.scale.set(0.8, 0.8, 0.8);
-          const c4 = new THREE.Mesh(leafGeo, leafMat1);
-          c4.position.set(0, 8.9, 0);
-          c4.scale.set(0.7, 0.72, 0.7);
-          tree.add(trunk, c1, c2, c3, c4);
-          group.add(tree);
+          treePos.push(pos);
         }
       }
     }
+
+    const addInstanced = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      items: { pos: THREE.Vector3; sx?: number; sy?: number; sz?: number; ox?: number; oy?: number; oz?: number }[],
+    ) => {
+      if (items.length === 0) return;
+      const im = new THREE.InstancedMesh(geo, mat, items.length);
+      for (let idx = 0; idx < items.length; idx++) {
+        const it = items[idx];
+        dummy.position.set(it.pos.x + (it.ox ?? 0), it.pos.y + (it.oy ?? 0), it.pos.z + (it.oz ?? 0));
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+        dummy.updateMatrix();
+        im.setMatrixAt(idx, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      group.add(im);
+    };
+
+    // Pipes & Piranha Plants
+    addInstanced(pipeBodyGeo, pipeMat, pipePos.map((pos) => ({ pos, oy: 3.2 })));
+    addInstanced(pipeRimGeo, pipeMat, pipePos.map((pos) => ({ pos, oy: 6.4 })));
+    addInstanced(pipeHoleGeo, pipeHoleMat, pipePos.map((pos) => ({ pos, oy: 7.2 })));
+    addInstanced(piranhaHeadGeo, piranhaMat, piranhaPos.map((pos) => ({ pos, oy: 8.6 })));
+    addInstanced(lipGeo, whiteMat, piranhaPos.map((pos) => ({ pos, oy: 8.9, oz: 0.9 })));
+
+    // Mushroom Tents
+    const allTents = [...tentRedPos, ...tentBluePos];
+    addInstanced(tentStemGeo, tentStemMat, allTents.map((pos) => ({ pos, oy: 2.6 })));
+    addInstanced(tentCapGeo, tentCapRed, tentRedPos.map((pos) => ({ pos, oy: 5.4 })));
+    addInstanced(tentCapGeo, tentCapBlue, tentBluePos.map((pos) => ({ pos, oy: 5.4 })));
+    const spotItems: { pos: THREE.Vector3; ox: number; oy: number; oz: number }[] = [];
+    for (const pos of allTents) {
+      for (let sIdx = 0; sIdx < 4; sIdx++) {
+        const ang = (sIdx / 4) * Math.PI * 2 + 0.4;
+        spotItems.push({ pos, ox: Math.cos(ang) * 4.2, oy: 7.6, oz: Math.sin(ang) * 4.2 });
+      }
+    }
+    addInstanced(spotGeo, whiteMat, spotItems);
+
+    // Floating ?-Blocks
+    addInstanced(qGeo, qMat, qBlockPos.map((pos) => ({ pos })));
+
+    // Organic Bark-Textured Trees with Dappled Multi-Lobe Foliage Crowns
+    addInstanced(treeTrunkGeo, treeTrunkMat, treePos.map((pos) => ({ pos, oy: 2.8 })));
+    addInstanced(leafGeo, leafMat1, [
+      ...treePos.map((pos) => ({ pos, oy: 6.4, sx: 1.25, sy: 0.95, sz: 1.25 })),
+      ...treePos.map((pos) => ({ pos, oy: 9.2, sx: 0.72, sy: 0.72, sz: 0.72 })),
+    ]);
+    addInstanced(leafGeo, leafMat2, [
+      ...treePos.map((pos) => ({ pos, ox: 1.5, oy: 7.8, oz: 0.9, sx: 0.85, sy: 0.8, sz: 0.85 })),
+      ...treePos.map((pos) => ({ pos, ox: -1.4, oy: 7.6, oz: -0.8, sx: 0.82, sy: 0.78, sz: 0.82 })),
+    ]);
   } else if (theme === 'koopa_beach') {
     // 1. Sculpted Giant Koopa Shell Rock Monument + Lighthouse!
     const shellRock = new THREE.Group();
     shellRock.position.set(112, 0, -45);
-    const rockGreen = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.55 });
-    const rockCream = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
+    const rockFoliage = createFoliageTexture();
+    const rockGreen = new THREE.MeshLambertMaterial({ map: rockFoliage, color: 0x9cf08e });
+    const rockCream = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
     const rockHole = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    disposables.push(rockGreen, rockCream, rockHole);
+    disposables.push(rockFoliage, rockGreen, rockCream, rockHole);
 
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(35, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
@@ -1689,11 +1813,11 @@ function buildTrackScenery(
     shellRock.add(dome, rim, cave);
     group.add(shellRock);
 
-    // Striped Red/White Beach Lighthouse!
+    // Red/White Striped Coastal Lighthouse!
     const lh = new THREE.Group();
-    lh.position.set(-140, 0, -140);
-    const lhWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
-    const lhRed = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+    lh.position.set(-140, -0.5, -140);
+    const lhWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    const lhRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
     const lhGlow = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     disposables.push(lhWhite, lhRed, lhGlow);
     for (let s = 0; s < 5; s++) {
@@ -1711,17 +1835,23 @@ function buildTrackScenery(
     lh.add(lantern, lhRoof);
     group.add(lh);
 
-    // 2. Curved Multi-Segment Tropical Palm Trees + Coconuts + Striped Umbrellas
-    const segGeo = new THREE.CylinderGeometry(0.42, 0.55, 2.6, 10);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x9c6644, roughness: 0.85 });
-    const frondGeo = new THREE.BoxGeometry(5.8, 0.22, 1.45);
-    const frondMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 });
-    const cocoGeo = new THREE.SphereGeometry(0.42, 8, 8);
-    const cocoMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.7 });
+    // 2. REALISTIC Arched Feathered-Frond Tropical Palm Trees + Ringed Bark Trunks + Coconuts!
+    const palmBarkTex = createBarkTexture(true);
+    const palmFrondTex = createPalmFrondTexture();
+    const segGeo = new THREE.CylinderGeometry(0.42, 0.56, 2.95, 10);
+    const trunkMat = new THREE.MeshLambertMaterial({ map: palmBarkTex });
+    const frondGeo = buildCurvedPalmFrondGeo();
+    const frondMat = new THREE.MeshLambertMaterial({
+      map: palmFrondTex,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const cocoGeo = new THREE.SphereGeometry(0.44, 8, 8);
+    const cocoMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.65 });
     const umbGeo = new THREE.ConeGeometry(3.9, 1.7, 12);
     const umbPoleGeo = new THREE.CylinderGeometry(0.14, 0.14, 3.6, 8);
     const umbColors = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899];
-    disposables.push(segGeo, trunkMat, frondGeo, frondMat, cocoGeo, cocoMat, umbGeo, umbPoleGeo);
+    disposables.push(palmBarkTex, palmFrondTex, segGeo, trunkMat, frondGeo, frondMat, cocoGeo, cocoMat, umbGeo, umbPoleGeo);
 
     for (let i = 8; i < frames.length; i += 13) {
       const f = frames[i];
@@ -1733,37 +1863,35 @@ function buildTrackScenery(
 
         if (i % 2 === 0) {
           const palm = new THREE.Group();
-          palm.position.set(pos.x, pos.y, pos.z);
+          palm.position.set(pos.x, pos.y - 0.3, pos.z);
           for (let seg = 0; seg < 5; seg++) {
             const tMesh = new THREE.Mesh(segGeo, trunkMat);
-            tMesh.position.set(-side * seg * 0.28, 1.3 + seg * 2.3, 0);
-            tMesh.rotation.z = side * (0.06 + seg * 0.04);
-            tMesh.scale.setScalar(1 - seg * 0.08);
-            
+            tMesh.position.set(-side * seg * 0.34, 1.35 + seg * 2.35, 0);
+            tMesh.rotation.z = side * (0.06 + seg * 0.045);
+            tMesh.scale.setScalar(1 - seg * 0.075);
             palm.add(tMesh);
           }
-          const topX = -side * 1.3;
-          const topY = 12.0;
+          const crown = new THREE.Group();
+          crown.position.set(-side * 1.55, 12.2, 0);
           for (let c = 0; c < 3; c++) {
             const co = new THREE.Mesh(cocoGeo, cocoMat);
             const ang = (c / 3) * Math.PI * 2;
-            co.position.set(topX + Math.cos(ang) * 0.55, topY - 0.5, Math.sin(ang) * 0.55);
-            palm.add(co);
+            co.position.set(Math.cos(ang) * 0.58, -0.45, Math.sin(ang) * 0.58);
+            crown.add(co);
           }
-          for (let fr = 0; fr < 6; fr++) {
+          // 9 lush gracefully arching feathered palm fronds in two natural layers!
+          for (let fr = 0; fr < 9; fr++) {
             const frond = new THREE.Mesh(frondGeo, frondMat);
-            const ang = (fr / 6) * Math.PI * 2;
-            frond.position.set(topX + Math.cos(ang) * 2.4, topY, Math.sin(ang) * 2.4);
-            frond.rotation.y = -ang;
-            frond.rotation.z = -0.32;
-            palm.add(frond);
+            frond.rotation.y = (fr / 9) * Math.PI * 2 + (i % 3) * 0.4;
+            frond.rotation.x = fr % 2 === 0 ? 0.14 : -0.18;
+            frond.scale.setScalar(fr % 2 === 0 ? 1.24 : 1.05);
+            crown.add(frond);
           }
+          palm.add(crown);
+          swayingPalms.push(crown);
           group.add(palm);
         } else {
-          const uMat = new THREE.MeshStandardMaterial({
-            color: umbColors[i % umbColors.length],
-            roughness: 0.4
-          });
+          const uMat = new THREE.MeshStandardMaterial({ color: umbColors[i % umbColors.length], roughness: 0.45 });
           disposables.push(uMat);
           const umbGroup = new THREE.Group();
           umbGroup.position.set(pos.x, pos.y, pos.z);
@@ -1771,15 +1899,14 @@ function buildTrackScenery(
           pole.position.y = 1.8;
           const umb = new THREE.Mesh(umbGeo, uMat);
           umb.position.y = 3.7;
-          
           umbGroup.add(pole, umb);
           group.add(umbGroup);
         }
       }
     }
   } else if (theme === 'bowsers_castle') {
-    // 1. Towering Volcanic Peaks ringing the Lava Horizon!
-    const peakMat = new THREE.MeshStandardMaterial({ color: 0x27191d, roughness: 0.92 });
+    // Volcanic Peaks + Textured Masonry Fortress Pillars + Multi-Layer Flickering Fire Braziers!
+    const peakMat = new THREE.MeshLambertMaterial({ color: 0x261518 });
     const peakGeo = new THREE.ConeGeometry(85, 130, 7);
     disposables.push(peakMat, peakGeo);
     for (let i = 0; i < 10; i++) {
@@ -1790,9 +1917,9 @@ function buildTrackScenery(
       group.add(pk);
     }
 
-    // 2. Fortress Columns with Multi-Layer Flickering Fire Braziers + Central Bowser Spire!
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.72, metalness: 0.18 });
-    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.25 });
+    const stoneTex = createStoneMasonryTexture();
+    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.72, metalness: 0.22 });
+    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75, metalness: 0.35 });
     const fireMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
     const fireCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     const pillarGeo = new THREE.BoxGeometry(4.6, 22, 4.6);
@@ -1800,13 +1927,13 @@ function buildTrackScenery(
     const bowlGeo = new THREE.CylinderGeometry(2.8, 1.5, 1.8, 10);
     const flameGeo = new THREE.ConeGeometry(2.2, 5.8, 8);
     const coreGeo = new THREE.ConeGeometry(1.15, 3.6, 8);
-    disposables.push(stoneMat, darkStoneMat, fireMat, fireCoreMat, pillarGeo, capGeo, bowlGeo, flameGeo, coreGeo);
+    disposables.push(stoneTex, stoneMat, darkStoneMat, fireMat, fireCoreMat, pillarGeo, capGeo, bowlGeo, flameGeo, coreGeo);
 
     const fortress = new THREE.Group();
     fortress.position.set(110, -2, 10);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(26, 36, 50, 10), darkStoneMat);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(26, 36, 50, 10), stoneMat);
     base.position.y = 25;
-    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(26, 3.2, 10, 16), stoneMat);
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(26, 3.2, 10, 16), darkStoneMat);
     crownRing.rotation.x = Math.PI / 2;
     crownRing.position.y = 50;
     const megaFlame = new THREE.Mesh(new THREE.ConeGeometry(15, 32, 10), fireMat);
@@ -1843,7 +1970,6 @@ function buildTrackScenery(
       }
     }
   } else if (theme === 'rainbow_road') {
-    // Giant Glowing Rainbow Arch Rings, Starman Gems & Ringed Saturn Planet!
     const ringColors = [0xff3b5c, 0xfacc15, 0x22e56b, 0x38bdf8, 0xa855f7, 0xf472b6];
     const ringGeo = new THREE.TorusGeometry(19.5, 0.9, 12, 40);
     const starGeo = new THREE.OctahedronGeometry(3.8, 0);
@@ -1855,7 +1981,7 @@ function buildTrackScenery(
       color: 0x8b5cf6,
       emissive: 0x5b21b6,
       emissiveIntensity: 0.65,
-      roughness: 0.3
+      roughness: 0.3,
     });
     const pRingMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
     disposables.push(planetMat, pRingMat);
