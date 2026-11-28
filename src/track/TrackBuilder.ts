@@ -935,7 +935,7 @@ function buildUndulatingTerrain(
     const roadClearance = spline.config.defaultHalfWidth + 19;
 
     // Smooth blend factor: 0 near road -> 1 out in rolling countryside / cliffs!
-    const hillBlend = THREE.MathUtils.smoothstep(dist, roadClearance, roadClearance + 75);
+    const hillBlend = THREE.MathUtils.smoothstep(dist, roadClearance, roadClearance + 108);
 
     if (theme === 'mario_circuit') {
       // Multi-octave rolling Mario countryside hills + dramatic outer mountain ridge!
@@ -944,18 +944,18 @@ function buildUndulatingTerrain(
         Math.sin(wx * 0.025 - wz * 0.019) * 12 +
         Math.cos(wx * 0.006 + wz * 0.007) * 22;
       const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
-      const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 270, 560) * 62;
+      const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 260, 540) * 66;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.4, Math.max(0.5, hWave + 18 + rimRidge), hillBlend);
       pos.setY(i, finalY);
     } else {
-      // Koopa Beach: gently undulating warm sandy island sloping smoothly into the turquoise sea!
+      // Koopa Beach: warm sandy shoreline sloping smoothly right down into the turquoise ocean!
       const distFromIsland = Math.hypot(wx - centerX, wz - centerZ);
       const duneWave =
-        Math.sin(wx * 0.022) * Math.cos(wz * 0.02) * 4.5 +
-        Math.cos(wx * 0.04 + wz * 0.035) * 1.8;
-      const islandEdgeDrop = THREE.MathUtils.smoothstep(distFromIsland, 210, 285) * 6.8;
+        Math.sin(wx * 0.022) * Math.cos(wz * 0.02) * 3.2 +
+        Math.cos(wx * 0.04 + wz * 0.035) * 1.4;
+      const islandEdgeDrop = THREE.MathUtils.smoothstep(distFromIsland, 155, 225) * 7.2;
       const finalY =
-        THREE.MathUtils.lerp(nearestY - 0.35, Math.max(-1.5, duneWave + 2.2), hillBlend) - islandEdgeDrop;
+        THREE.MathUtils.lerp(nearestY - 0.35, Math.max(-2.2, duneWave + 1.4), hillBlend) - islandEdgeDrop;
       pos.setY(i, finalY);
     }
     tmpPt.set(0, 0, 0);
@@ -968,28 +968,28 @@ function buildUndulatingTerrain(
     const wy = pos.getY(i);
     const wz = pos.getZ(i);
     const ny = nrm.getY(i);
-    const macro = 0.5 + 0.5 * Math.sin(wx * 0.017 + wz * 0.013) * Math.cos(wx * 0.009 - wz * 0.021);
+    const macro = 0.5 + 0.5 * Math.sin(wx * 0.015 + wz * 0.012) * Math.cos(wx * 0.009 - wz * 0.019);
 
     if (theme === 'mario_circuit') {
-      // Slope-aware tri-blend: lush emerald valleys -> golden sunlit crests -> warm sandstone cliff slopes!
-      const elev = THREE.MathUtils.clamp(wy / 72, 0, 1);
-      const cliff = THREE.MathUtils.smoothstep(1 - ny, 0.06, 0.24);
-      const grassR = THREE.MathUtils.lerp(0.76, 1.06, elev) * (0.92 + macro * 0.14);
-      const grassG = THREE.MathUtils.lerp(0.92, 1.05, elev) * (0.94 + macro * 0.1);
-      const grassB = THREE.MathUtils.lerp(0.74, 0.88, elev);
+      // Calibrated slope-aware tri-blend: rich emerald valleys -> golden sunlit crests -> warm sandstone cliff slopes!
+      const elev = THREE.MathUtils.clamp(wy / 52, 0, 1);
+      const cliff = THREE.MathUtils.smoothstep(1 - ny, 0.018, 0.085);
+      const grassR = THREE.MathUtils.lerp(0.68, 1.08, elev) * (0.9 + macro * 0.18);
+      const grassG = THREE.MathUtils.lerp(0.86, 1.06, elev) * (0.92 + macro * 0.14);
+      const grassB = THREE.MathUtils.lerp(0.66, 0.84, elev);
       cCol.setRGB(
-        THREE.MathUtils.lerp(grassR, 1.02, cliff),
-        THREE.MathUtils.lerp(grassG, 0.82, cliff),
-        THREE.MathUtils.lerp(grassB, 0.64, cliff),
+        THREE.MathUtils.lerp(grassR, 1.12, cliff),
+        THREE.MathUtils.lerp(grassG, 0.86, cliff),
+        THREE.MathUtils.lerp(grassB, 0.62, cliff),
       );
     } else {
-      // Koopa Beach: dark wet shoreline sand -> bright golden dunes -> grassy coastal bluff tops
-      const dry = THREE.MathUtils.clamp((wy + 1.2) / 3.8, 0, 1);
-      const bluff = THREE.MathUtils.smoothstep(wy, 3.8, 7.2);
+      // Koopa Beach: dark wet shoreline sand -> sunlit cream dunes -> lush coastal turf tufts
+      const dry = THREE.MathUtils.clamp((wy + 1.4) / 3.4, 0, 1);
+      const bluff = THREE.MathUtils.smoothstep(wy, 3.0, 5.8);
       cCol.setRGB(
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.72, 1.04, dry), 0.78, bluff),
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.70, 1.01, dry), 0.96, bluff),
-        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.64, 0.94, dry), 0.72, bluff),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.7, 1.04, dry), 0.74, bluff),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 1.01, dry), 0.96, bluff),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.62, 0.94, dry), 0.68, bluff),
       );
     }
     colors[i * 3] = cCol.r;
@@ -1333,29 +1333,55 @@ export function buildTrackScene(
   rc.receiveShadow = true;
   group.add(lc, rc);
 
-  // 6. Continuous Sleek 3D Racing Guardrails (with properly oriented sponsor text on BOTH sides!)
-  const railTex = createGuardRailTexture(config.id);
-  const isRainbow = config.id === 'rainbow_road';
-  const railMat = new THREE.MeshStandardMaterial({
-    map: railTex,
-    roughness: isRainbow ? 0.15 : 0.35,
-    metalness: isRainbow ? 0.35 : 0.2,
-    emissive: isRainbow ? 0x38bdf8 : 0x000000,
-    emissiveMap: isRainbow ? railTex : null,
-    emissiveIntensity: isRainbow ? 0.85 : 0,
-    transparent: isRainbow,
-    opacity: isRainbow ? 0.68 : 1.0,
-    depthWrite: !isRainbow,
-    side: THREE.DoubleSide,
-  });
+  // 6. Continuous Sleek 3D Racing Guardrails (with open coastal posts + rope on Koopa Beach so the ocean shines!)
   const railOffset = (hw: number) =>
-    hw + (isRainbow ? 1.85 : config.id === 'bowsers_castle' ? 4.2 : config.offroadWidth * 0.54);
-  const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : 1.7;
-  const railRepeats = Math.round(spline.totalLength / 26);
-  const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false);
-  const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true);
-  disposables.push(railTex, railMat, leftRailGeo, rightRailGeo);
-  group.add(new THREE.Mesh(leftRailGeo, railMat), new THREE.Mesh(rightRailGeo, railMat));
+    hw + (config.id === 'rainbow_road' ? 1.85 : config.id === 'bowsers_castle' ? 4.2 : config.offroadWidth * 0.54);
+  if (config.id === 'koopa_beach') {
+    const postGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.55, 8);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.85 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.78 });
+    const postFrames = spline.frames.filter((_, idx) => idx % 5 === 0);
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, postFrames.length * 2);
+    const dummy = new THREE.Object3D();
+    let pIdx = 0;
+    for (const f of postFrames) {
+      const off = railOffset(f.halfWidth);
+      for (const s of [-1, 1]) {
+        const p = f.position.clone().addScaledVector(f.right, s * off);
+        dummy.position.set(p.x, p.y + 0.72, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        postInst.setMatrixAt(pIdx++, dummy.matrix);
+      }
+    }
+    postInst.instanceMatrix.needsUpdate = true;
+    const ropeL = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0.92, 1.18, 40, true, false);
+    const ropeR = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0.92, 1.18, 40, true, true);
+    disposables.push(postGeo, postMat, ropeMat, ropeL, ropeR);
+    group.add(postInst, new THREE.Mesh(ropeL, ropeMat), new THREE.Mesh(ropeR, ropeMat));
+  } else {
+    const railTex = createGuardRailTexture(config.id);
+    const isRainbow = config.id === 'rainbow_road';
+    const railMat = new THREE.MeshStandardMaterial({
+      map: railTex,
+      roughness: isRainbow ? 0.15 : 0.35,
+      metalness: isRainbow ? 0.35 : 0.2,
+      emissive: isRainbow ? 0x38bdf8 : 0x000000,
+      emissiveMap: isRainbow ? railTex : null,
+      emissiveIntensity: isRainbow ? 0.85 : 0,
+      transparent: isRainbow,
+      opacity: isRainbow ? 0.68 : 1.0,
+      depthWrite: !isRainbow,
+      side: THREE.DoubleSide,
+    });
+    const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : 1.7;
+    const railRepeats = Math.round(spline.totalLength / 26);
+    const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false);
+    const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true);
+    disposables.push(railTex, railMat, leftRailGeo, rightRailGeo);
+    group.add(new THREE.Mesh(leftRailGeo, railMat), new THREE.Mesh(rightRailGeo, railMat));
+  }
 
   // 7. Automatic Glowing Corner Chevron Signs (`>>>`) on sharp curves!
   const chevTex = createChevronSignTexture(config.id === 'rainbow_road');
@@ -1535,15 +1561,37 @@ export function buildTrackScene(
     boostPads.push({ t: bp.t, lateral: lat, position: pos, radius: 4.9 });
   }
 
+  // Grounded sculpted curved ski-jump ramp geometry (flush road entry -> smooth upward kick!)
+  const rampShape = new THREE.Shape();
+  rampShape.moveTo(-4.4, 0);
+  rampShape.lineTo(4.0, 0);
+  rampShape.lineTo(4.0, 2.05);
+  rampShape.quadraticCurveTo(0.2, 0.72, -4.4, 0.08);
+  rampShape.closePath();
+  const rampWedgeGeo = new THREE.ExtrudeGeometry(rampShape, {
+    depth: 7.8,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  rampWedgeGeo.translate(0, 0, -3.9);
+  rampWedgeGeo.rotateY(-Math.PI / 2); // ramp rises along +Z
+  rampWedgeGeo.computeVertexNormals();
+
   const ramps: RampInstance[] = [];
   const rampMat = new THREE.MeshStandardMaterial({
-    color: 0x1d4ed8,
-    emissive: 0x1e40af,
+    color: 0x1e3a8a,
+    emissive: 0x1d4ed8,
     emissiveIntensity: 0.35,
     roughness: 0.28,
-    metalness: 0.35,
+    metalness: 0.45,
   });
-  disposables.push(rampMat);
+  const rampRailMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.35 });
+  const rampTopGeo = new THREE.PlaneGeometry(7.0, 8.2);
+  const rampRailGeo = new THREE.BoxGeometry(0.28, 0.36, 8.4);
+  disposables.push(rampWedgeGeo, rampMat, rampRailMat, rampTopGeo, rampRailGeo);
 
   for (const rDef of config.ramps) {
     const frame = spline.getFrameAtT(rDef.t);
@@ -1554,40 +1602,107 @@ export function buildTrackScene(
     rampGroup.position.copy(pos);
     rampGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
 
-    const wedgeGeo = new THREE.BoxGeometry(7.8, 0.7, 8.0);
-    const topGeo = new THREE.PlaneGeometry(7.0, 7.4);
-    disposables.push(wedgeGeo, topGeo);
-    const wedge = new THREE.Mesh(wedgeGeo, rampMat);
-    wedge.position.set(0, 0.72, 0);
-    wedge.rotation.x = -0.22;
+    const wedge = new THREE.Mesh(rampWedgeGeo, rampMat);
     rampGroup.add(wedge);
 
-    const topStrip = new THREE.Mesh(topGeo, boostMat);
-    topStrip.position.set(0, 1.12, 0);
-    topStrip.rotation.x = -Math.PI / 2 - 0.22;
+    const topStrip = new THREE.Mesh(rampTopGeo, boostMat);
+    topStrip.position.set(0, 1.06, -0.15);
+    topStrip.rotation.x = -Math.PI / 2 - 0.245;
     rampGroup.add(topStrip);
+
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Mesh(rampRailGeo, rampRailMat);
+      rail.position.set(s * 3.82, 1.15, -0.1);
+      rail.rotation.x = -0.245;
+      rampGroup.add(rail);
+    }
 
     group.add(rampGroup);
     ramps.push({ t: rDef.t, lateral: lat, position: pos, radius: 4.9 });
   }
 
-  // 10. Slamming Stone Thwomps (Bowser's Castle!)
+  // 10. Carved Scowling Stone Thwomps (Bowser's Castle!)
   const thwomps: ThwompInstance[] = [];
   if (config.thwomps && config.thwomps.length > 0) {
     const stoneTex = createStoneMasonryTexture();
-    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.75, metalness: 0.2 });
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = 512;
+    faceCanvas.height = 512;
+    const fctx = faceCanvas.getContext('2d')!;
+    // Chiseled dark granite base + stone block bevel frame
+    const fg = fctx.createLinearGradient(0, 0, 0, 512);
+    fg.addColorStop(0, '#64748b');
+    fg.addColorStop(0.5, '#475569');
+    fg.addColorStop(1, '#334155');
+    fctx.fillStyle = fg;
+    fctx.fillRect(0, 0, 512, 512);
+    fctx.strokeStyle = '#1e293b';
+    fctx.lineWidth = 22;
+    fctx.strokeRect(11, 11, 490, 490);
+    // Stone cracks & weathered pits
+    fctx.strokeStyle = 'rgba(15,23,42,0.6)';
+    fctx.lineWidth = 5;
+    fctx.beginPath();
+    fctx.moveTo(45, 50); fctx.lineTo(95, 110); fctx.lineTo(82, 160);
+    fctx.moveTo(455, 65); fctx.lineTo(410, 125); fctx.lineTo(432, 185);
+    fctx.moveTo(60, 440); fctx.lineTo(130, 400);
+    fctx.stroke();
+    // Deep recessed eye sockets
+    fctx.fillStyle = '#0f172a';
+    fctx.fillRect(72, 165, 148, 86);
+    fctx.fillRect(292, 165, 148, 86);
+    // Glowing angry eyes with dark pupils
+    for (const ex of [146, 366]) {
+      const eg = fctx.createRadialGradient(ex, 208, 6, ex, 208, 56);
+      eg.addColorStop(0, '#fef08a');
+      eg.addColorStop(0.45, '#ff3b30');
+      eg.addColorStop(1, '#991b1b');
+      fctx.fillStyle = eg;
+      fctx.beginPath();
+      fctx.ellipse(ex, 208, 54, 34, 0, 0, Math.PI * 2);
+      fctx.fill();
+      fctx.fillStyle = '#0f172a';
+      fctx.beginPath();
+      fctx.arc(ex, 208, 15, 0, Math.PI * 2);
+      fctx.fill();
+    }
+    // Heavy chiseled V-shaped furious stone brow ridge!
+    fctx.fillStyle = '#334155';
+    fctx.strokeStyle = '#0f172a';
+    fctx.lineWidth = 8;
+    fctx.beginPath();
+    fctx.moveTo(52, 122);
+    fctx.lineTo(256, 188);
+    fctx.lineTo(460, 122);
+    fctx.lineTo(452, 178);
+    fctx.lineTo(256, 232);
+    fctx.lineTo(60, 178);
+    fctx.closePath();
+    fctx.fill();
+    fctx.stroke();
+    // Clenched stone teeth grimace!
+    fctx.fillStyle = '#0f172a';
+    fctx.fillRect(92, 318, 328, 114);
+    fctx.fillStyle = '#e2e8f0';
+    for (let tx = 104; tx < 404; tx += 50) {
+      fctx.fillRect(tx, 328, 42, 42);
+      fctx.fillRect(tx, 380, 42, 42);
+    }
+    const thwompFaceTex = new THREE.CanvasTexture(faceCanvas);
+    thwompFaceTex.colorSpace = THREE.SRGBColorSpace;
+
+    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.78, metalness: 0.18 });
+    const faceMat = new THREE.MeshStandardMaterial({ map: thwompFaceTex, roughness: 0.65, metalness: 0.15 });
     const spikeMat = new THREE.MeshStandardMaterial({
       color: 0xcbd5e1,
       roughness: 0.22,
       metalness: 0.85,
     });
-    const mouthMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    const bodyGeo = new THREE.BoxGeometry(4.5, 5.3, 3.1);
-    const spikeGeo = new THREE.ConeGeometry(0.62, 1.4, 6);
-    const eyeGeo = new THREE.BoxGeometry(0.95, 0.58, 0.25);
-    const browGeo = new THREE.BoxGeometry(1.15, 0.26, 0.32);
-    const mouthGeo = new THREE.BoxGeometry(2.3, 0.78, 0.22);
-    disposables.push(stoneTex, stoneMat, spikeMat, mouthMat, bodyGeo, spikeGeo, eyeGeo, browGeo, mouthGeo);
+    const bodyGeo = new THREE.BoxGeometry(4.6, 5.4, 3.2);
+    const bodyMats = [stoneMat, stoneMat, stoneMat, stoneMat, faceMat, faceMat];
+    const spikeGeo = new THREE.ConeGeometry(0.66, 1.5, 6);
+    const eyeBulbGeo = new THREE.SphereGeometry(0.32, 8, 8);
+    disposables.push(stoneTex, thwompFaceTex, stoneMat, faceMat, spikeMat, bodyGeo, spikeGeo, eyeBulbGeo);
 
     for (const td of config.thwomps) {
       const frame = spline.getFrameAtT(td.t);
@@ -1596,38 +1711,33 @@ export function buildTrackScene(
       tGroup.position.set(basePos.x, basePos.y + 8.5, basePos.z);
       tGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z) + Math.PI;
 
-      tGroup.add(new THREE.Mesh(bodyGeo, stoneMat));
+      tGroup.add(new THREE.Mesh(bodyGeo, bodyMats));
 
-      for (const sx of [-2.45, 2.45]) {
-        for (const sy of [-1.6, 0, 1.6]) {
+      for (const sx of [-2.55, 2.55]) {
+        for (const sy of [-1.7, 0, 1.7]) {
           const sp = new THREE.Mesh(spikeGeo, spikeMat);
           sp.position.set(sx, sy, 0);
           sp.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
           tGroup.add(sp);
         }
       }
-      for (const sx of [-1.4, 0, 1.4]) {
+      for (const sx of [-1.5, 0, 1.5]) {
         const spTop = new THREE.Mesh(spikeGeo, spikeMat);
-        spTop.position.set(sx, 2.95, 0);
+        spTop.position.set(sx, 3.05, 0);
         tGroup.add(spTop);
       }
 
       const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
       disposables.push(eyeMat);
       for (const zSign of [1, -1]) {
-        const eL = new THREE.Mesh(eyeGeo, eyeMat);
-        eL.position.set(-0.95, 0.7, zSign * 1.56);
-        const eR = new THREE.Mesh(eyeGeo, eyeMat);
-        eR.position.set(0.95, 0.7, zSign * 1.56);
-        const bL = new THREE.Mesh(browGeo, mouthMat);
-        bL.position.set(-0.95, 1.18, zSign * 1.58);
-        bL.rotation.z = -0.35 * zSign;
-        const bR = new THREE.Mesh(browGeo, mouthMat);
-        bR.position.set(0.95, 1.18, zSign * 1.58);
-        bR.rotation.z = 0.35 * zSign;
-        const mouth = new THREE.Mesh(mouthGeo, mouthMat);
-        mouth.position.set(0, -1.0, zSign * 1.56);
-        tGroup.add(eL, eR, bL, bR, mouth);
+        for (const ex of [-0.96, 0.96]) {
+          const eGlow = makeGlowSprite(0xff3b30, 2.5, 0.65);
+          eGlow.position.set(ex, 0.55, zSign * 1.74);
+          const eBulb = new THREE.Mesh(eyeBulbGeo, eyeMat);
+          eBulb.scale.set(1.2, 0.7, 0.35);
+          eBulb.position.set(ex, 0.55, zSign * 1.62);
+          tGroup.add(eBulb, eGlow);
+        }
       }
 
       group.add(tGroup);
@@ -1643,21 +1753,67 @@ export function buildTrackScene(
     }
   }
 
-  // 11. Mirror-Gleaming Gold Mario Coins (reflecting native CubeTexture!)
+  // 11. Embossed Mirror-Gleaming Gold Mario Coins (raised rim + vertical slot + CubeTexture sheen!)
   const coins: CoinInstance[] = [];
-  const coinGeo = new THREE.CylinderGeometry(0.9, 0.9, 0.24, 18);
+  const coinFaceCanvas = document.createElement('canvas');
+  coinFaceCanvas.width = 256;
+  coinFaceCanvas.height = 256;
+  const cctx = coinFaceCanvas.getContext('2d')!;
+  const cg = cctx.createRadialGradient(96, 92, 16, 128, 128, 128);
+  cg.addColorStop(0, '#fef08a');
+  cg.addColorStop(0.55, '#facc15');
+  cg.addColorStop(0.88, '#d97706');
+  cg.addColorStop(1, '#92400e');
+  cctx.fillStyle = cg;
+  cctx.fillRect(0, 0, 256, 256);
+  // Beveled outer coin ring
+  cctx.strokeStyle = '#fef9c3';
+  cctx.lineWidth = 14;
+  cctx.beginPath();
+  cctx.arc(128, 128, 108, 0, Math.PI * 2);
+  cctx.stroke();
+  cctx.strokeStyle = '#b45309';
+  cctx.lineWidth = 6;
+  cctx.beginPath();
+  cctx.arc(128, 128, 96, 0, Math.PI * 2);
+  cctx.stroke();
+  // Iconic embossed Mario Coin vertical center pill!
+  cctx.fillStyle = '#b45309';
+  cctx.beginPath();
+  cctx.roundRect(108, 60, 44, 138, 18);
+  cctx.fill();
+  cctx.fillStyle = '#fde047';
+  cctx.beginPath();
+  cctx.roundRect(114, 64, 30, 128, 14);
+  cctx.fill();
+  const coinFaceTex = new THREE.CanvasTexture(coinFaceCanvas);
+  coinFaceTex.colorSpace = THREE.SRGBColorSpace;
+
+  const coinGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.24, 22);
   coinGeo.rotateX(Math.PI / 2);
-  const coinMat = new THREE.MeshPhongMaterial({
-    color: 0xfacc15,
+  const coinEdgeMat = new THREE.MeshPhongMaterial({
+    color: 0xeab308,
     emissive: 0x92400e,
     emissiveIntensity: 0.34,
     specular: 0xffffff,
     shininess: 145,
     envMap: envMap ?? null,
-    reflectivity: 0.35,
+    reflectivity: 0.3,
     combine: THREE.AddOperation,
   });
-  disposables.push(coinGeo, coinMat);
+  const coinFaceMat = new THREE.MeshPhongMaterial({
+    map: coinFaceTex,
+    color: 0xffffff,
+    emissive: 0x92400e,
+    emissiveIntensity: 0.25,
+    specular: 0xffffff,
+    shininess: 150,
+    envMap: envMap ?? null,
+    reflectivity: 0.22,
+    combine: THREE.AddOperation,
+  });
+  const coinMats = [coinEdgeMat, coinFaceMat, coinFaceMat];
+  disposables.push(coinFaceTex, coinGeo, coinEdgeMat, coinFaceMat);
 
   let coinId = 0;
   for (const line of config.coinLines) {
@@ -1666,7 +1822,7 @@ export function buildTrackScene(
       const frame = spline.getFrameAtT(t);
       const pos = frame.position.clone().addScaledVector(frame.right, line.lateral * frame.halfWidth);
       pos.y += 1.25;
-      const mesh = new THREE.Mesh(coinGeo, coinMat);
+      const mesh = new THREE.Mesh(coinGeo, coinMats);
       mesh.position.copy(pos);
       group.add(mesh);
       coins.push({ id: coinId++, position: pos, mesh, active: true, respawnTimer: 0 });
@@ -1678,7 +1834,7 @@ export function buildTrackScene(
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.6;
       const pos = origin.clone();
       pos.y += 1.4;
-      const mesh = new THREE.Mesh(coinGeo, coinMat);
+      const mesh = new THREE.Mesh(coinGeo, coinMats);
       mesh.position.copy(pos);
       group.add(mesh);
       coins.push({

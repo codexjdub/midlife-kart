@@ -182,11 +182,13 @@ export function createLiveryTexture(racer: RacerConfig, racerNum: number): THREE
   const lighter = '#' + base.clone().lerp(new THREE.Color(0xffffff), 0.25).getHexString();
 
   // u → x (0.5 = top centre, 0.25 = +X flank, 0.75 = -X flank, 0/1 = belly); v → y (nose at top)
+  // Keep automotive lacquer deeply saturated across the top so specular + envMap provide crisp clearcoat sheen without washing red into pink!
+  const midHi = '#' + base.clone().lerp(new THREE.Color(0xffffff), 0.06).getHexString();
   const g = ctx.createLinearGradient(0, 0, W, 0);
   g.addColorStop(0, darker);
-  g.addColorStop(0.2, baseCss);
-  g.addColorStop(0.5, lighter);
-  g.addColorStop(0.8, baseCss);
+  g.addColorStop(0.22, baseCss);
+  g.addColorStop(0.5, midHi);
+  g.addColorStop(0.78, baseCss);
   g.addColorStop(1, darker);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
@@ -396,6 +398,28 @@ export function buildAirfoilGeo(span: number, chord: number, thick: number): THR
   const geo = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2, curveSegments: 4 });
   geo.translate(-chord * 0.5, 0, -span / 2);
   geo.rotateY(Math.PI / 2); // span along X, chord along -Z… leading edge forward
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Swept, curved aerodynamic endplate for front and rear Formula wings. */
+export function buildSweptEndplateGeo(length: number, height: number, thick = 0.055): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-length * 0.5, -height * 0.45);
+  s.lineTo(length * 0.5, -height * 0.45);
+  s.quadraticCurveTo(length * 0.52, height * 0.1, length * 0.12, height * 0.52);
+  s.lineTo(-length * 0.44, height * 0.44);
+  s.quadraticCurveTo(-length * 0.54, height * 0.05, -length * 0.5, -height * 0.45);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: thick,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  geo.translate(0, 0, -thick * 0.5);
+  geo.rotateY(-Math.PI / 2); // length along Z, thickness along X
   geo.computeVertexNormals();
   return geo;
 }

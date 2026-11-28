@@ -3,6 +3,8 @@ import { TrackSpline } from '../track/TrackSpline';
 import { Kart } from './KartPhysics';
 import { ITEM_META, ItemType, rollItemForRank } from '../data/items';
 import { ControlInput } from '../core/InputManager';
+import { buildStudioShellMesh, buildStudioBananaMesh, buildStudioBombMesh } from './ItemModels';
+import { makeGlowSprite } from './KartBody';
 
 export interface ItemBoxEntity {
   position: THREE.Vector3;
@@ -126,36 +128,27 @@ export class ItemManager {
   private nextProjId = 1;
   private tickAccum = 0;
 
-  private greenShellMat: THREE.MeshStandardMaterial;
-  private redShellMat: THREE.MeshStandardMaterial;
-  private blueShellMat: THREE.MeshStandardMaterial;
-  private bananaMat: THREE.MeshStandardMaterial;
-  private shellRimMat: THREE.MeshStandardMaterial;
-  private bombMat: THREE.MeshStandardMaterial;
-  private bombFuseMat: THREE.MeshBasicMaterial;
-  private shellGeo: THREE.SphereGeometry;
-  private bananaGeo: THREE.ConeGeometry;
-  private bombGeo: THREE.SphereGeometry;
-
   constructor(spline: TrackSpline, scene: THREE.Scene, includeBoxes = true) {
     scene.add(this.group);
 
-    // Iconic Mario Kart spinning translucent Rainbow Crystal `?` Item Boxes
+    // Iconic Mario Kart spinning translucent Rainbow Crystal `?` Item Boxes with glowing faceted frame
     if (includeBoxes) {
       const crystalTex = createRainbowCrystalTexture();
       const qSpriteTex = createQuestionSpriteTexture();
       const boxGeo = new THREE.BoxGeometry(2.05, 2.05, 2.05);
+      const edgeGeo = new THREE.EdgesGeometry(boxGeo);
       const boxMat = new THREE.MeshStandardMaterial({
         map: crystalTex,
-        roughness: 0.12,
+        roughness: 0.1,
         metalness: 0.25,
-        emissive: 0x3b1f6e,
-        emissiveIntensity: 0.42,
+        emissive: 0x4c1d95,
+        emissiveIntensity: 0.45,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.74,
       });
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
       const qSpriteMat = new THREE.SpriteMaterial({ map: qSpriteTex, transparent: true });
-      this.disposables.push(crystalTex, qSpriteTex, boxGeo, boxMat, qSpriteMat);
+      this.disposables.push(crystalTex, qSpriteTex, boxGeo, edgeGeo, boxMat, edgeMat, qSpriteMat);
 
       for (const t of spline.config.itemBoxProgress) {
         const frame = spline.getFrameAtT(t);
@@ -168,7 +161,12 @@ export class ItemManager {
 
           const cube = new THREE.Mesh(boxGeo, boxMat);
           cube.rotation.set(Math.PI / 4, 0, Math.PI / 4); // Iconic tilted diamond orientation!
+          const wire = new THREE.LineSegments(edgeGeo, edgeMat);
+          cube.add(wire);
           wrap.add(cube);
+
+          const aura = makeGlowSprite(0xc084fc, 4.1, 0.46);
+          wrap.add(aura);
 
           const qSprite = new THREE.Sprite(qSpriteMat);
           qSprite.scale.set(1.85, 1.85, 1);
@@ -179,35 +177,6 @@ export class ItemManager {
         }
       }
     }
-
-    // Shared projectile materials & geometries
-    this.greenShellMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25, metalness: 0.2 });
-    this.redShellMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25, metalness: 0.2 });
-    this.blueShellMat = new THREE.MeshStandardMaterial({
-      color: 0x2563eb,
-      emissive: 0x1d4ed8,
-      emissiveIntensity: 0.55,
-      roughness: 0.2,
-    });
-    this.bananaMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
-    this.shellRimMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 });
-    this.bombMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.45 });
-    this.bombFuseMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    this.shellGeo = new THREE.SphereGeometry(0.95, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65);
-    this.bananaGeo = new THREE.ConeGeometry(0.65, 1.35, 8);
-    this.bombGeo = new THREE.SphereGeometry(0.9, 14, 12);
-    this.disposables.push(
-      this.greenShellMat,
-      this.redShellMat,
-      this.blueShellMat,
-      this.bananaMat,
-      this.shellRimMat,
-      this.bombMat,
-      this.bombFuseMat,
-      this.shellGeo,
-      this.bananaGeo,
-      this.bombGeo,
-    );
   }
 
   public getHazardPositions(): THREE.Vector3[] {
@@ -229,58 +198,15 @@ export class ItemManager {
   }
 
   private buildShellMesh(type: 'green_shell' | 'red_shell' | 'blue_shell', scale = 1): THREE.Group {
-    const g = new THREE.Group();
-    const mat =
-      type === 'green_shell' ? this.greenShellMat :
-      type === 'red_shell' ? this.redShellMat : this.blueShellMat;
-    const dome = new THREE.Mesh(this.shellGeo, mat);
-    dome.position.y = 0.25;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.2, 8, 16), this.shellRimMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.32;
-    g.add(dome, rim);
-
-    if (type === 'blue_shell') {
-      const spikeGeo = new THREE.ConeGeometry(0.24, 0.72, 6);
-      const wingGeo = new THREE.BoxGeometry(1.5, 0.14, 0.58);
-      const wingL = new THREE.Mesh(wingGeo, this.shellRimMat);
-      wingL.position.set(1.2, 0.85, 0);
-      wingL.rotation.z = 0.35;
-      const wingR = new THREE.Mesh(wingGeo, this.shellRimMat);
-      wingR.position.set(-1.2, 0.85, 0);
-      wingR.rotation.z = -0.35;
-      const topSpike = new THREE.Mesh(spikeGeo, this.shellRimMat);
-      topSpike.position.y = 1.28;
-      g.add(wingL, wingR, topSpike);
-    }
-    if (scale !== 1) g.scale.setScalar(scale);
-    return g;
+    return buildStudioShellMesh(type, scale);
   }
 
   private buildBananaMesh(scale = 1): THREE.Group {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(this.bananaGeo, this.bananaMat);
-    body.position.y = 0.65;
-    const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.1, 0.28, 6),
-      new THREE.MeshBasicMaterial({ color: 0x5c3a21 }),
-    );
-    stem.position.y = 1.32;
-    g.add(body, stem);
-    if (scale !== 1) g.scale.setScalar(scale);
-    return g;
+    return buildStudioBananaMesh(scale);
   }
 
   private buildBombMesh(): THREE.Group {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(this.bombGeo, this.bombMat);
-    body.position.y = 0.9;
-    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), this.bombFuseMat);
-    spark.position.set(0, 1.95, -0.15);
-    const key = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 6, 12), this.bananaMat);
-    key.position.set(0, 1.0, -0.95);
-    g.add(body, spark, key);
-    return g;
+    return buildStudioBombMesh();
   }
 
   private spawnShockwave(pos: THREE.Vector3, colorHex: number, maxScale: number, maxLife = 0.55) {

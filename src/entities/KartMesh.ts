@@ -10,6 +10,7 @@ import {
   plateText,
   makeGlowSprite,
   buildAirfoilGeo,
+  buildSweptEndplateGeo,
   getTyreGeometry,
   getTreadTexture,
   getRimTexture,
@@ -648,6 +649,8 @@ let cachedPodRightGeo: THREE.BufferGeometry | null = null;
 let cachedFrontWingGeo: THREE.BufferGeometry | null = null;
 let cachedMainAirfoilGeo: THREE.BufferGeometry | null = null;
 let cachedFlapAirfoilGeo: THREE.BufferGeometry | null = null;
+let cachedFrontEndplateGeo: THREE.BufferGeometry | null = null;
+let cachedRearEndplateGeo: THREE.BufferGeometry | null = null;
 
 function getSculptedBodyGeos() {
   if (!cachedMainBodyGeo) cachedMainBodyGeo = loftBody(MAIN_BODY, 6, 40);
@@ -656,6 +659,8 @@ function getSculptedBodyGeos() {
   if (!cachedFrontWingGeo) cachedFrontWingGeo = loftBody(FRONT_WING, 4, 24);
   if (!cachedMainAirfoilGeo) cachedMainAirfoilGeo = buildAirfoilGeo(2.22, 0.5, 0.14);
   if (!cachedFlapAirfoilGeo) cachedFlapAirfoilGeo = buildAirfoilGeo(2.18, 0.28, 0.12);
+  if (!cachedFrontEndplateGeo) cachedFrontEndplateGeo = buildSweptEndplateGeo(0.56, 0.24, 0.048);
+  if (!cachedRearEndplateGeo) cachedRearEndplateGeo = buildSweptEndplateGeo(0.76, 0.48, 0.055);
   return {
     mainBody: cachedMainBodyGeo,
     podLeft: cachedPodLeftGeo,
@@ -663,6 +668,8 @@ function getSculptedBodyGeos() {
     frontWing: cachedFrontWingGeo,
     mainAirfoil: cachedMainAirfoilGeo,
     flapAirfoil: cachedFlapAirfoilGeo,
+    frontEndplate: cachedFrontEndplateGeo,
+    rearEndplate: cachedRearEndplateGeo,
   };
 }
 
@@ -761,9 +768,9 @@ export function buildKartMesh(
     map: createLiveryTexture(racer, racerNum),
     color: 0xffffff,
     specular: 0xf8fafc,
-    shininess: 132,
+    shininess: 140,
     envMap: envMap ?? null,
-    reflectivity: envMap ? 0.18 : 0,
+    reflectivity: envMap ? 0.1 : 0,
     combine: THREE.AddOperation,
   });
   starMaterials.push(liveryMat);
@@ -776,11 +783,11 @@ export function buildKartMesh(
   chassisMesh.receiveShadow = true;
   bodyGroup.add(chassisMesh);
 
-  // Sculpted aerodynamic front wing + side endplates + nose mounting pylons
+  // Sculpted aerodynamic front wing + swept endplates + nose mounting pylons
   const frontWing = new THREE.Mesh(geos.frontWing, accentMat);
   bodyGroup.add(frontWing);
   for (const s of [-1, 1]) {
-    const fep = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.56), kartMat);
+    const fep = new THREE.Mesh(geos.frontEndplate, kartMat);
     fep.position.set(s * 1.24, 0.28, 2.08);
     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.24), darkMetalMat);
     pylon.position.set(s * 0.24, 0.34, 1.96);
@@ -912,13 +919,10 @@ export function buildKartMesh(
     const strut = new THREE.Mesh(strutGeo, darkMetalMat);
     strut.position.set(s * 0.62, 1.2, -1.48);
     strut.rotation.x = -0.22;
-    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.46, 0.74), kartMat);
+    const ep = new THREE.Mesh(geos.rearEndplate, kartMat);
     ep.position.set(s * 1.12, 1.56, -1.56);
     ep.rotation.x = 0.08;
-    const epTrim = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.08, 0.72), accentMat);
-    epTrim.position.set(s * 1.12, 1.72, -1.56);
-    epTrim.rotation.x = 0.08;
-    bodyGroup.add(strut, ep, epTrim);
+    bodyGroup.add(strut, ep);
   }
   const wingMain = new THREE.Mesh(geos.mainAirfoil, accentMat);
   wingMain.position.set(0, 1.46, -1.5);
