@@ -4,6 +4,7 @@ import { TRACKS, TrackConfig } from '../data/tracks';
 import { TrackSpline } from '../track/TrackSpline';
 import { buildTrackScene, BuiltTrack } from '../track/TrackBuilder';
 import { buildKartMesh } from '../entities/KartMesh';
+import { warmupDriverTextures } from '../entities/DriverMesh';
 import { generate3DRacerPortraits } from '../entities/RacerPortraitStudio';
 import { Kart } from '../entities/KartPhysics';
 import { AIController } from '../entities/AIController';
@@ -135,6 +136,7 @@ export class GameEngine {
 
     window.addEventListener('resize', this.onResize);
     generate3DRacerPortraits(this.renderer);
+    warmupDriverTextures(this.renderer);
     this.startDemoScene();
 
     this.lastFrameMs = performance.now();
@@ -211,6 +213,7 @@ export class GameEngine {
   }
 
   public startRace(track: TrackConfig, playerRacer: RacerConfig, cc: EngineClass, timeTrial = false) {
+    (document.activeElement as HTMLElement | null)?.blur();
     this.audio.unlock();
     this.audio.stopMusic();
     this.isTimeTrial = timeTrial;
@@ -292,6 +295,16 @@ export class GameEngine {
     this.updateRankings();
     this.updateDynamicLights();
     this.chaseCam.reset(this.playerKart);
+
+    // Pre-compile all WebGL shader programs (including hidden FX) so zero shader-compile stutters happen mid-race!
+    const pRig = this.playerKart.rig;
+    pRig.sparkLeft.visible = true;
+    pRig.flameLeft.visible = true;
+    pRig.bulletBillGroup.visible = true;
+    this.renderer.compile(this.scene, this.camera);
+    pRig.sparkLeft.visible = false;
+    pRig.flameLeft.visible = false;
+    pRig.bulletBillGroup.visible = false;
   }
 
   private updateDynamicLights() {

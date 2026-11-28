@@ -174,11 +174,16 @@ export class HUD {
     this.trackBadgeEl = this.root.querySelector('#hud-track-badge')!;
     this.playerAvatarEl = this.root.querySelector('#hud-player-avatar') as HTMLImageElement;
 
-    this.root.querySelector('#btn-hud-pause')!.addEventListener('click', callbacks.onTogglePause);
-    this.root.querySelector('#btn-pause-resume')!.addEventListener('click', callbacks.onTogglePause);
-    this.root.querySelector('#btn-pause-restart')!.addEventListener('click', callbacks.onRestartRace);
-    this.root.querySelector('#btn-pause-quit')!.addEventListener('click', callbacks.onQuitToMenu);
-    this.muteBtnEl.addEventListener('click', () => {
+    const blurClick = (fn: () => void) => (e: Event) => {
+      (e.currentTarget as HTMLElement | null)?.blur();
+      fn();
+    };
+    this.root.querySelector('#btn-hud-pause')!.addEventListener('click', blurClick(callbacks.onTogglePause));
+    this.root.querySelector('#btn-pause-resume')!.addEventListener('click', blurClick(callbacks.onTogglePause));
+    this.root.querySelector('#btn-pause-restart')!.addEventListener('click', blurClick(callbacks.onRestartRace));
+    this.root.querySelector('#btn-pause-quit')!.addEventListener('click', blurClick(callbacks.onQuitToMenu));
+    this.muteBtnEl.addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement | null)?.blur();
       const muted = callbacks.onToggleMute();
       this.muteBtnEl.textContent = muted ? '🔇' : '🔊';
     });

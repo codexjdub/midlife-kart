@@ -778,7 +778,6 @@ export function buildKartMesh(
 
   // Sculpted aerodynamic front wing + side endplates + nose mounting pylons
   const frontWing = new THREE.Mesh(geos.frontWing, accentMat);
-  frontWing.castShadow = true;
   bodyGroup.add(frontWing);
   for (const s of [-1, 1]) {
     const fep = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.56), kartMat);
@@ -791,8 +790,6 @@ export function buildKartMesh(
   // Sculpted curved side pods with dark metallic air-intake louvers
   const podL = new THREE.Mesh(geos.podLeft, accentMat);
   const podR = new THREE.Mesh(geos.podRight, accentMat);
-  podL.castShadow = true;
-  podR.castShadow = true;
   bodyGroup.add(podL, podR);
   for (const s of [-1, 1]) {
     const ventFrame = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.08), darkMetalMat);
@@ -926,7 +923,6 @@ export function buildKartMesh(
   const wingMain = new THREE.Mesh(geos.mainAirfoil, accentMat);
   wingMain.position.set(0, 1.46, -1.5);
   wingMain.rotation.x = 0.14;
-  wingMain.castShadow = true;
   const wingFlap = new THREE.Mesh(geos.flapAirfoil, kartMat);
   wingFlap.position.set(0, 1.62, -1.74);
   wingFlap.rotation.x = 0.32;

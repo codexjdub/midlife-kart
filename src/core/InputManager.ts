@@ -29,8 +29,11 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     const code = e.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
-      e.preventDefault();
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter'].includes(code)) {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (code !== 'Enter' || tag === 'BODY' || tag === 'BUTTON') {
+        e.preventDefault();
+      }
     }
     if (ITEM_CODES.includes(code) && !this.keys.has(code)) {
       this.itemQueued = true;

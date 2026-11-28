@@ -310,9 +310,12 @@ function hairThickness(def: HairDef, puffs: PuffSet | null, n: THREE.Vector3): n
   return mask * T - (1 - mask) * 0.07;
 }
 
-function buildHairShell(def: HairDef): { geo: THREE.BufferGeometry; puffs: PuffSet | null } {
-  const W = 84;
-  const H = 60;
+const hairShellCache = new Map<string, { geo: THREE.BufferGeometry; puffs: PuffSet | null }>();
+function buildHairShell(id: string, def: HairDef): { geo: THREE.BufferGeometry; puffs: PuffSet | null } {
+  const cached = hairShellCache.get(id);
+  if (cached) return cached;
+  const W = 44;
+  const H = 32;
   const geo = new THREE.SphereGeometry(1, W, H);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const puffs = buildPuffs(def);
@@ -326,7 +329,9 @@ function buildHairShell(def: HairDef): { geo: THREE.BufferGeometry; puffs: PuffS
   }
   geo.computeVertexNormals();
   fixSphereSeams(geo, W, H);
-  return { geo, puffs };
+  const res = { geo, puffs };
+  hairShellCache.set(id, res);
+  return res;
 }
 
 function hairSurfacePoint(def: HairDef, puffs: PuffSet | null, n: THREE.Vector3, extra = 0): THREE.Vector3 {
@@ -979,12 +984,20 @@ function getFaceSet(racer: RacerConfig): FaceSet {
   return set;
 }
 
+export function warmupDriverTextures(renderer: THREE.WebGLRenderer) {
+  for (const set of faceCache.values()) {
+    renderer.initTexture(set.happy);
+    renderer.initTexture(set.blink);
+    renderer.initTexture(set.shock);
+  }
+}
+
 /** Sculpted head geometry with front-hemisphere face UVs (group 0) and plain back skin (group 1). */
 let cachedHeadGeo: THREE.BufferGeometry | null = null;
 function getHeadGeometry(): THREE.BufferGeometry {
   if (cachedHeadGeo) return cachedHeadGeo;
-  const W = 64;
-  const H = 48;
+  const W = 36;
+  const H = 28;
   const geo = new THREE.SphereGeometry(1, W, H);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
@@ -1679,7 +1692,6 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   );
   const torso = new THREE.Mesh(torsoGeo, outfitMat);
   torso.scale.set(1.2, 1, 0.84);
-  torso.castShadow = true;
   torsoPivot.add(torso);
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.32, 16), skinMat);
@@ -1774,9 +1786,8 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   const hairTex = getHairTexture(id, def);
   const hairMat = new THREE.MeshStandardMaterial({ map: hairTex, roughness: 0.62, metalness: 0.02 });
   register(hairMat);
-  const { geo: shellGeo, puffs } = buildHairShell(def);
+  const { geo: shellGeo, puffs } = buildHairShell(id, def);
   const hairShell = new THREE.Mesh(shellGeo, hairMat);
-  hairShell.castShadow = true;
   const hairBouncer = new THREE.Group();
   hairBouncer.add(hairShell);
   headGroup.add(hairBouncer);
@@ -1882,7 +1893,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       palette: ['#8d9198', '#b3b7bd', '#e6e8eb', '#5a5e64'],
       paintAlpha: 1,
     };
-    const beardGeo = new THREE.SphereGeometry(1, 64, 40);
+    const beardGeo = new THREE.SphereGeometry(1, 36, 24);
     const bp = beardGeo.attributes.position as THREE.BufferAttribute;
     const bPuffs = buildPuffs(beardDef);
     const nn = new THREE.Vector3();
@@ -1900,7 +1911,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       bp.setXYZ(i, out.x, out.y, out.z);
     }
     beardGeo.computeVertexNormals();
-    fixSphereSeams(beardGeo, 64, 40);
+    fixSphereSeams(beardGeo, 36, 24);
     const beardMat = new THREE.MeshStandardMaterial({ map: getHairTexture('vern-beard', beardDef), roughness: 0.75 });
     register(beardMat);
     headGroup.add(new THREE.Mesh(beardGeo, beardMat));

@@ -149,7 +149,9 @@ function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTi
 
 // Escape key to pause/resume during active race
 window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
   if (e.code === 'Escape' && (engine.getPhase() === 'RACING' || engine.getPhase() === 'COUNTDOWN')) {
+    (document.activeElement as HTMLElement | null)?.blur();
     const next = !engine.isPaused();
     engine.setPaused(next);
     hud.setPausedUI(next);

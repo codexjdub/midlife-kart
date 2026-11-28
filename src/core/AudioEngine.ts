@@ -353,13 +353,20 @@ export class AudioEngine {
     osc.connect(filter);
     filter.connect(g);
     g.connect(this.masterGain);
+    let send: GainNode | null = null;
     if (opts?.reverb && this.reverbSend) {
-      const send = this.ctx.createGain();
+      send = this.ctx.createGain();
       send.gain.value = opts.reverb;
       g.connect(send);
       send.connect(this.reverbSend);
     }
 
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      g.disconnect();
+      send?.disconnect();
+    };
     osc.start(start);
     osc.stop(start + dur + 0.03);
   }
@@ -393,13 +400,20 @@ export class AudioEngine {
     src.connect(filt);
     filt.connect(g);
     g.connect(this.masterGain);
+    let send: GainNode | null = null;
     if (opts?.reverb && this.reverbSend) {
-      const send = this.ctx.createGain();
+      send = this.ctx.createGain();
       send.gain.value = opts.reverb;
       g.connect(send);
       send.connect(this.reverbSend);
     }
 
+    src.onended = () => {
+      src.disconnect();
+      filt.disconnect();
+      g.disconnect();
+      send?.disconnect();
+    };
     src.start(start);
     src.stop(start + dur + 0.03);
   }
