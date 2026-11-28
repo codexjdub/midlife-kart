@@ -1,14 +1,32 @@
 import { TrackTheme } from '../data/tracks';
 
-const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo: number; wave: OscillatorType }> = {
+interface TrackMusicDef {
+  tempo: number;
+  lead: number[];
+  harmony: number[];
+  bass: number[];
+  leadWave: OscillatorType;
+  cutoff: number;
+  decay: number;
+}
+
+const TRACK_MELODIES: Record<TrackTheme, TrackMusicDef> = {
   mario_circuit: {
-    tempo: 152,
-    wave: 'triangle',
+    tempo: 150,
+    leadWave: 'sawtooth',
+    cutoff: 1950,
+    decay: 0.16,
     lead: [
       523.25, 0, 659.25, 783.99, 0, 659.25, 587.33, 659.25,
       698.46, 0, 880.0, 783.99, 0, 659.25, 587.33, 0,
       523.25, 587.33, 659.25, 783.99, 1046.5, 0, 880.0, 783.99,
       698.46, 659.25, 587.33, 493.88, 523.25, 0, 0, 0,
+    ],
+    harmony: [
+      329.63, 0, 392.0, 523.25, 0, 392.0, 349.23, 392.0,
+      440.0, 0, 523.25, 493.88, 0, 392.0, 349.23, 0,
+      329.63, 349.23, 392.0, 523.25, 659.25, 0, 523.25, 493.88,
+      440.0, 392.0, 349.23, 293.66, 329.63, 0, 0, 0,
     ],
     bass: [
       130.81, 196.0, 130.81, 196.0, 146.83, 220.0, 146.83, 220.0,
@@ -16,13 +34,21 @@ const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo
     ],
   },
   koopa_beach: {
-    tempo: 146,
-    wave: 'sine',
+    tempo: 144,
+    leadWave: 'triangle',
+    cutoff: 2600,
+    decay: 0.14,
     lead: [
       587.33, 0, 739.99, 880.0, 739.99, 0, 659.25, 587.33,
       493.88, 587.33, 739.99, 0, 659.25, 0, 587.33, 0,
       783.99, 0, 880.0, 987.77, 880.0, 739.99, 659.25, 587.33,
       659.25, 739.99, 880.0, 0, 587.33, 0, 0, 0,
+    ],
+    harmony: [
+      369.99, 0, 440.0, 587.33, 440.0, 0, 392.0, 369.99,
+      293.66, 369.99, 440.0, 0, 392.0, 0, 369.99, 0,
+      493.88, 0, 587.33, 659.25, 587.33, 440.0, 392.0, 369.99,
+      392.0, 440.0, 587.33, 0, 369.99, 0, 0, 0,
     ],
     bass: [
       146.83, 220.0, 146.83, 220.0, 123.47, 185.0, 123.47, 185.0,
@@ -30,13 +56,21 @@ const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo
     ],
   },
   bowsers_castle: {
-    tempo: 160,
-    wave: 'sawtooth',
+    tempo: 158,
+    leadWave: 'sawtooth',
+    cutoff: 1450,
+    decay: 0.18,
     lead: [
       293.66, 0, 349.23, 329.63, 293.66, 0, 440.0, 415.3,
       392.0, 0, 349.23, 329.63, 293.66, 261.63, 293.66, 0,
       440.0, 0, 466.16, 440.0, 392.0, 349.23, 329.63, 293.66,
       261.63, 293.66, 329.63, 349.23, 293.66, 0, 0, 0,
+    ],
+    harmony: [
+      220.0, 0, 261.63, 246.94, 220.0, 0, 329.63, 311.13,
+      293.66, 0, 261.63, 246.94, 220.0, 196.0, 220.0, 0,
+      329.63, 0, 349.23, 329.63, 293.66, 261.63, 246.94, 220.0,
+      196.0, 220.0, 246.94, 261.63, 220.0, 0, 0, 0,
     ],
     bass: [
       73.42, 73.42, 87.31, 82.41, 73.42, 73.42, 110.0, 103.83,
@@ -44,13 +78,21 @@ const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo
     ],
   },
   rainbow_road: {
-    tempo: 164,
-    wave: 'square',
+    tempo: 162,
+    leadWave: 'triangle',
+    cutoff: 3200,
+    decay: 0.21,
     lead: [
       659.25, 783.99, 987.77, 1318.51, 987.77, 783.99, 659.25, 783.99,
       587.33, 739.99, 880.0, 1174.66, 880.0, 739.99, 587.33, 739.99,
       523.25, 659.25, 783.99, 1046.5, 1174.66, 1046.5, 987.77, 783.99,
       880.0, 987.77, 1174.66, 1318.51, 1046.5, 0, 783.99, 0,
+    ],
+    harmony: [
+      392.0, 493.88, 659.25, 783.99, 659.25, 493.88, 392.0, 493.88,
+      369.99, 440.0, 587.33, 739.99, 587.33, 440.0, 369.99, 440.0,
+      329.63, 392.0, 523.25, 659.25, 739.99, 659.25, 587.33, 493.88,
+      523.25, 587.33, 739.99, 783.99, 659.25, 0, 493.88, 0,
     ],
     bass: [
       164.81, 246.94, 164.81, 246.94, 146.83, 220.0, 146.83, 220.0,
@@ -61,15 +103,25 @@ const TRACK_MELODIES: Record<TrackTheme, { lead: number[]; bass: number[]; tempo
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private reverbSend: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
   private muted = false;
-  private engineOsc: OscillatorNode | null = null;
-  private engineGain: GainNode | null = null;
-  private engineFilter: BiquadFilterNode | null = null;
+
+  // Multi-harmonic 2-cylinder kart engine + turbo whine + tire drift squeal
+  private engSubOsc: OscillatorNode | null = null;
+  private engMidOsc: OscillatorNode | null = null;
+  private engLfo: OscillatorNode | null = null;
+  private engFilter: BiquadFilterNode | null = null;
+  private engGain: GainNode | null = null;
+  private turboOsc: OscillatorNode | null = null;
+  private turboGain: GainNode | null = null;
+  private screechFilter: BiquadFilterNode | null = null;
   private screechGain: GainNode | null = null;
 
   private bgmTimer: number | null = null;
   private bgmStep = 0;
-  private bgmTempo = 152;
+  private bgmTempo = 150;
   private bgmTheme: TrackTheme = 'mario_circuit';
   private starMode = false;
 
@@ -80,6 +132,7 @@ export class AudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
+      this.setupMasterBus();
       this.setupEngineSynth();
     }
     if (this.ctx.state === 'suspended') {
@@ -87,13 +140,56 @@ export class AudioEngine {
     }
   }
 
+  private setupMasterBus() {
+    if (!this.ctx) return;
+
+    // Master bus: warm gentle compressor prevents harsh clipping & glues SFX + music
+    const comp = this.ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.14;
+
+    const master = this.ctx.createGain();
+    master.gain.value = 0.88;
+    master.connect(comp);
+    comp.connect(this.ctx.destination);
+    this.masterGain = master;
+
+    // Subtle stereo room reverb impulse response for glossy arcade space!
+    const irLen = Math.floor(this.ctx.sampleRate * 0.34);
+    const irBuf = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = irBuf.getChannelData(ch);
+      for (let i = 0; i < irLen; i++) {
+        const env = Math.pow(1 - i / irLen, 3.2);
+        d[i] = (Math.random() * 2 - 1) * env * 0.32;
+      }
+    }
+    const conv = this.ctx.createConvolver();
+    conv.buffer = irBuf;
+    const wet = this.ctx.createGain();
+    wet.gain.value = 0.22;
+    const revSend = this.ctx.createGain();
+    revSend.gain.value = 1.0;
+    revSend.connect(conv);
+    conv.connect(wet);
+    wet.connect(master);
+    this.reverbSend = revSend;
+
+    // Reusable 2-second white noise buffer for explosions, whooshes, thunder & drums
+    const nLen = this.ctx.sampleRate * 2;
+    const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const nd = nBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
+    this.noiseBuf = nBuf;
+  }
+
   public setMuted(m: boolean) {
     this.muted = m;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-    }
-    if (this.screechGain && this.ctx) {
-      this.screechGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.88, this.ctx.currentTime, 0.03);
     }
   }
 
@@ -102,70 +198,231 @@ export class AudioEngine {
   }
 
   private setupEngineSynth() {
-    if (!this.ctx) return;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 65;
+    if (!this.ctx || !this.masterGain || !this.noiseBuf) return;
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 260;
+    // Warm 2-cylinder kart engine: fundamental triangle + filtered throaty sawtooth + exhaust pulse LFO!
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'triangle';
+    subOsc.frequency.value = 54;
 
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0;
+    const midOsc = this.ctx.createOscillator();
+    midOsc.type = 'sawtooth';
+    midOsc.frequency.value = 108;
 
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start();
+    const subMix = this.ctx.createGain();
+    subMix.gain.value = 0.72;
+    const midMix = this.ctx.createGain();
+    midMix.gain.value = 0.38;
 
-    this.engineOsc = osc;
-    this.engineFilter = filter;
-    this.engineGain = gain;
+    const engFilter = this.ctx.createBiquadFilter();
+    engFilter.type = 'lowpass';
+    engFilter.frequency.value = 240;
+    engFilter.Q.value = 2.4;
 
-    const bufSize = this.ctx.sampleRate * 1;
-    const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const pulseGain = this.ctx.createGain();
+    pulseGain.gain.value = 0.85;
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 19;
+    const lfoAmt = this.ctx.createGain();
+    lfoAmt.gain.value = 0.16;
+    lfo.connect(lfoAmt);
+    lfoAmt.connect(pulseGain.gain);
+
+    const engGain = this.ctx.createGain();
+    engGain.gain.value = 0;
+
+    subOsc.connect(subMix);
+    midOsc.connect(midMix);
+    subMix.connect(engFilter);
+    midMix.connect(engFilter);
+    engFilter.connect(pulseGain);
+    pulseGain.connect(engGain);
+    engGain.connect(this.masterGain);
+
+    subOsc.start();
+    midOsc.start();
+    lfo.start();
+
+    this.engSubOsc = subOsc;
+    this.engMidOsc = midOsc;
+    this.engLfo = lfo;
+    this.engFilter = engFilter;
+    this.engGain = engGain;
+
+    // Smooth turbocharger whine during boosts
+    const turboOsc = this.ctx.createOscillator();
+    turboOsc.type = 'sine';
+    turboOsc.frequency.value = 520;
+    const turboGain = this.ctx.createGain();
+    turboGain.gain.value = 0;
+    turboOsc.connect(turboGain);
+    turboGain.connect(this.masterGain);
+    turboOsc.start();
+    this.turboOsc = turboOsc;
+    this.turboGain = turboGain;
+
+    // Realistic rubber tire drift screech (warm dual-band filtered noise)
     const noise = this.ctx.createBufferSource();
-    noise.buffer = noiseBuf;
+    noise.buffer = this.noiseBuf;
     noise.loop = true;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1850;
-    bp.Q.value = 6;
+    bp.frequency.value = 1480;
+    bp.Q.value = 4.2;
 
     const sGain = this.ctx.createGain();
     sGain.gain.value = 0;
 
     noise.connect(bp);
     bp.connect(sGain);
-    sGain.connect(this.ctx.destination);
+    sGain.connect(this.masterGain);
     noise.start();
+    this.screechFilter = bp;
     this.screechGain = sGain;
   }
 
   public updateEngine(speedRatio: number, isDrifting: boolean, isBoosting: boolean, active: boolean) {
-    if (!this.ctx || !this.engineOsc || !this.engineGain || !this.engineFilter || !this.screechGain) return;
+    if (
+      !this.ctx || !this.engSubOsc || !this.engMidOsc || !this.engLfo ||
+      !this.engFilter || !this.engGain || !this.turboOsc || !this.turboGain ||
+      !this.screechFilter || !this.screechGain
+    ) return;
+
     const now = this.ctx.currentTime;
     if (!active || this.muted) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      this.engGain.gain.setTargetAtTime(0, now, 0.08);
+      this.turboGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
       return;
     }
+
     const clamped = Math.max(0, Math.min(1.8, speedRatio));
-    const targetFreq = 58 + clamped * 118 + (isBoosting ? 38 : 0);
-    this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(220 + clamped * 500 + (isBoosting ? 260 : 0), now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.042 + clamped * 0.028, now, 0.06);
-    this.screechGain.gain.setTargetAtTime(isDrifting && clamped > 0.35 ? 0.03 : 0, now, 0.04);
+    // Smooth simulated 3-gear automatic shift pitch curve so engine purrs rather than shrieks
+    const gearMod = clamped < 0.55 ? clamped * 1.15 : clamped < 1.0 ? 0.45 + (clamped - 0.55) * 1.05 : 0.82 + (clamped - 1.0) * 0.52;
+    const baseFreq = 46 + gearMod * 76 + (isBoosting ? 24 : 0);
+
+    this.engSubOsc.frequency.setTargetAtTime(baseFreq, now, 0.055);
+    this.engMidOsc.frequency.setTargetAtTime(baseFreq * 1.995, now, 0.055);
+    this.engLfo.frequency.setTargetAtTime(16 + clamped * 22, now, 0.07);
+    this.engFilter.frequency.setTargetAtTime(190 + clamped * 440 + (isBoosting ? 360 : 0), now, 0.06);
+    this.engGain.gain.setTargetAtTime(0.052 + clamped * 0.032, now, 0.06);
+
+    // Subtle glossy turbo whine on boost
+    this.turboOsc.frequency.setTargetAtTime(540 + clamped * 320, now, 0.07);
+    this.turboGain.gain.setTargetAtTime(isBoosting ? 0.022 : 0, now, 0.06);
+
+    // Tire screech swept by speed
+    this.screechFilter.frequency.setTargetAtTime(1280 + clamped * 520, now, 0.05);
+    this.screechGain.gain.setTargetAtTime(isDrifting && clamped > 0.35 ? 0.038 : 0, now, 0.045);
   }
+
+  // ==================== LOW-LEVEL STUDIO SYNTH BUILDING BLOCKS ====================
+
+  private playSynthVoice(
+    freq: number,
+    dur: number,
+    type: OscillatorType,
+    vol: number,
+    opts?: { slideTo?: number; cutoff?: number; attack?: number; reverb?: number; detune?: number; delay?: number },
+  ) {
+    if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+    const start = this.ctx.currentTime + (opts?.delay ?? 0);
+    const attack = opts?.attack ?? 0.008;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, freq), start);
+    if (opts?.detune) osc.detune.setValueAtTime(opts.detune, start);
+    if (opts?.slideTo) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.slideTo), start + dur);
+    }
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(opts?.cutoff ?? 3600, start);
+    filter.Q.value = 0.9;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(vol, start + attack);
+    g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    if (opts?.reverb && this.reverbSend) {
+      const send = this.ctx.createGain();
+      send.gain.value = opts.reverb;
+      g.connect(send);
+      send.connect(this.reverbSend);
+    }
+
+    osc.start(start);
+    osc.stop(start + dur + 0.03);
+  }
+
+  private playNoiseBurst(
+    dur: number,
+    vol: number,
+    filterType: BiquadFilterType,
+    freqStart: number,
+    opts?: { freqEnd?: number; q?: number; attack?: number; reverb?: number; delay?: number },
+  ) {
+    if (!this.ctx || !this.masterGain || !this.noiseBuf || this.muted || this.ctx.state !== 'running') return;
+    const start = this.ctx.currentTime + (opts?.delay ?? 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = filterType;
+    filt.frequency.setValueAtTime(freqStart, start);
+    if (opts?.freqEnd) {
+      filt.frequency.exponentialRampToValueAtTime(Math.max(40, opts.freqEnd), start + dur);
+    }
+    filt.Q.value = opts?.q ?? 1.2;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(vol, start + (opts?.attack ?? 0.006));
+    g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    if (opts?.reverb && this.reverbSend) {
+      const send = this.ctx.createGain();
+      send.gain.value = opts.reverb;
+      g.connect(send);
+      send.connect(this.reverbSend);
+    }
+
+    src.start(start);
+    src.stop(start + dur + 0.03);
+  }
+
+  private playBellNote(freq: number, dur: number, vol: number, delay = 0) {
+    // Pure crystalline metallic chime (fundamental + shimmering 2x & 3x bell overtones)
+    this.playSynthVoice(freq, dur, 'sine', vol, { cutoff: 6500, attack: 0.004, reverb: 0.55, delay });
+    this.playSynthVoice(freq * 2.0, dur * 0.65, 'triangle', vol * 0.35, { cutoff: 7000, attack: 0.003, reverb: 0.45, delay });
+    this.playSynthVoice(freq * 3.01, dur * 0.32, 'sine', vol * 0.14, { cutoff: 8000, attack: 0.002, delay });
+  }
+
+  private playBrassNote(freq: number, dur: number, vol: number, delay = 0) {
+    // Warm detuned Nintendo-style stereo synth brass
+    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 1900, attack: 0.018, detune: -6, reverb: 0.4, delay });
+    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 2100, attack: 0.018, detune: 6, reverb: 0.4, delay });
+    this.playSynthVoice(freq * 0.5, dur, 'triangle', vol * 0.4, { cutoff: 1200, attack: 0.012, delay });
+  }
+
+  // ==================== POLYPHONIC ARCADE BAND MUSIC ====================
 
   public startMusic(theme: TrackTheme = 'mario_circuit', finalLap = false) {
     this.bgmTheme = theme;
     const base = TRACK_MELODIES[theme].tempo;
-    this.bgmTempo = finalLap ? Math.round(base * 1.18) : base;
+    this.bgmTempo = finalLap ? Math.round(base * 1.15) : base;
     if (this.bgmTimer !== null) return;
     this.bgmStep = 0;
     this.scheduleNextBeat();
@@ -173,7 +430,7 @@ export class AudioEngine {
 
   public setFinalLapMusic() {
     const base = TRACK_MELODIES[this.bgmTheme].tempo;
-    this.bgmTempo = Math.round(base * 1.18);
+    this.bgmTempo = Math.round(base * 1.15);
   }
 
   public setStarMusic(active: boolean) {
@@ -189,7 +446,7 @@ export class AudioEngine {
   }
 
   private scheduleNextBeat() {
-    const tempo = this.starMode ? 196 : this.bgmTempo;
+    const tempo = this.starMode ? 190 : this.bgmTempo;
     const stepMs = (60 / tempo / 2) * 1000;
     this.bgmTimer = window.setTimeout(() => {
       this.playBgmNote();
@@ -199,153 +456,219 @@ export class AudioEngine {
 
   private playBgmNote() {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
 
     const starMelody = [
       523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1174.66, 1046.5,
       587.33, 739.99, 880.0, 1174.66, 880.0, 1174.66, 1318.5, 1174.66,
     ];
     const themeData = TRACK_MELODIES[this.bgmTheme];
-
     const step = this.bgmStep++;
+
     const leadFreq = this.starMode
       ? starMelody[step % starMelody.length]
       : themeData.lead[step % themeData.lead.length];
+    const harmFreq = themeData.harmony[step % themeData.harmony.length];
     const bassFreq = themeData.bass[step % themeData.bass.length];
 
+    // 1. Warm filtered lead melody
     if (leadFreq > 0) {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = this.starMode ? 'square' : themeData.wave;
-      osc.frequency.setValueAtTime(leadFreq, now);
-      const vol = this.starMode ? 0.05 : themeData.wave === 'sawtooth' ? 0.032 : 0.044;
-      g.gain.setValueAtTime(vol, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      osc.connect(g);
-      g.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.16);
+      if (this.starMode) {
+        this.playBellNote(leadFreq, 0.14, 0.048);
+      } else if (this.bgmTheme === 'koopa_beach') {
+        // Bright tropical steel-drum marimba timbre!
+        this.playBellNote(leadFreq, 0.15, 0.042);
+      } else {
+        this.playSynthVoice(leadFreq, themeData.decay, themeData.leadWave, 0.036, {
+          cutoff: themeData.cutoff,
+          attack: 0.012,
+          reverb: 0.3,
+        });
+      }
     }
 
+    // 2. Soft harmonic pad/chord backing
+    if (!this.starMode && harmFreq > 0 && step % 2 === 0) {
+      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1400, attack: 0.018, reverb: 0.25 });
+    }
+
+    // 3. Punchy funk bassline
     if (step % 2 === 0) {
-      const bOsc = this.ctx.createOscillator();
-      const bG = this.ctx.createGain();
-      bOsc.type = 'sine';
-      bOsc.frequency.setValueAtTime(bassFreq, now);
-      bG.gain.setValueAtTime(0.055, now);
-      bG.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-      bOsc.connect(bG);
-      bG.connect(this.ctx.destination);
-      bOsc.start(now);
-      bOsc.stop(now + 0.18);
+      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.068, { cutoff: 520, attack: 0.006 });
+      this.playSynthVoice(bassFreq * 2, 0.11, 'sine', 0.02, { cutoff: 700, attack: 0.005 });
+    }
+
+    // 4. Crisp subtle arcade drum kit (kick on 0/4, snare brush on 2/6, hi-hat on offbeats)
+    const beat = step % 8;
+    if (beat === 0 || beat === 4) {
+      this.playSynthVoice(125, 0.085, 'sine', 0.075, { slideTo: 42, cutoff: 260, attack: 0.003 });
+    } else if (beat === 2 || beat === 6) {
+      this.playNoiseBurst(0.065, 0.026, 'bandpass', 1900, { q: 1.4 });
+    } else {
+      this.playNoiseBurst(0.028, 0.012, 'highpass', 6500);
     }
   }
 
-  public playTone(freq: number, dur = 0.14, type: OscillatorType = 'square', vol = 0.09, slideTo?: number) {
-    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
-    g.gain.setValueAtTime(vol, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + dur + 0.01);
-  }
+  // ==================== PUNCHY, ICONIC MARIO KART SOUND EFFECTS ====================
 
   public playCountdown(go: boolean) {
     if (go) {
-      this.playTone(880, 0.38, 'square', 0.11, 1046.5);
+      // Triumphant GO! bright major chord fanfare + turbo launch whoosh!
+      this.playBrassNote(523.25, 0.44, 0.10);
+      this.playBrassNote(659.25, 0.44, 0.09);
+      this.playBrassNote(783.99, 0.46, 0.10);
+      this.playBellNote(1046.5, 0.52, 0.11);
+      this.playNoiseBurst(0.28, 0.07, 'bandpass', 600, { freqEnd: 2400, q: 1.5 });
     } else {
-      this.playTone(440, 0.18, 'square', 0.09);
+      // Clean warm resonant starting-light chime (3.. 2.. 1..)
+      this.playBellNote(440, 0.22, 0.10);
+      this.playSynthVoice(220, 0.20, 'triangle', 0.075, { cutoff: 900, attack: 0.008 });
     }
   }
 
   public playBoost() {
-    this.playTone(320, 0.28, 'sawtooth', 0.1, 960);
+    // Punchy sub-bass thump + sweeping turbo jet whoosh + rising power chord!
+    this.playSynthVoice(130, 0.18, 'sine', 0.14, { slideTo: 55, cutoff: 300, attack: 0.004 });
+    this.playNoiseBurst(0.38, 0.11, 'bandpass', 420, { freqEnd: 3400, q: 1.8, reverb: 0.35 });
+    this.playSynthVoice(330, 0.32, 'sawtooth', 0.075, { slideTo: 660, cutoff: 2200, attack: 0.012, reverb: 0.3 });
+    this.playSynthVoice(495, 0.32, 'triangle', 0.065, { slideTo: 990, cutoff: 2800, attack: 0.012, reverb: 0.35 });
   }
 
   public playDriftTier(tier: number) {
-    const f = tier === 1 ? 660 : tier === 2 ? 880 : 1175;
-    this.playTone(f, 0.12, 'triangle', 0.09, f * 1.25);
+    // Shimmering escalating mini-turbo spark chimes (Blue -> Orange -> Purple Ultra!)
+    if (tier === 1) {
+      this.playBellNote(659.25, 0.14, 0.08);
+      this.playBellNote(880.0, 0.18, 0.09, 0.045);
+    } else if (tier === 2) {
+      this.playBellNote(783.99, 0.14, 0.085);
+      this.playBellNote(1046.5, 0.20, 0.095, 0.045);
+      this.playNoiseBurst(0.12, 0.04, 'highpass', 3200);
+    } else {
+      this.playBellNote(880.0, 0.14, 0.09);
+      this.playBellNote(1174.66, 0.16, 0.095, 0.04);
+      this.playBellNote(1567.98, 0.24, 0.105, 0.085);
+      this.playNoiseBurst(0.16, 0.055, 'bandpass', 2800, { freqEnd: 5600 });
+    }
   }
 
   public playTrick() {
-    this.playTone(587.33, 0.08, 'square', 0.08);
-    window.setTimeout(() => this.playTone(880, 0.16, 'square', 0.09, 1174.66), 65);
+    // Cheerful Mario Kart ramp trick flip chime + sparkle!
+    this.playBellNote(587.33, 0.11, 0.085, 0);
+    this.playBellNote(739.99, 0.11, 0.085, 0.05);
+    this.playBellNote(880.0, 0.14, 0.09, 0.10);
+    this.playBellNote(1174.66, 0.24, 0.10, 0.15);
   }
 
   public playSlipstream() {
-    this.playTone(280, 0.32, 'sine', 0.09, 780);
+    // Airy wind-tunnel draft lock-in whoosh + shimmering harmonic lift!
+    this.playNoiseBurst(0.42, 0.095, 'bandpass', 500, { freqEnd: 2800, q: 2.2, reverb: 0.4 });
+    this.playSynthVoice(392, 0.36, 'sine', 0.075, { slideTo: 784, cutoff: 3000, attack: 0.02, reverb: 0.45 });
   }
 
   public playSuperHorn() {
-    this.playTone(261.63, 0.42, 'sawtooth', 0.13, 392);
-    this.playTone(329.63, 0.42, 'square', 0.1, 523.25);
+    // Massive resonant Mario Kart stadium shockwave horn blast + bass boom!
+    this.playSynthVoice(110, 0.48, 'sine', 0.18, { slideTo: 48, cutoff: 260, attack: 0.004 });
+    this.playBrassNote(261.63, 0.48, 0.13);
+    this.playBrassNote(329.63, 0.48, 0.11);
+    this.playBrassNote(392.0, 0.48, 0.11);
+    this.playNoiseBurst(0.35, 0.09, 'bandpass', 1400, { freqEnd: 420, q: 1.5, reverb: 0.5 });
   }
 
   public playBulletBill() {
-    this.playTone(140, 0.48, 'sawtooth', 0.13, 420);
+    // Deep jet-turbine sonic boom ignition!
+    this.playSynthVoice(150, 0.55, 'sine', 0.18, { slideTo: 44, cutoff: 320, attack: 0.005 });
+    this.playNoiseBurst(0.65, 0.15, 'lowpass', 2200, { freqEnd: 480, reverb: 0.45 });
+    this.playSynthVoice(190, 0.55, 'sawtooth', 0.09, { slideTo: 520, cutoff: 1600, attack: 0.02 });
   }
 
   public playShieldBlock() {
-    this.playTone(920, 0.1, 'triangle', 0.1, 420);
+    // Crisp metallic shell-ricochet clank!
+    this.playBellNote(1180, 0.14, 0.10);
+    this.playSynthVoice(720, 0.12, 'triangle', 0.09, { slideTo: 340, cutoff: 2400 });
+    this.playNoiseBurst(0.08, 0.07, 'bandpass', 2600, { q: 2.5 });
   }
 
   public playSquish() {
-    this.playTone(150, 0.25, 'sawtooth', 0.14, 48);
+    // Comedic bassy rubber squish thump!
+    this.playSynthVoice(190, 0.24, 'triangle', 0.15, { slideTo: 48, cutoff: 620, attack: 0.004 });
+    this.playNoiseBurst(0.14, 0.07, 'lowpass', 720, { freqEnd: 180 });
   }
 
   public playHop() {
-    this.playTone(220, 0.09, 'triangle', 0.08, 460);
+    // Tight springy pneumatic hop pop (feels super tactile!)
+    this.playSynthVoice(165, 0.085, 'sine', 0.11, { slideTo: 370, cutoff: 1400, attack: 0.004 });
+    this.playNoiseBurst(0.045, 0.04, 'bandpass', 1100, { freqEnd: 1900, q: 2.0 });
   }
 
   public playCoin() {
-    this.playTone(987.77, 0.07, 'square', 0.07);
-    window.setTimeout(() => this.playTone(1318.51, 0.15, 'square', 0.07), 65);
+    // Iconic crystalline bright Mario Kart gold coin ding (B5 -> E6 bell shimmer!)
+    this.playBellNote(987.77, 0.11, 0.095, 0);
+    this.playBellNote(1318.51, 0.28, 0.105, 0.068);
   }
 
   public playItemTick() {
-    this.playTone(620 + Math.random() * 240, 0.04, 'triangle', 0.05);
+    // Clean woody marimba/roulette tick (snappy, zero harsh buzz!)
+    const pitches = [587.33, 659.25, 783.99, 880.0, 987.77];
+    const f = pitches[Math.floor(Math.random() * pitches.length)];
+    this.playSynthVoice(f, 0.055, 'triangle', 0.06, { cutoff: 2200, attack: 0.003 });
   }
 
   public playItemReady() {
-    this.playTone(659.25, 0.08, 'square', 0.08);
-    window.setTimeout(() => this.playTone(987.77, 0.16, 'square', 0.09), 75);
+    // Joyful sparkling item lock-in chord!
+    this.playBellNote(659.25, 0.14, 0.085, 0);
+    this.playBellNote(987.77, 0.18, 0.09, 0.055);
+    this.playBellNote(1318.51, 0.26, 0.095, 0.11);
   }
 
   public playShellThrow() {
-    this.playTone(540, 0.16, 'sawtooth', 0.09, 220);
+    // Crisp percussive shell launch punch + aerodynamic whip!
+    this.playSynthVoice(280, 0.11, 'triangle', 0.11, { slideTo: 110, cutoff: 1200, attack: 0.003 });
+    this.playNoiseBurst(0.14, 0.085, 'bandpass', 1600, { freqEnd: 460, q: 1.8 });
   }
 
   public playHit() {
-    this.playTone(190, 0.32, 'sawtooth', 0.13, 55);
+    // Cinematic impact boom + debris crunch!
+    this.playSynthVoice(135, 0.34, 'sine', 0.20, { slideTo: 30, cutoff: 320, attack: 0.003 });
+    this.playNoiseBurst(0.36, 0.16, 'lowpass', 1350, { freqEnd: 160, reverb: 0.45 });
+    this.playSynthVoice(240, 0.18, 'sawtooth', 0.08, { slideTo: 65, cutoff: 800, attack: 0.004 });
   }
 
   public playSlip() {
-    this.playTone(720, 0.25, 'sine', 0.1, 180);
+    // Classic playful downward banana slip whistle!
+    this.playSynthVoice(920, 0.28, 'sine', 0.10, { slideTo: 240, cutoff: 3000, attack: 0.006, reverb: 0.3 });
+    this.playSynthVoice(1380, 0.20, 'triangle', 0.04, { slideTo: 360, cutoff: 3000, attack: 0.006 });
   }
 
   public playLightning() {
-    this.playTone(1200, 0.12, 'sawtooth', 0.12, 160);
-    window.setTimeout(() => this.playTone(900, 0.28, 'sawtooth', 0.12, 90), 110);
+    // Authentic electric crackle snap + rolling deep thunderclap!
+    this.playNoiseBurst(0.14, 0.16, 'highpass', 2400, { reverb: 0.5 });
+    this.playSynthVoice(180, 0.52, 'sine', 0.18, { slideTo: 36, cutoff: 260, attack: 0.005 });
+    this.playNoiseBurst(0.75, 0.16, 'lowpass', 950, { freqEnd: 120, delay: 0.06, reverb: 0.65 });
   }
 
   public playLap(isFinal: boolean) {
-    const notes = isFinal ? [523, 659, 784, 1046] : [523, 659, 784];
+    const notes = isFinal
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      window.setTimeout(() => this.playTone(n, 0.14, 'square', 0.09), idx * 90);
+      const delay = idx * 0.085;
+      const dur = idx === notes.length - 1 ? 0.42 : 0.14;
+      this.playBrassNote(n, dur, 0.095, delay);
+      this.playBellNote(n * 2, dur * 0.85, 0.055, delay);
     });
   }
 
   public playFinish() {
     const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      window.setTimeout(() => this.playTone(n, idx === notes.length - 1 ? 0.45 : 0.12, 'square', 0.1), idx * 105);
+      const delay = idx * 0.11;
+      const isLast = idx === notes.length - 1;
+      const dur = isLast ? 0.65 : 0.15;
+      this.playBrassNote(n, dur, 0.105, delay);
+      this.playBellNote(n * 2, dur * 0.9, 0.065, delay);
+      if (isLast) {
+        this.playBrassNote(659.25, 0.65, 0.085, delay);
+        this.playBrassNote(783.99, 0.65, 0.085, delay);
+      }
     });
   }
 }
