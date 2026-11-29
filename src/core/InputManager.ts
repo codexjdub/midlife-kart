@@ -67,7 +67,7 @@ export class InputManager {
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter'].includes(code)) {
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (code !== 'Enter' || tag === 'BODY' || tag === 'BUTTON') {
+      if (code !== 'Enter' || tag === 'BODY') {
         e.preventDefault();
       }
     }

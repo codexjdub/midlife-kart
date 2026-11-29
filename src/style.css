@@ -1962,6 +1962,56 @@ button:active {
   margin-top: 18px;
 }
 
+/* ==================== V3.4 GRAND POLISH ANIMATIONS ==================== */
+.rocket-hint {
+  margin-top: 8px;
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.36);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.rocket-hint[data-state="ready"] {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  border-color: #fef08a;
+  color: #ffffff;
+  transform: scale(1.06);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.65);
+}
+
+.rocket-hint[data-state="early"] {
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  border-color: #fecaca;
+}
+
+@keyframes cdBouncePop {
+  0% { transform: scale(1.48); opacity: 0.2; }
+  55% { transform: scale(0.92); opacity: 1; }
+  100% { transform: scale(1.0); opacity: 1; }
+}
+
+.countdown-banner.cd-pop {
+  animation: cdBouncePop 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes annPunchPop {
+  0% { transform: scale(0.72) translateY(8px); opacity: 0; }
+  50% { transform: scale(1.08) translateY(-2px); opacity: 1; }
+  100% { transform: scale(1.0) translateY(0); opacity: 1; }
+}
+
+.announce-banner.ann-pop {
+  animation: annPunchPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+
 
 
 

@@ -33,6 +33,7 @@ const engine = new GameEngine(
 const hud = new HUD(appRoot, {
   onTogglePause: () => {
     if (engine.getPhase() !== 'RACING' && engine.getPhase() !== 'COUNTDOWN') return;
+    engine.audio.playUiClick();
     const next = !engine.isPaused();
     engine.setPaused(next);
     hud.setPausedUI(next);
@@ -40,13 +41,17 @@ const hud = new HUD(appRoot, {
   onToggleMute: () => {
     const next = !engine.audio.isMuted();
     engine.audio.setMuted(next);
+    hud.setMutedUI(next);
+    menusRef?.syncMuteButton(next);
     return next;
   },
   onRestartRace: () => {
+    engine.audio.playUiConfirm();
     hud.setPausedUI(false);
     engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
   },
   onQuitToMenu: () => {
+    engine.audio.playUiClick();
     hud.hide();
     engine.startDemoScene();
     menus.showTitle();
@@ -71,6 +76,7 @@ const menus = new Menus(appRoot, {
     }
     menus.hide();
     hud.show();
+    hud.setMutedUI(engine.audio.isMuted());
     engine.startRace(currentTrack, currentRacer, currentCC, mode === 'time_trial');
   },
   onNextGrandPrixRace: () => {
@@ -79,6 +85,7 @@ const menus = new Menus(appRoot, {
       currentTrack = TRACKS[gpRaceIndex];
       menus.hide();
       hud.show();
+      hud.setMutedUI(engine.audio.isMuted());
       engine.startRace(currentTrack, currentRacer, currentCC, false);
     } else {
       const standings = RACERS.map((r) => ({
@@ -105,6 +112,7 @@ const menus = new Menus(appRoot, {
   onRestartCurrentRace: () => {
     menus.hide();
     hud.show();
+    hud.setMutedUI(engine.audio.isMuted());
     engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
   },
   onReturnTitle: () => {
@@ -115,8 +123,13 @@ const menus = new Menus(appRoot, {
   onToggleMute: () => {
     const next = !engine.audio.isMuted();
     engine.audio.setMuted(next);
+    hud.setMutedUI(next);
+    menus.syncMuteButton(next);
     return next;
   },
+  onIsMuted: () => engine.audio.isMuted(),
+  onUiClick: () => engine.audio.playUiClick(),
+  onUiConfirm: () => engine.audio.playUiConfirm(),
   onPreviewRacer: (racer, playCheer) => {
     if (playCheer) engine.audio.unlock();
     engine.previewRacer(racer, playCheer);
@@ -177,14 +190,32 @@ function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTi
   });
 }
 
-// Escape key to pause/resume during active race
+// Escape / P to pause/resume (closing Settings first if open), M to toggle mute!
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape' && (engine.getPhase() === 'RACING' || engine.getPhase() === 'COUNTDOWN')) {
+  if (e.code === 'Escape' && menus.isSettingsOpen()) {
+    menus.closeSettingsModal();
+    return;
+  }
+  if ((e.code === 'Escape' || e.code === 'KeyP') && (engine.getPhase() === 'RACING' || engine.getPhase() === 'COUNTDOWN')) {
     (document.activeElement as HTMLElement | null)?.blur();
+    engine.audio.playUiClick();
     const next = !engine.isPaused();
     engine.setPaused(next);
     hud.setPausedUI(next);
+  } else if (e.code === 'KeyM') {
+    const next = !engine.audio.isMuted();
+    engine.audio.setMuted(next);
+    hud.setMutedUI(next);
+    menus.syncMuteButton(next);
+  }
+});
+
+// Auto-pause gracefully if the user switches browser tabs mid-race!
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (engine.getPhase() === 'RACING' || engine.getPhase() === 'COUNTDOWN') && !engine.isPaused()) {
+    engine.setPaused(true);
+    hud.setPausedUI(true);
   }
 });
 

@@ -5,9 +5,14 @@ export class ChaseCamera {
   private readonly camera: THREE.PerspectiveCamera;
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
+  private readonly desiredPosTmp = new THREE.Vector3();
+  private readonly desiredLookTmp = new THREE.Vector3();
+  private readonly finalPosTmp = new THREE.Vector3();
   private smoothHeading = Math.PI;
   private smoothBank = 0;
+  private smoothDriftOffset = 0;
   private shakeTimer = 0;
+  private shakeDuration = 0.35;
   private shakeIntensity = 0;
   private initialized = false;
   private previewSpinOffset = 0;
@@ -39,16 +44,18 @@ export class ChaseCamera {
   public updatePodium(dt: number, center: THREE.Vector3, time: number) {
     const a = Math.sin(time * 0.45) * 0.44;
     const dist = 10.6;
-    const desired = new THREE.Vector3(
+    this.desiredPosTmp.set(
       center.x + Math.sin(a) * dist,
       center.y + 3.95 + Math.sin(time * 0.85) * 0.28,
       center.z + Math.cos(a) * dist,
     );
-    const look = new THREE.Vector3(center.x, center.y + 2.45, center.z);
-    this.currentPos.lerp(desired, Math.min(1, dt * 4.5));
-    this.currentLook.lerp(look, Math.min(1, dt * 5.5));
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, Math.min(1, dt * 5));
-    this.camera.updateProjectionMatrix();
+    this.desiredLookTmp.set(center.x, center.y + 2.45, center.z);
+    this.currentPos.lerp(this.desiredPosTmp, Math.min(1, dt * 4.5));
+    this.currentLook.lerp(this.desiredLookTmp, Math.min(1, dt * 5.5));
+    if (Math.abs(this.camera.fov - 52) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, Math.min(1, dt * 5));
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.up.set(0, 1, 0);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
@@ -57,6 +64,8 @@ export class ChaseCamera {
   public reset(kart: Kart) {
     this.smoothHeading = kart.heading;
     this.smoothBank = 0;
+    this.smoothDriftOffset = 0;
+    this.shakeTimer = 0;
     const fwdX = Math.sin(kart.heading);
     const fwdZ = Math.cos(kart.heading);
     this.currentPos.set(
@@ -80,6 +89,7 @@ export class ChaseCamera {
   public addShake(intensity = 0.6, duration = 0.35) {
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
     this.shakeTimer = Math.max(this.shakeTimer, duration);
+    this.shakeDuration = Math.max(this.shakeDuration, duration);
   }
 
   public update(dt: number, kart: Kart, rearView: boolean, orbitDemo = false, time = 0, countdownProgress?: number) {
@@ -87,13 +97,14 @@ export class ChaseCamera {
 
     if (orbitDemo) {
       const a = time * 0.45 + this.previewSpinOffset;
-      const desired = new THREE.Vector3(
+      this.desiredPosTmp.set(
         kart.position.x + Math.sin(a) * 12.2,
         kart.position.y + 4.9,
         kart.position.z + Math.cos(a) * 12.2,
       );
-      this.currentPos.lerp(desired, Math.min(1, dt * 6));
-      this.currentLook.lerp(new THREE.Vector3(kart.position.x, kart.position.y + 1.8, kart.position.z), Math.min(1, dt * 7));
+      this.desiredLookTmp.set(kart.position.x, kart.position.y + 1.8, kart.position.z);
+      this.currentPos.lerp(this.desiredPosTmp, Math.min(1, dt * 6));
+      this.currentLook.lerp(this.desiredLookTmp, Math.min(1, dt * 7));
       this.camera.position.copy(this.currentPos);
       this.camera.up.set(0, 1, 0);
       this.camera.lookAt(this.currentLook);
@@ -103,9 +114,7 @@ export class ChaseCamera {
     // Classic Mario Kart 8 starting-grid cinematic camera swoop (hero front-3/4 -> chase behind kart!)
     if (countdownProgress !== undefined && countdownProgress < 0.84) {
       const p = THREE.MathUtils.clamp(countdownProgress / 0.84, 0, 1);
-      // Smooth ease-in-out curve
       const ease = p * p * (3 - 2 * p);
-      // Sweep from front-right (+2.15 rad) cleanly around to behind (PI rad -> behind is -fwd)
       const relAngle = THREE.MathUtils.lerp(0.85, Math.PI, ease);
       const worldAngle = kart.heading + relAngle;
       const dist = THREE.MathUtils.lerp(8.2, 10.6, ease);
@@ -125,6 +134,7 @@ export class ChaseCamera {
       );
       this.smoothHeading = kart.heading;
       this.smoothBank = 0;
+      this.smoothDriftOffset = 0;
       this.camera.up.set(0, 1, 0);
       this.camera.fov = THREE.MathUtils.lerp(52, 64, ease);
       this.camera.updateProjectionMatrix();
@@ -138,45 +148,54 @@ export class ChaseCamera {
       Math.sin(kart.heading - this.smoothHeading),
       Math.cos(kart.heading - this.smoothHeading),
     );
-    this.smoothHeading += angleDiff * Math.min(1, dt * 7.2);
+    this.smoothHeading += angleDiff * Math.min(1, dt * 7.6);
 
     const viewDir = rearView ? this.smoothHeading + Math.PI : this.smoothHeading;
     const fwdX = Math.sin(viewDir);
     const fwdZ = Math.cos(viewDir);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    // Mario Kart 8 Deluxe corner look-ahead: subtly shift look target into the drift apex!
+    const targetDriftLook = rearView ? 0 : kart.driftDir * 1.95;
+    this.smoothDriftOffset = THREE.MathUtils.lerp(this.smoothDriftOffset, targetDriftLook, Math.min(1, dt * 5.2));
 
     const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0;
     const dist = kart.bulletTimer > 0 ? 13.6 : boosting ? 12.2 : 10.6;
-    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.7 : 5.1;
+    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.75 : 5.1;
 
-    const desiredPos = new THREE.Vector3(
-      kart.position.x - fwdX * dist,
+    this.desiredPosTmp.set(
+      kart.position.x - fwdX * dist - rightX * this.smoothDriftOffset * 0.42,
       kart.position.y + height,
-      kart.position.z - fwdZ * dist,
+      kart.position.z - fwdZ * dist - rightZ * this.smoothDriftOffset * 0.42,
     );
-    const desiredLook = new THREE.Vector3(
-      kart.position.x + fwdX * 8.5,
+    this.desiredLookTmp.set(
+      kart.position.x + fwdX * 8.6 + rightX * this.smoothDriftOffset,
       kart.position.y + 2.0,
-      kart.position.z + fwdZ * 8.5,
+      kart.position.z + fwdZ * 8.6 + rightZ * this.smoothDriftOffset,
     );
 
-    const posLerp = rearView ? 1.0 : Math.min(1, dt * 11.5);
-    this.currentPos.lerp(desiredPos, posLerp);
-    this.currentLook.lerp(desiredLook, Math.min(1, dt * 14));
+    const xzLerp = rearView ? 1.0 : Math.min(1, dt * 11.8);
+    const yLerp = rearView ? 1.0 : Math.min(1, dt * (kart.isGrounded ? 10.5 : 6.2));
+    this.currentPos.x = THREE.MathUtils.lerp(this.currentPos.x, this.desiredPosTmp.x, xzLerp);
+    this.currentPos.z = THREE.MathUtils.lerp(this.currentPos.z, this.desiredPosTmp.z, xzLerp);
+    this.currentPos.y = THREE.MathUtils.lerp(this.currentPos.y, this.desiredPosTmp.y, yLerp);
+    this.currentLook.lerp(this.desiredLookTmp, rearView ? 1.0 : Math.min(1, dt * 14));
 
-    // Apply subtle camera shake on explosions/hits
-    const finalPos = this.currentPos.clone();
+    // Apply smooth decaying camera shake on hits/explosions
+    this.finalPosTmp.copy(this.currentPos);
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-      const s = this.shakeIntensity * (this.shakeTimer / 0.35);
-      finalPos.x += (Math.random() - 0.5) * s;
-      finalPos.y += (Math.random() - 0.5) * s;
+      const decay = this.shakeTimer / Math.max(0.05, this.shakeDuration);
+      const s = this.shakeIntensity * decay * decay;
+      this.finalPosTmp.x += (Math.random() - 0.5) * s;
+      this.finalPosTmp.y += (Math.random() - 0.5) * s;
+      if (this.shakeTimer === 0) this.shakeIntensity = 0;
     }
 
     // Dynamic Mario Kart 8 drift horizon banking (subtle kinetic lean into corners!)
-    const targetBank = rearView ? 0 : kart.driftDir * 0.042;
+    const targetBank = rearView ? 0 : kart.driftDir * 0.044;
     this.smoothBank = THREE.MathUtils.lerp(this.smoothBank, targetBank, Math.min(1, dt * 6));
-    const rightX = -fwdZ;
-    const rightZ = fwdX;
     this.camera.up.set(rightX * Math.sin(this.smoothBank), Math.cos(this.smoothBank), rightZ * Math.sin(this.smoothBank)).normalize();
 
     // Dynamic Mario Kart speed FOV feel
@@ -186,7 +205,7 @@ export class ChaseCamera {
       this.camera.updateProjectionMatrix();
     }
 
-    this.camera.position.copy(finalPos);
+    this.camera.position.copy(this.finalPosTmp);
     this.camera.lookAt(this.currentLook);
   }
 }

@@ -154,6 +154,7 @@ export class AudioEngine {
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
   private sfxPreloadStarted = false;
   private muted = false;
+  private pauseDucked = false;
   private musicVol = 0.85;
   private sfxVol = 0.9;
 
@@ -258,10 +259,34 @@ export class AudioEngine {
     return true;
   }
 
+  public playUiClick() {
+    this.unlock();
+    const played = this.playSample('item_tick', 0.24, { rate: 1.15, rateJitter: 0.04 });
+    if (!played) {
+      this.playSynthVoice(740, 0.045, 'triangle', 0.055, { cutoff: 2600, attack: 0.002 });
+    }
+  }
+
+  public playUiConfirm() {
+    this.unlock();
+    const played = this.playSample('hop', 0.28, { rate: 1.2 });
+    this.playBellNote(783.99, 0.12, played ? 0.045 : 0.075, 0);
+    this.playBellNote(1046.5, 0.18, played ? 0.055 : 0.085, 0.045);
+  }
+
+  public setPauseDuck(paused: boolean) {
+    this.pauseDucked = paused;
+    if (this.musicGain && this.ctx) {
+      const target = paused ? this.musicVol * 0.22 : this.musicVol;
+      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    }
+  }
+
   public setMusicVolume(vol: number) {
     this.musicVol = Math.max(0, Math.min(1, vol));
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(this.musicVol, this.ctx.currentTime, 0.04);
+      const target = this.pauseDucked ? this.musicVol * 0.22 : this.musicVol;
+      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
     }
   }
 

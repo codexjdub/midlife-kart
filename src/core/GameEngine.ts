@@ -45,6 +45,7 @@ export interface RaceSnapshot {
   phase: RacePhase;
   timeTrial: boolean;
   countdownText: string;
+  rocketStartState: 'none' | 'wait' | 'ready' | 'early';
   announcement: string;
   raceTime: number;
   track: TrackConfig;
@@ -55,6 +56,8 @@ export interface RaceSnapshot {
   incomingThreat: 'blue' | 'red' | null;
   firstPlaceBurst: boolean;
   hasGhost: boolean;
+  ghostPos: THREE.Vector3 | null;
+  mowerPositions: THREE.Vector3[];
 }
 
 const GP_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -240,6 +243,7 @@ export class GameEngine {
 
   public setPaused(p: boolean) {
     this.paused = p;
+    this.audio.setPauseDuck(p);
     if (p) {
       this.audio.updateEngine(0, false, false, false);
     }
@@ -332,6 +336,7 @@ export class GameEngine {
   }
 
   public startDemoScene() {
+    this.audio.setPauseDuck(false);
     this.audio.stopMusic();
     this.audio.updateEngine(0, false, false, false);
     this.isTimeTrial = false;
@@ -343,6 +348,7 @@ export class GameEngine {
   }
 
   public startPodiumScene(top3: RacerConfig[]) {
+    this.audio.setPauseDuck(false);
     this.audio.stopMusic();
     this.audio.updateEngine(0, false, false, false);
     this.audio.playFinish();
@@ -448,6 +454,7 @@ export class GameEngine {
   public startRace(track: TrackConfig, playerRacer: RacerConfig, cc: EngineClass, timeTrial = false) {
     (document.activeElement as HTMLElement | null)?.blur();
     this.audio.unlock();
+    this.audio.setPauseDuck(false);
     this.audio.stopMusic();
     this.isTimeTrial = timeTrial;
     this.setupTrackAndKarts(track, playerRacer, cc, timeTrial);
@@ -1402,11 +1409,24 @@ export class GameEngine {
 
   private emitHudSnapshot(countdownText: string) {
     const incomingThreat = this.itemManager?.getIncomingThreat(this.playerKart) ?? null;
+    let rocketStartState: RaceSnapshot['rocketStartState'] = 'none';
+    if (this.phase === 'COUNTDOWN') {
+      if (this.rocketStartTooEarly) rocketStartState = 'early';
+      else if (this.countdownTimer <= 1.85) rocketStartState = 'ready';
+      else rocketStartState = 'wait';
+    }
+
+    const ghostPos =
+      this.isTimeTrial && this.ghostRig && this.ghostRig.root.visible
+        ? this.ghostRig.root.position
+        : null;
+    const mowerPositions = this.builtTrack ? this.builtTrack.mowers.map((m) => m.position) : [];
 
     this.onHudUpdate({
       phase: this.phase,
       timeTrial: this.isTimeTrial,
       countdownText,
+      rocketStartState,
       announcement: this.announcement,
       raceTime: this.raceTime,
       track: this.spline.config,
@@ -1417,6 +1437,8 @@ export class GameEngine {
       incomingThreat,
       firstPlaceBurst: this.firstPlaceBurstTimer > 0,
       hasGhost: Boolean(this.ghostPlayer),
+      ghostPos,
+      mowerPositions,
     });
   }
 

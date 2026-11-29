@@ -44,6 +44,9 @@ export interface MenuCallbacks {
   onRestartCurrentRace: () => void;
   onReturnTitle: () => void;
   onToggleMute: () => boolean;
+  onIsMuted?: () => boolean;
+  onUiClick?: () => void;
+  onUiConfirm?: () => void;
   onPreviewRacer?: (racer: RacerConfig, playCheer: boolean) => void;
   onAttachSpotlight?: (canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle: boolean) => void;
   onDetachSpotlight?: () => void;
@@ -87,7 +90,23 @@ export class Menus {
     this.showTitle();
   }
 
+  public isSettingsOpen(): boolean {
+    return !this.settingsLayer.classList.contains('hidden');
+  }
+
+  public closeSettingsModal() {
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.settingsLayer.classList.add('hidden');
+    this.settingsLayer.innerHTML = '';
+  }
+
+  public syncMuteButton(muted: boolean) {
+    const muteBtn = this.root.querySelector('#btn-title-mute');
+    if (muteBtn) muteBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
+  }
+
   public openSettingsModal() {
+    this.callbacks.onUiClick?.();
     const current = this.callbacks.onGetSettings?.() ?? loadSettings();
     let draft: GameSettings = { ...current };
 
@@ -145,6 +164,7 @@ export class Menus {
       this.settingsLayer.querySelectorAll('[data-gfx]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           (e.currentTarget as HTMLElement | null)?.blur();
+          this.callbacks.onUiClick?.();
           draft = { ...draft, graphics: (btn as HTMLElement).dataset.gfx as GraphicsQuality };
           applyDraft();
           render();
@@ -171,14 +191,14 @@ export class Menus {
 
       const dynCheck = this.settingsLayer.querySelector('#inp-dyn-res') as HTMLInputElement;
       dynCheck.addEventListener('change', () => {
+        this.callbacks.onUiClick?.();
         draft = { ...draft, dynamicResolution: dynCheck.checked };
         applyDraft();
       });
 
       const closeModal = () => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        this.settingsLayer.classList.add('hidden');
-        this.settingsLayer.innerHTML = '';
+        this.callbacks.onUiClick?.();
+        this.closeSettingsModal();
       };
 
       this.settingsLayer.querySelector('#btn-settings-close')!.addEventListener('click', closeModal);
@@ -205,6 +225,7 @@ export class Menus {
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const records = loadRecords();
+    const isMuted = this.callbacks.onIsMuted?.() ?? false;
     const trophyBadge = (cc: EngineClass) => {
       const t = records.trophies[String(cc)];
       if (t === 'gold') return '🏆';
@@ -217,7 +238,7 @@ export class Menus {
       <div class="screen title-screen">
         <div class="title-card mk-title-card">
           <div class="title-top-row">
-            <div class="checkered-ribbon">🍄 MUSHROOM CUP • ARCADE KART EDITION</div>
+            <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${TRACKS.length} COURSES • ARCADE KART</div>
             <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
           </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
@@ -249,11 +270,11 @@ export class Menus {
           </div>
 
           <div class="title-footer">
-            <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View</span>
+            <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View • <strong>M</strong> Mute</span>
             <div class="title-footer-right">
               <span class="version-meta">${APP_VERSION} • ${APP_BUILD_LABEL}</span>
               <button id="btn-title-settings" class="btn-ghost">⚙ Settings</button>
-              <button id="btn-title-mute" class="btn-ghost">🔊 Sound</button>
+              <button id="btn-title-mute" class="btn-ghost">${isMuted ? '🔇 Muted' : '🔊 Sound'}</button>
             </div>
           </div>
         </div>
@@ -262,22 +283,26 @@ export class Menus {
 
     this.root.querySelectorAll('.cc-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
         this.selectedCC = Number((btn as HTMLElement).dataset.cc) as EngineClass;
         this.showTitle();
       });
     });
 
     this.root.querySelector('#btn-mode-gp')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.mode = 'grand_prix';
       this.showCharacterSelect(false);
     });
 
     this.root.querySelector('#btn-mode-vs')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.mode = 'vs_race';
       this.showCharacterSelect(false);
     });
 
     this.root.querySelector('#btn-mode-tt')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.mode = 'time_trial';
       this.showCharacterSelect(false);
     });
@@ -371,7 +396,10 @@ export class Menus {
       </div>
     `;
 
-    this.root.querySelector('#btn-back-title')!.addEventListener('click', () => this.showTitle());
+    this.root.querySelector('#btn-back-title')!.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.showTitle();
+    });
 
     // Attach live scissored 3D turntable spotlight inside the card!
     const liveCanvas = this.root.querySelector('#spotlight-live-canvas') as HTMLCanvasElement;
@@ -414,6 +442,7 @@ export class Menus {
     });
 
     this.root.querySelector('#btn-confirm-racer')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       if (this.mode === 'grand_prix') {
         this.selectedTrack = TRACKS[0];
         this.callbacks.onStartRace('grand_prix', this.selectedRacer, TRACKS[0], this.selectedCC);
@@ -454,11 +483,12 @@ export class Menus {
               const bestTotal = records.bestTotals[t.id];
               const emblem = TRACK_EMBLEMS[t.id] ?? '🏁';
               const thumb = previews?.get(t.id) ?? '';
+              const isNew = t.id === 'hoa_cul_de_sac';
               return `
                 <button class="track-card ${t.id === this.selectedTrack.id ? 'selected' : ''}" data-track="${t.id}" style="--accent:${t.accentColor}">
                   <div class="track-thumb-wrap" style="background:linear-gradient(160deg, ${t.skyTop}, ${t.skyBottom})">
                     <img src="${thumb}" data-track-thumb="${t.id}" alt="${t.name} 3D Preview" class="track-thumb ${thumb ? 'loaded' : ''}" />
-                    <span class="track-num-pill">${emblem} COURSE ${idx + 1}</span>
+                    <span class="track-num-pill">${emblem} COURSE ${idx + 1}${isNew ? ' • NEW!' : ''}</span>
                     <span class="track-diff-pill">${t.difficulty}</span>
                   </div>
                   <div class="track-card-body">
@@ -485,10 +515,14 @@ export class Menus {
       </div>
     `;
 
-    this.root.querySelector('#btn-back-char')!.addEventListener('click', () => this.showCharacterSelect(false));
+    this.root.querySelector('#btn-back-char')!.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.showCharacterSelect(false);
+    });
 
     this.root.querySelectorAll('.track-card').forEach((card) => {
       card.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
         const id = (card as HTMLElement).dataset.track;
         const found = TRACKS.find((t) => t.id === id);
         if (found) {
@@ -499,6 +533,7 @@ export class Menus {
     });
 
     this.root.querySelector('#btn-start-single')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.callbacks.onStartRace(this.mode, this.selectedRacer, this.selectedTrack, this.selectedCC);
     });
   }
@@ -592,12 +627,15 @@ export class Menus {
     `;
 
     this.root.querySelector('#btn-res-next')?.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.callbacks.onNextGrandPrixRace();
     });
     this.root.querySelector('#btn-res-again')?.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
       this.callbacks.onRestartCurrentRace();
     });
     this.root.querySelector('#btn-res-menu')!.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
       this.callbacks.onReturnTitle();
     });
   }
@@ -655,6 +693,7 @@ export class Menus {
     `;
 
     this.root.querySelector('#btn-podium-menu')!.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
       this.callbacks.onReturnTitle();
     });
   }

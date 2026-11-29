@@ -40,6 +40,7 @@ export class HUD {
   private readonly itemLabelEl: HTMLElement;
   private readonly itemUsesEl: HTMLElement;
   private readonly countdownEl: HTMLElement;
+  private readonly rocketHintEl: HTMLElement;
   private readonly announceEl: HTMLElement;
   private readonly firstBannerEl: HTMLElement;
   private readonly warningEl: HTMLElement;
@@ -79,6 +80,8 @@ export class HUD {
   private coinPopTimer = 0;
   private lapToastTimer = 0;
   private lastFirstBurst = false;
+  private lastCountdownShown = '';
+  private lastAnnounceShown = '';
   private touchAutoGas = true;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -112,6 +115,7 @@ export class HUD {
 
       <div class="hud-center-banners">
         <div class="countdown-banner hidden" id="hud-countdown">3</div>
+        <div class="rocket-hint hidden" id="hud-rocket-hint">HOLD GAS ON 2 FOR ROCKET START!</div>
         <div class="first-place-banner hidden" id="hud-first-banner">🏆 1ST PLACE!</div>
         <div class="announce-banner hidden" id="hud-announce">ROCKET START!</div>
         <div class="warning-banner hidden" id="hud-warning">WRONG WAY!</div>
@@ -204,6 +208,7 @@ export class HUD {
     this.itemLabelEl = this.root.querySelector('#hud-item-label')!;
     this.itemUsesEl = this.root.querySelector('#hud-item-uses')!;
     this.countdownEl = this.root.querySelector('#hud-countdown')!;
+    this.rocketHintEl = this.root.querySelector('#hud-rocket-hint')!;
     this.announceEl = this.root.querySelector('#hud-announce')!;
     this.firstBannerEl = this.root.querySelector('#hud-first-banner')!;
     this.warningEl = this.root.querySelector('#hud-warning')!;
@@ -336,6 +341,10 @@ export class HUD {
 
   public setPausedUI(paused: boolean) {
     this.pauseOverlayEl.classList.toggle('hidden', !paused);
+  }
+
+  public setMutedUI(muted: boolean) {
+    this.muteBtnEl.textContent = muted ? '🔇' : '🔊';
   }
 
   public setForceTouchUI(active: boolean) {
@@ -524,18 +533,48 @@ export class HUD {
       this.itemBoxEl.classList.remove('rolling', 'ready', 'shielding');
     }
 
-    // Countdown & Announcements
+    // Countdown with bounce-pop per step + Rocket Start coaching badge!
     if (snap.countdownText) {
-      this.countdownEl.textContent = snap.countdownText;
-      this.countdownEl.classList.remove('hidden');
+      if (snap.countdownText !== this.lastCountdownShown) {
+        this.lastCountdownShown = snap.countdownText;
+        this.countdownEl.textContent = snap.countdownText;
+        this.countdownEl.classList.remove('hidden', 'cd-pop');
+        void this.countdownEl.offsetWidth;
+        this.countdownEl.classList.add('cd-pop');
+      } else {
+        this.countdownEl.classList.remove('hidden');
+      }
     } else {
+      this.lastCountdownShown = '';
       this.countdownEl.classList.add('hidden');
     }
 
-    if (snap.announcement) {
-      this.announceEl.textContent = snap.announcement;
-      this.announceEl.classList.remove('hidden');
+    if (snap.rocketStartState !== 'none') {
+      this.rocketHintEl.dataset.state = snap.rocketStartState;
+      this.rocketHintEl.textContent =
+        snap.rocketStartState === 'early'
+          ? '⚠ TOO EARLY — EASE OFF GAS!'
+          : snap.rocketStartState === 'ready'
+            ? '🔥 HOLD GAS NOW FOR ROCKET START!'
+            : 'HOLD GAS ON 2 FOR ROCKET START!';
+      this.rocketHintEl.classList.remove('hidden');
     } else {
+      this.rocketHintEl.classList.add('hidden');
+    }
+
+    // Punchy animated announcement banner whenever message updates
+    if (snap.announcement) {
+      if (snap.announcement !== this.lastAnnounceShown) {
+        this.lastAnnounceShown = snap.announcement;
+        this.announceEl.textContent = snap.announcement;
+        this.announceEl.classList.remove('hidden', 'ann-pop');
+        void this.announceEl.offsetWidth;
+        this.announceEl.classList.add('ann-pop');
+      } else {
+        this.announceEl.classList.remove('hidden');
+      }
+    } else {
+      this.lastAnnounceShown = '';
       this.announceEl.classList.add('hidden');
     }
 
@@ -605,12 +644,39 @@ export class HUD {
         ? '#f472b6'
         : snap.track.id === 'bowsers_castle'
           ? '#f97316'
-          : '#f8fafc';
+          : snap.track.id === 'hoa_cul_de_sac'
+            ? '#86efac'
+            : '#f8fafc';
     ctx.stroke();
 
     const sf = spline.frames[0];
     ctx.fillStyle = '#facc15';
     ctx.fillRect(mapX(sf.position.x) - 4, mapY(sf.position.z) - 4, 8, 8);
+
+    // Pulsing hazard pips for HOA Cul-de-Sac rogue riding lawnmowers!
+    if (snap.mowerPositions.length > 0) {
+      const pulse = 3.2 + Math.sin(snap.raceTime * 8) * 0.8;
+      for (const mp of snap.mowerPositions) {
+        ctx.beginPath();
+        ctx.arc(mapX(mp.x), mapY(mp.z), pulse, 0, Math.PI * 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#fef08a';
+        ctx.stroke();
+      }
+    }
+
+    // Time Trial Ghost hologram dot!
+    if (snap.ghostPos) {
+      ctx.beginPath();
+      ctx.arc(mapX(snap.ghostPos.x), mapY(snap.ghostPos.z), 4.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
 
     for (const k of snap.karts) {
       if (k.isPlayer) continue;
@@ -623,13 +689,26 @@ export class HUD {
       ctx.stroke();
     }
 
+    // Crisp directional chevron arrow for the player kart!
     const pk = snap.player;
+    const px = mapX(pk.position.x);
+    const py = mapY(pk.position.z);
+    // Heading: forward = (sin h, cos h) -> minimap (+x right, +z down)
+    const ang = Math.atan2(Math.cos(pk.heading), Math.sin(pk.heading));
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
     ctx.beginPath();
-    ctx.arc(mapX(pk.position.x), mapY(pk.position.z), 6.2, 0, Math.PI * 2);
+    ctx.moveTo(8.2, 0);
+    ctx.lineTo(-5.6, -5.2);
+    ctx.lineTo(-2.8, 0);
+    ctx.lineTo(-5.6, 5.2);
+    ctx.closePath();
     ctx.fillStyle = '#facc15';
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = '#0f172a';
     ctx.stroke();
+    ctx.restore();
   }
 }

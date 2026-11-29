@@ -46,6 +46,9 @@ export class ParticleSystem {
     scene.add(this.mesh);
   }
 
+  private readonly burstVelTmp = new THREE.Vector3();
+  private activeCount = 0;
+
   public emit(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -56,6 +59,7 @@ export class ParticleSystem {
   ) {
     const p = this.particles[this.cursor];
     this.cursor = (this.cursor + 1) % this.maxParticles;
+    if (!p.active) this.activeCount++;
     p.active = true;
     p.position.copy(pos);
     p.velocity.copy(vel);
@@ -71,13 +75,14 @@ export class ParticleSystem {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.7;
       const s = speed * (0.4 + Math.random() * 0.7);
+      this.burstVelTmp.set(
+        Math.sin(phi) * Math.cos(theta) * s,
+        Math.cos(phi) * s + 4,
+        Math.sin(phi) * Math.sin(theta) * s,
+      );
       this.emit(
         pos,
-        new THREE.Vector3(
-          Math.sin(phi) * Math.cos(theta) * s,
-          Math.cos(phi) * s + 4,
-          Math.sin(phi) * Math.sin(theta) * s,
-        ),
+        this.burstVelTmp,
         colorHex,
         size * (0.6 + Math.random() * 0.6),
         0.4 + Math.random() * 0.35,
@@ -87,12 +92,16 @@ export class ParticleSystem {
   }
 
   public update(dt: number) {
+    if (this.activeCount <= 0) return;
+    let anyUpdated = false;
     for (let i = 0; i < this.maxParticles; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
+      anyUpdated = true;
       p.life -= dt;
       if (p.life <= 0) {
         p.active = false;
+        this.activeCount = Math.max(0, this.activeCount - 1);
         this.dummy.position.set(0, -999, 0);
         this.dummy.scale.setScalar(0.001);
         this.dummy.updateMatrix();
@@ -109,8 +118,10 @@ export class ParticleSystem {
       this.mesh.setMatrixAt(i, this.dummy.matrix);
       this.mesh.setColorAt(i, p.color);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (anyUpdated) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   public dispose() {
