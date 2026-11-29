@@ -43,7 +43,10 @@ export interface MenuCallbacks {
   onRestartCurrentRace: () => void;
   onReturnTitle: () => void;
   onToggleMute: () => boolean;
-  onPreviewRacer?: (racer: RacerConfig) => void;
+  onPreviewRacer?: (racer: RacerConfig, playCheer: boolean) => void;
+  onAttachSpotlight?: (canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle: boolean) => void;
+  onDetachSpotlight?: () => void;
+  onSetSpotlightDragging?: (dragging: boolean) => void;
   onSpinPreview?: (deltaYaw: number) => void;
   onGetTrackPreviews?: (onReady?: (trackId: string, dataUrl: string) => void) => Map<string, string>;
 }
@@ -73,12 +76,20 @@ export class Menus {
     this.showTitle();
   }
 
+  public refreshRacerPortrait(racer: RacerConfig) {
+    this.root.querySelectorAll(`img[data-racer-portrait="${racer.id}"]`).forEach((el) => {
+      (el as HTMLImageElement).src = racer.portrait;
+    });
+  }
+
   public hide() {
+    this.callbacks.onDetachSpotlight?.();
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
   }
 
   public showTitle() {
+    this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const records = loadRecords();
@@ -122,7 +133,7 @@ export class Menus {
           </div>
 
           <div class="roster-strip">
-            ${RACERS.map((r) => `<img src="${r.portrait}" alt="${r.name}" title="${r.name} — ${r.nickname}" />`).join('')}
+            ${RACERS.map((r) => `<img src="${r.portrait}" data-racer-portrait="${r.id}" alt="${r.name}" title="${r.name} — ${r.nickname}" />`).join('')}
           </div>
 
           <div class="title-footer">
@@ -145,17 +156,17 @@ export class Menus {
 
     this.root.querySelector('#btn-mode-gp')!.addEventListener('click', () => {
       this.mode = 'grand_prix';
-      this.showCharacterSelect();
+      this.showCharacterSelect(false);
     });
 
     this.root.querySelector('#btn-mode-vs')!.addEventListener('click', () => {
       this.mode = 'vs_race';
-      this.showCharacterSelect();
+      this.showCharacterSelect(false);
     });
 
     this.root.querySelector('#btn-mode-tt')!.addEventListener('click', () => {
       this.mode = 'time_trial';
-      this.showCharacterSelect();
+      this.showCharacterSelect(false);
     });
 
     const muteBtn = this.root.querySelector('#btn-title-mute')!;
@@ -165,11 +176,11 @@ export class Menus {
     });
   }
 
-  public showCharacterSelect() {
+  public showCharacterSelect(userChangedRacer = false) {
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const r = this.selectedRacer;
-    this.callbacks.onPreviewRacer?.(r);
+    this.callbacks.onPreviewRacer?.(r, userChangedRacer);
 
     const modeTitle =
       this.mode === 'grand_prix'
@@ -205,7 +216,7 @@ export class Menus {
               ${RACERS.map(
                 (item) => `
                 <button class="char-tile ${item.id === r.id ? 'selected' : ''}" data-id="${item.id}" style="--accent:${item.color}">
-                  <img src="${item.portrait}" alt="${item.name}" />
+                  <img src="${item.portrait}" data-racer-portrait="${item.id}" alt="${item.name}" />
                   <div class="char-tile-info">
                     <span class="char-name">${item.name}</span>
                     <span class="char-class">${item.weightClass}</span>
@@ -216,10 +227,10 @@ export class Menus {
             </div>
 
             <div class="char-spotlight" style="--accent:${r.color}">
-              <div class="spotlight-3d-stage" id="spotlight-spin-stage" title="Drag to orbit the live 3D showcase behind the menu!">
-                <img src="${r.kartPreview || r.portrait}" alt="${r.name} 3D Kart" class="spotlight-kart-img" draggable="false" />
+              <div class="spotlight-3d-stage" id="spotlight-spin-stage" title="Drag left or right to spin the live 3D kart!">
+                <canvas id="spotlight-live-canvas" class="spotlight-live-canvas" aria-label="${r.name} live 3D kart"></canvas>
                 <span class="class-badge spotlight-class-pill">${r.weightClass.toUpperCase()} CLASS • AGE ${r.age}</span>
-                <span class="spotlight-drag-hint">⟳ Drag to spin 3D view</span>
+                <span class="spotlight-drag-hint">⟳ Drag to spin 3D kart</span>
               </div>
               <div class="spotlight-title-row">
                 <h3>${r.name}</h3>
@@ -245,7 +256,11 @@ export class Menus {
 
     this.root.querySelector('#btn-back-title')!.addEventListener('click', () => this.showTitle());
 
-    // Interactive drag-to-spin on spotlight stage (rotates live 3D camera around the selected kart!)
+    // Attach live scissored 3D turntable spotlight inside the card!
+    const liveCanvas = this.root.querySelector('#spotlight-live-canvas') as HTMLCanvasElement;
+    this.callbacks.onAttachSpotlight?.(liveCanvas, r, !userChangedRacer);
+
+    // Interactive drag-to-spin on spotlight stage (rotates live 3D kart inside the card!)
     const spinStage = this.root.querySelector('#spotlight-spin-stage') as HTMLElement;
     let dragging = false;
     let lastX = 0;
@@ -253,17 +268,19 @@ export class Menus {
       dragging = true;
       lastX = e.clientX;
       spinStage.classList.add('grabbing');
+      this.callbacks.onSetSpotlightDragging?.(true);
       spinStage.setPointerCapture?.(e.pointerId);
     });
     spinStage.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const dx = e.clientX - lastX;
       lastX = e.clientX;
-      this.callbacks.onSpinPreview?.(dx * 0.015);
+      this.callbacks.onSpinPreview?.(dx * 0.016);
     });
     const endDrag = () => {
       dragging = false;
       spinStage.classList.remove('grabbing');
+      this.callbacks.onSetSpotlightDragging?.(false);
     };
     spinStage.addEventListener('pointerup', endDrag);
     spinStage.addEventListener('pointercancel', endDrag);
@@ -272,9 +289,9 @@ export class Menus {
       tile.addEventListener('click', () => {
         const id = (tile as HTMLElement).dataset.id;
         const found = RACERS.find((x) => x.id === id);
-        if (found) {
+        if (found && found.id !== this.selectedRacer.id) {
           this.selectedRacer = found;
-          this.showCharacterSelect();
+          this.showCharacterSelect(true);
         }
       });
     });
@@ -290,6 +307,7 @@ export class Menus {
   }
 
   public showTrackSelect() {
+    this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const records = loadRecords();
@@ -350,7 +368,7 @@ export class Menus {
       </div>
     `;
 
-    this.root.querySelector('#btn-back-char')!.addEventListener('click', () => this.showCharacterSelect());
+    this.root.querySelector('#btn-back-char')!.addEventListener('click', () => this.showCharacterSelect(false));
 
     this.root.querySelectorAll('.track-card').forEach((card) => {
       card.addEventListener('click', () => {
@@ -378,6 +396,7 @@ export class Menus {
     bestLap: number;
     totalTime: number;
   }) {
+    this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const playerRes = params.results.find((r) => r.isPlayer)!;
@@ -414,7 +433,7 @@ export class Menus {
                 return `
                   <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
                     <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
-                    <img src="${entry.racer.portrait}" alt="${entry.racer.name}" class="res-avatar" />
+                    <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
                     <span class="res-name">${entry.racer.name} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
                     <span class="res-time mono">${formatTime(entry.finishTime)}</span>
                     ${
@@ -454,6 +473,7 @@ export class Menus {
   }
 
   public showPodium(standings: { racer: RacerConfig; isPlayer: boolean; points: number }[], cc: EngineClass) {
+    this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
     this.root.classList.add('podium-mode');
     const top3 = standings.slice(0, 3);
@@ -480,17 +500,17 @@ export class Menus {
           <div class="podium-mini-row">
             <div class="podium-mini second">
               <span class="podium-medal">🥈 2nd</span>
-              <img src="${top3[1].racer.portrait}" alt="${top3[1].racer.name}" />
+              <img src="${top3[1].racer.portrait}" data-racer-portrait="${top3[1].racer.id}" alt="${top3[1].racer.name}" />
               <div><strong>${top3[1].racer.name}</strong><small>${top3[1].points} pts</small></div>
             </div>
             <div class="podium-mini first">
               <span class="podium-medal">🏆 1st</span>
-              <img src="${top3[0].racer.portrait}" alt="${top3[0].racer.name}" />
+              <img src="${top3[0].racer.portrait}" data-racer-portrait="${top3[0].racer.id}" alt="${top3[0].racer.name}" />
               <div><strong>${top3[0].racer.name}</strong><small>${top3[0].points} pts</small></div>
             </div>
             <div class="podium-mini third">
               <span class="podium-medal">🥉 3rd</span>
-              <img src="${top3[2].racer.portrait}" alt="${top3[2].racer.name}" />
+              <img src="${top3[2].racer.portrait}" data-racer-portrait="${top3[2].racer.id}" alt="${top3[2].racer.name}" />
               <div><strong>${top3[2].racer.name}</strong><small>${top3[2].points} pts</small></div>
             </div>
           </div>

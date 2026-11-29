@@ -141,6 +141,10 @@ export class AudioEngine {
     }
   }
 
+  public isUnlocked(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
   private setupMasterBus() {
     if (!this.ctx) return;
 

@@ -1720,4 +1720,15 @@ button:active {
   border-color: #bbf7d0;
 }
 
+/* Live 3D Spinnable Spotlight Canvas inside Select Driver Card */
+.spotlight-live-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  user-select: none;
+  touch-action: none;
+}
+
+
 

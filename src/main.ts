@@ -3,7 +3,8 @@ import { GameEngine, RaceResultEntry } from './core/GameEngine';
 import { HUD } from './ui/HUD';
 import { Menus, GameMode, loadRecords, saveRecords } from './ui/Menus';
 import { RACERS, RacerConfig, EngineClass } from './data/racers';
-import { TRACKS, TrackConfig } from './data/tracks';
+import { TRACKS, TrackConfig, TrackTheme } from './data/tracks';
+import { ItemType } from './data/items';
 
 const appRoot = document.getElementById('app')!;
 
@@ -14,6 +15,8 @@ let currentCC: EngineClass = 100;
 let gpRaceIndex = 0;
 let gpScores = new Map<string, number>();
 
+let menusRef: Menus | null = null;
+
 const engine = new GameEngine(
   appRoot,
   (snap) => {
@@ -21,6 +24,9 @@ const engine = new GameEngine(
   },
   (results, bestLap, totalTime) => {
     handleRaceComplete(results, bestLap, totalTime);
+  },
+  (racer) => {
+    menusRef?.refreshRacerPortrait(racer);
   },
 );
 
@@ -108,14 +114,25 @@ const menus = new Menus(appRoot, {
     engine.audio.setMuted(next);
     return next;
   },
-  onPreviewRacer: (racer) => {
-    engine.previewRacer(racer);
+  onPreviewRacer: (racer, playCheer) => {
+    if (playCheer) engine.audio.unlock();
+    engine.previewRacer(racer, playCheer);
+  },
+  onAttachSpotlight: (canvas, racer, resetAngle) => {
+    engine.attachSpotlight(canvas, racer, resetAngle);
+  },
+  onDetachSpotlight: () => {
+    engine.detachSpotlight();
+  },
+  onSetSpotlightDragging: (dragging) => {
+    engine.setSpotlightDragging(dragging);
   },
   onSpinPreview: (deltaYaw) => {
     engine.spinPreview(deltaYaw);
   },
   onGetTrackPreviews: (onReady) => engine.getTrackPreviews(onReady),
 });
+menusRef = menus;
 
 function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTime: number) {
   const rec = loadRecords();
@@ -165,3 +182,44 @@ window.addEventListener('keydown', (e) => {
     hud.setPausedUI(next);
   }
 });
+
+// Dev & verification hooks (enabled in dev builds or when ?debug=1 is present)
+const isDevBuild = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+const enableDebugHooks = isDevBuild || new URLSearchParams(window.location.search).has('debug');
+if (enableDebugHooks) {
+  (window as unknown as Record<string, unknown>).__mk = {
+    jumpToPodium: (racerIds?: string[]) => {
+      hud.hide();
+      const chosen = (racerIds?.length ? racerIds : ['barb', 'rick', 'brenda']).map(
+        (id, idx) => RACERS.find((r) => r.id === id) ?? RACERS[idx],
+      );
+      const standings = chosen.map((racer, idx) => ({
+        racer,
+        isPlayer: idx === 0,
+        points: 60 - idx * 10,
+      }));
+      engine.startPodiumScene(chosen);
+      menus.showPodium(standings, currentCC);
+    },
+    startRace: (trackId: TrackTheme = 'mario_circuit', racerId = 'barb', cc: EngineClass = 100, skipCountdown = true) => {
+      const track = TRACKS.find((t) => t.id === trackId) ?? TRACKS[0];
+      const racer = RACERS.find((r) => r.id === racerId) ?? RACERS[0];
+      currentTrack = track;
+      currentRacer = racer;
+      currentCC = cc;
+      currentMode = 'vs_race';
+      menus.hide();
+      hud.show();
+      engine.startRace(track, racer, cc, false);
+      if (skipCountdown) engine.debugSkipCountdown();
+    },
+    skipCountdown: () => engine.debugSkipCountdown(),
+    teleport: (t: number, lateral = 0, speed?: number) => engine.debugTeleport(t, lateral, speed),
+    giveItem: (type: ItemType, uses?: number, kartIndex?: number) => engine.debugGiveItem(type, uses, kartIndex),
+    forceBrake: (active: boolean) => engine.debugForceBrake(active),
+    triggerBoost: (duration = 2.0, strength = 1.45) => engine.debugTriggerBoost(duration, strength),
+    forceTouchUI: (active: boolean) => hud.setForceTouchUI(active),
+    setupAIShieldTest: () => engine.debugSetupAIShieldTest(),
+    getState: () => engine.debugGetState(),
+  };
+}

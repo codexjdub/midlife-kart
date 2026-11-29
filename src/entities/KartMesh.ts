@@ -631,10 +631,22 @@ function createPortraitBadgeSprite(racer: RacerConfig): THREE.Sprite {
     tex.needsUpdate = true;
   };
 
+  const loadPortrait = () => {
+    if (!racer.portrait) return;
+    const img = new Image();
+    img.onload = () => drawBadge(img);
+    img.src = racer.portrait;
+  };
+
   drawBadge();
-  const img = new Image();
-  img.onload = () => drawBadge(img);
-  img.src = racer.portrait;
+  loadPortrait();
+  const onReady = (ev: Event) => {
+    if ((ev as CustomEvent<string>).detail === racer.id) {
+      loadPortrait();
+      window.removeEventListener('mk-portrait-ready', onReady);
+    }
+  };
+  window.addEventListener('mk-portrait-ready', onReady);
 
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
   const sprite = new THREE.Sprite(mat);

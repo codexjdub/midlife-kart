@@ -248,22 +248,38 @@ export class ItemManager {
 
     const meta = ITEM_META[kart.heldItem.type];
 
-    // Hold-to-trail rear shield for single Green Shell / Red Shell / Banana!
-    if (kart.isPlayer && meta.canTrail) {
-      if (input.useItemPressed) {
-        kart.isTrailing = true;
+    // Hold-to-trail rear shield for single Green Shell / Red Shell / Banana (Player + Smart AI!)
+    if (meta.canTrail) {
+      if (kart.isPlayer) {
+        if (input.useItemPressed) {
+          kart.isTrailing = true;
+        }
+        if (input.useItemHeld && kart.isTrailing) {
+          return events; // Keep trailing as rear shield until released!
+        }
+        if (input.useItemReleased && kart.isTrailing) {
+          kart.isTrailing = false;
+          return this.fireCurrentItem(kart, allKarts, spline, input.brake);
+        }
+        return events;
+      } else {
+        if (input.useItemHeld) {
+          kart.isTrailing = true;
+          return events;
+        }
+        if (input.useItemReleased && kart.isTrailing) {
+          kart.isTrailing = false;
+          return this.fireCurrentItem(kart, allKarts, spline, true);
+        }
+        if (input.useItemPressed) {
+          kart.isTrailing = false;
+          return this.fireCurrentItem(kart, allKarts, spline, input.brake);
+        }
+        return events;
       }
-      if (input.useItemHeld && kart.isTrailing) {
-        return events; // Keep trailing as rear shield until released!
-      }
-      if (input.useItemReleased && kart.isTrailing) {
-        kart.isTrailing = false;
-        return this.fireCurrentItem(kart, allKarts, spline, input.brake);
-      }
-      return events;
     }
 
-    // Immediate use on press (Mushrooms, Star, Lightning, Super Horn, Bullet Bill, Bob-omb, Triple items, or AI)
+    // Immediate use on press (Mushrooms, Star, Lightning, Super Horn, Bullet Bill, Bob-omb, Triple items)
     if (input.useItemPressed) {
       kart.isTrailing = false;
       return this.fireCurrentItem(kart, allKarts, spline, input.brake);

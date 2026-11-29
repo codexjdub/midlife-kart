@@ -326,6 +326,15 @@ export class HUD {
     this.pauseOverlayEl.classList.toggle('hidden', !paused);
   }
 
+  public setForceTouchUI(active: boolean) {
+    this.touchControlsEl.classList.toggle('touch-active', active);
+    if (active && this.touchAutoGas) {
+      this.callbacks.onTouchInput?.({ accelerate: true });
+    } else if (!active) {
+      this.callbacks.onTouchInput?.({ steer: 0, accelerate: false, brake: false, drift: false, itemHeld: false });
+    }
+  }
+
   public update(snap: RaceSnapshot) {
     const p = snap.player;
     this.trackBadgeEl.textContent = snap.timeTrial ? `${snap.track.name} • TT` : snap.track.name;
