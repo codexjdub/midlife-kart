@@ -10,6 +10,7 @@ export class AIController {
   private laneShiftTimer = 0;
   private skillFactor: number;
   private itemCooldown = 1.5;
+  private ultimateCooldown = 4.0;
   private isShielding = false;
   private shieldTimer = 0;
 
@@ -18,6 +19,7 @@ export class AIController {
     const lanes = [-0.52, -0.32, -0.14, 0.08, 0.28, 0.48, -0.22, 0.36];
     this.preferredLane = lanes[seedIndex % lanes.length];
     this.skillFactor = 0.91 + (seedIndex % 5) * 0.024;
+    this.ultimateCooldown = 3.0 + (seedIndex % 4) * 1.4;
   }
 
   public computeInput(
@@ -52,15 +54,15 @@ export class AIController {
       targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.44, targetFrame.halfWidth * 0.44);
     }
 
-    // Dodge nearby bananas/hazards
+    // Dodge nearby bananas/hazards/mutation obstacles
     for (const h of hazards) {
       const dx = h.x - kart.position.x;
       const dz = h.z - kart.position.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq < 260) {
+      if (dSq < 280) {
         const hProj = spline.project(h, kart.splineIndex);
-        if (Math.abs(hProj.lateral - kart.lateral) < 3.5) {
-          targetLat += hProj.lateral > kart.lateral ? -4.5 : 4.5;
+        if (Math.abs(hProj.lateral - kart.lateral) < 3.8) {
+          targetLat += hProj.lateral > kart.lateral ? -4.8 : 4.8;
         }
       }
     }
@@ -88,14 +90,25 @@ export class AIController {
 
     const steer = THREE.MathUtils.clamp(angleDiff * 2.15, -1, 1);
 
-    // Drift on tight corners
+    // Drift on tight corners (never drift while gliding)
     const upcomingCurve = Math.abs(spline.frames[(kart.splineIndex + 8) % n].curvature);
-    const shouldDrift = upcomingCurve > 0.13 && Math.abs(angleDiff) > 0.26 && kart.speed > 26 && !targetFrame.openEdge;
+    const shouldDrift =
+      !kart.isGliding &&
+      upcomingCurve > 0.13 &&
+      Math.abs(angleDiff) > 0.26 &&
+      kart.speed > 26 &&
+      !targetFrame.openEdge;
 
     // Smart Mario Kart item usage + defensive rear-shell/banana shielding for top-3 leaders
     let useItemPressed = false;
     let useItemHeld = false;
     let useItemReleased = false;
+    let swapSeatPressed = false;
+
+    // Double Dash Tandem: AI swaps seats when active slot is empty and reserve has an item!
+    if (kart.coPilot && !kart.heldItem && kart.secondaryItem && kart.rouletteTimer <= 0 && kart.swapCooldown <= 0) {
+      swapSeatPressed = true;
+    }
 
     if (!kart.heldItem || kart.rouletteTimer > 0) {
       this.isShielding = false;
@@ -119,7 +132,6 @@ export class AIController {
           this.itemCooldown = 1.6;
         }
       } else if (canShield && kart.rank <= 3 && rivalBehindClose && Math.random() < 0.14) {
-        // Hold shell/banana behind kart as a defensive shield!
         this.isShielding = true;
         this.shieldTimer = 2.4 + Math.random() * 1.8;
         useItemHeld = true;
@@ -162,7 +174,6 @@ export class AIController {
               this.itemCooldown = 2.2;
             }
           } else {
-            // Shells & Bob-ombs: fire when aimed reasonably forward
             if (Math.abs(angleDiff) < 0.3) {
               useItemPressed = true;
               this.itemCooldown = 1.7;
@@ -172,14 +183,24 @@ export class AIController {
       }
     }
 
+    // AI Midlife Crisis Ultimate firing (fair cadence so races feel epic!)
+    let ultimatePressed = false;
+    if (this.ultimateCooldown > 0) this.ultimateCooldown -= dt;
+    if (kart.crisisMeter >= 100 && kart.ultimateTimer <= 0 && this.ultimateCooldown <= 0 && !kart.finished) {
+      if (Math.abs(angleDiff) < 0.35 && Math.random() < 0.08) {
+        ultimatePressed = true;
+        this.ultimateCooldown = 8.0 + Math.random() * 4.0;
+      }
+    }
+
     // Subtle classic Mario Kart rubber-banding relative to player
     const progressDelta = kart.getProgressScore() - playerKart.getProgressScore();
     let rubberBand = this.skillFactor;
     if (!playerKart.finished) {
       if (progressDelta > 0.16) {
-        rubberBand *= 0.92; // Ahead of player: ease off fairly
+        rubberBand *= 0.92;
       } else if (progressDelta < -0.15) {
-        rubberBand *= 1.06; // Behind player: keep pack competitive
+        rubberBand *= 1.06;
       }
     }
 
@@ -193,6 +214,9 @@ export class AIController {
         useItemHeld,
         useItemReleased,
         rearView: false,
+        ultimatePressed,
+        swapSeatPressed,
+        pitchInput: kart.isGliding ? 0.35 : 0,
       },
       rubberBandMult: rubberBand,
     };

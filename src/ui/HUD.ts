@@ -1,6 +1,8 @@
-import { RaceSnapshot } from '../core/GameEngine';
+import { BroadcastPayload, RaceSnapshot } from '../core/GameEngine';
 import { ALL_ITEMS, ITEM_META } from '../data/items';
 import { TrackSpline } from '../track/TrackSpline';
+import { getUltimateMeta } from '../entities/UltimateSystem';
+import { BroadcastChyron } from './BroadcastChyron';
 
 export function formatTime(sec: number): string {
   if (!isFinite(sec) || sec < 0) return '--:--.--';
@@ -30,15 +32,27 @@ export interface HudCallbacks {
     brake?: boolean;
     drift?: boolean;
     itemHeld?: boolean;
+    ultimatePressed?: boolean;
+    swapSeatPressed?: boolean;
   }) => void;
 }
 
 export class HUD {
   private readonly root: HTMLElement;
+  private readonly chyron: BroadcastChyron;
   private readonly itemBoxEl: HTMLElement;
   private readonly itemIconEl: HTMLElement;
   private readonly itemLabelEl: HTMLElement;
   private readonly itemUsesEl: HTMLElement;
+  private readonly secondaryBoxEl: HTMLElement;
+  private readonly secondaryIconEl: HTMLElement;
+  private readonly secondaryUsesEl: HTMLElement;
+  private readonly coPilotAvatarEl: HTMLImageElement;
+  private readonly chaosPillEl: HTMLElement;
+  private readonly mutationPillEl: HTMLElement;
+  private readonly crisisWrapEl: HTMLElement;
+  private readonly crisisFillEl: HTMLElement;
+  private readonly crisisLabelEl: HTMLElement;
   private readonly countdownEl: HTMLElement;
   private readonly rocketHintEl: HTMLElement;
   private readonly announceEl: HTMLElement;
@@ -68,10 +82,12 @@ export class HUD {
   private readonly trackBadgeEl: HTMLElement;
   private readonly playerAvatarEl: HTMLImageElement;
   private readonly touchControlsEl: HTMLElement;
+  private readonly touchSwapBtnEl: HTMLElement;
   private readonly callbacks: HudCallbacks;
 
   private lastSpline: TrackSpline | null = null;
   private lastItemRenderKey = '';
+  private lastSecondaryRenderKey = '';
   private rouletteTick = 0;
   private lastCoins = 0;
   private lastLap = 1;
@@ -101,17 +117,32 @@ export class HUD {
       </div>
 
       <div class="hud-top-left">
-        <div class="item-slot" id="hud-item-box">
-          <div class="item-slot-inner">
-            <span class="item-icon" id="hud-item-icon"></span>
-            <span class="item-uses hidden" id="hud-item-uses">×3</span>
+        <div class="item-duo-row">
+          <div class="item-slot" id="hud-item-box">
+            <div class="item-slot-inner">
+              <span class="item-icon" id="hud-item-icon"></span>
+              <span class="item-uses hidden" id="hud-item-uses">×3</span>
+            </div>
+            <div class="item-caption" id="hud-item-label">ITEM [E]</div>
           </div>
-          <div class="item-caption" id="hud-item-label">ITEM [E]</div>
+          <div class="item-slot item-slot-secondary hidden" id="hud-item-secondary" title="Co-Pilot Reserve (Press Tab to Swap!)">
+            <div class="item-slot-inner">
+              <span class="item-icon" id="hud-sec-icon"></span>
+              <span class="item-uses hidden" id="hud-sec-uses">×3</span>
+            </div>
+            <div class="item-caption">SWAP [TAB]</div>
+          </div>
         </div>
         <div class="player-pill">
           <img id="hud-player-avatar" src="" alt="Racer" />
+          <img id="hud-copilot-avatar" class="copilot-mini hidden" src="" alt="Co-Pilot" />
           <span id="hud-track-badge">Mario Circuit</span>
         </div>
+      </div>
+
+      <div class="hud-top-center-pills">
+        <div class="hud-chaos-pill hidden" id="hud-chaos-pill">🎲 CHAOS MUTATOR</div>
+        <div class="hud-mutation-pill hidden" id="hud-mutation-pill">⚡ WORLD MUTATION</div>
       </div>
 
       <div class="hud-center-banners">
@@ -146,14 +177,19 @@ export class HUD {
       </div>
 
       <div class="hud-controls-strip">
-        <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Drive</span>
-        <span><kbd>Space</kbd> Drift &amp; Ramp Trick</span>
-        <span><kbd>E</kbd> / <kbd>Shift</kbd> Item (Hold = Shield)</span>
-        <span><kbd>S</kbd>+<kbd>E</kbd> Throw Back</span>
+        <span><kbd>WASD</kbd> Drive / <kbd>S</kbd> Glide Up</span>
+        <span><kbd>Space</kbd> Drift &amp; Trick</span>
+        <span><kbd>E</kbd> Item (Hold Shield)</span>
+        <span><kbd>Q</kbd> Ultimate</span>
+        <span><kbd>Tab</kbd> Tandem Swap</span>
         <span><kbd>R</kbd> Rear View</span>
       </div>
 
       <div class="hud-bottom-right">
+        <div class="crisis-meter" id="hud-crisis-wrap">
+          <div class="crisis-label" id="hud-crisis-label">CRISIS METER 0%</div>
+          <div class="crisis-track"><div class="crisis-fill" id="hud-crisis-fill"></div></div>
+        </div>
         <div class="drift-meter">
           <div class="drift-label" id="hud-drift-label">DRIFT BOOST</div>
           <div class="drift-track"><div class="drift-fill" id="hud-drift-fill"></div></div>
@@ -181,6 +217,8 @@ export class HUD {
           <button class="touch-btn touch-steer" id="touch-right" tabindex="-1" aria-label="Steer Right">▶</button>
         </div>
         <div class="touch-right-pad">
+          <button class="touch-btn touch-ult" id="touch-ult" tabindex="-1" aria-label="Ultimate">ULT</button>
+          <button class="touch-btn touch-swap hidden" id="touch-swap" tabindex="-1" aria-label="Swap Seat">SWAP</button>
           <button class="touch-btn touch-gas active" id="touch-autogas" tabindex="-1" aria-label="Auto Gas">AUTO<br/>GAS</button>
           <button class="touch-btn touch-item" id="touch-item" tabindex="-1" aria-label="Use Item">ITEM</button>
           <button class="touch-btn touch-drift" id="touch-drift" tabindex="-1" aria-label="Drift">DRIFT</button>
@@ -191,7 +229,7 @@ export class HUD {
         <div class="pause-card">
           <h2>RACE PAUSED</h2>
           <p class="pause-tip">
-            Pro Tips: Hold <strong>Space</strong> to drift (Blue → Orange → Purple Ultra Mini-Turbo), tap <strong>Space</strong> on jump ramps for a <strong>Trick Boost</strong>, and hold <strong>E</strong> to trail a Shell or Banana behind you as a shield!
+            Pro Tips: Fill your <strong>Crisis Meter</strong> via drifts, tricks &amp; Sky Rings, then press <strong>Q</strong> to unleash your <strong>Midlife Crisis Ultimate</strong>! In Tandem mode, press <strong>Tab</strong> to swap drivers &amp; items mid-race. Hold <strong>S</strong> while gliding to soar into Sky Boost Rings!
           </p>
           <div class="pause-actions">
             <button id="btn-pause-resume" class="btn-primary" tabindex="-1">Resume Race</button>
@@ -204,10 +242,20 @@ export class HUD {
     `;
     container.appendChild(this.root);
 
+    this.chyron = new BroadcastChyron(this.root);
     this.itemBoxEl = this.root.querySelector('#hud-item-box')!;
     this.itemIconEl = this.root.querySelector('#hud-item-icon')!;
     this.itemLabelEl = this.root.querySelector('#hud-item-label')!;
     this.itemUsesEl = this.root.querySelector('#hud-item-uses')!;
+    this.secondaryBoxEl = this.root.querySelector('#hud-item-secondary')!;
+    this.secondaryIconEl = this.root.querySelector('#hud-sec-icon')!;
+    this.secondaryUsesEl = this.root.querySelector('#hud-sec-uses')!;
+    this.coPilotAvatarEl = this.root.querySelector('#hud-copilot-avatar') as HTMLImageElement;
+    this.chaosPillEl = this.root.querySelector('#hud-chaos-pill')!;
+    this.mutationPillEl = this.root.querySelector('#hud-mutation-pill')!;
+    this.crisisWrapEl = this.root.querySelector('#hud-crisis-wrap')!;
+    this.crisisFillEl = this.root.querySelector('#hud-crisis-fill')!;
+    this.crisisLabelEl = this.root.querySelector('#hud-crisis-label')!;
     this.countdownEl = this.root.querySelector('#hud-countdown')!;
     this.rocketHintEl = this.root.querySelector('#hud-rocket-hint')!;
     this.announceEl = this.root.querySelector('#hud-announce')!;
@@ -237,6 +285,7 @@ export class HUD {
     this.trackBadgeEl = this.root.querySelector('#hud-track-badge')!;
     this.playerAvatarEl = this.root.querySelector('#hud-player-avatar') as HTMLImageElement;
     this.touchControlsEl = this.root.querySelector('#hud-touch-controls')!;
+    this.touchSwapBtnEl = this.root.querySelector('#touch-swap')!;
 
     const blurClick = (fn: () => void) => (e: Event) => {
       (e.currentTarget as HTMLElement | null)?.blur();
@@ -257,6 +306,15 @@ export class HUD {
     });
 
     this.bindTouchControls();
+  }
+
+  public postBroadcast(payload: BroadcastPayload) {
+    const prio = payload.priority && payload.priority >= 3 ? 'alert' : payload.priority === 2 ? 'hype' : 'normal';
+    this.chyron.post(payload.tag, payload.text, prio, payload.color ?? '#38bdf8');
+  }
+
+  public setVoiceAnnouncer(enabled: boolean) {
+    this.chyron.setVoiceEnabled(enabled);
   }
 
   private bindTouchControls() {
@@ -309,6 +367,19 @@ export class HUD {
       this.callbacks.onTouchInput?.({ itemHeld: down });
     });
 
+    const ultBtn = this.root.querySelector('#touch-ult')!;
+    ultBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      enableTouchUI();
+      this.callbacks.onTouchInput?.({ ultimatePressed: true });
+    });
+
+    this.touchSwapBtnEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      enableTouchUI();
+      this.callbacks.onTouchInput?.({ swapSeatPressed: true });
+    });
+
     const autoGasBtn = this.root.querySelector('#touch-autogas')!;
     autoGasBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -338,6 +409,7 @@ export class HUD {
   public hide() {
     this.root.classList.add('hidden');
     this.pauseOverlayEl.classList.add('hidden');
+    this.chyron.clear();
     this.callbacks.onTouchInput?.({ steer: 0, accelerate: false, brake: false, drift: false, itemHeld: false });
   }
 
@@ -379,13 +451,96 @@ export class HUD {
     const nowMs = performance.now();
     const dt = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0.001, (nowMs - this.lastUpdateMs) / 1000)) : 1 / 60;
     this.lastUpdateMs = nowMs;
+    this.chyron.update(dt);
 
     const p = snap.player;
     this.trackBadgeEl.textContent = snap.timeTrial
       ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}`
-      : snap.track.name;
+      : p.coPilot
+        ? `${snap.track.name} • TANDEM`
+        : snap.track.name;
     if (this.playerAvatarEl.getAttribute('src') !== p.racer.portrait) {
       this.playerAvatarEl.src = p.racer.portrait;
+    }
+
+    // Double Dash Tandem Co-Pilot avatar & secondary reserve item slot!
+    if (p.coPilot) {
+      this.coPilotAvatarEl.classList.remove('hidden');
+      this.secondaryBoxEl.classList.remove('hidden');
+      this.touchSwapBtnEl.classList.remove('hidden');
+      if (this.coPilotAvatarEl.getAttribute('src') !== p.coPilot.portrait) {
+        this.coPilotAvatarEl.src = p.coPilot.portrait;
+      }
+      if (p.secondaryItem) {
+        const secMeta = ITEM_META[p.secondaryItem.type];
+        const secKey = `sec:${p.secondaryItem.type}`;
+        if (this.lastSecondaryRenderKey !== secKey) {
+          this.lastSecondaryRenderKey = secKey;
+          this.secondaryIconEl.innerHTML = secMeta.svg;
+        }
+        this.secondaryBoxEl.classList.add('ready');
+        if (p.secondaryItem.uses > 1) {
+          this.secondaryUsesEl.textContent = `×${p.secondaryItem.uses}`;
+          this.secondaryUsesEl.classList.remove('hidden');
+        } else {
+          this.secondaryUsesEl.classList.add('hidden');
+        }
+      } else {
+        if (this.lastSecondaryRenderKey !== 'empty') {
+          this.lastSecondaryRenderKey = 'empty';
+          this.secondaryIconEl.innerHTML = '';
+        }
+        this.secondaryBoxEl.classList.remove('ready');
+        this.secondaryUsesEl.classList.add('hidden');
+      }
+    } else {
+      this.coPilotAvatarEl.classList.add('hidden');
+      this.secondaryBoxEl.classList.add('hidden');
+      this.touchSwapBtnEl.classList.add('hidden');
+    }
+
+    // Chaos Cup Live Mutator Pill
+    if (snap.chaosState.enabled && snap.chaosState.current) {
+      const m = snap.chaosState.current;
+      this.chaosPillEl.textContent = `${m.icon} ${m.name} — ${m.shortDesc}`;
+      this.chaosPillEl.style.setProperty('--pill-accent', m.color);
+      this.chaosPillEl.classList.remove('hidden');
+      this.chaosPillEl.classList.toggle('spinning', snap.chaosState.spinTimer > 0);
+    } else {
+      this.chaosPillEl.classList.add('hidden');
+    }
+
+    // Final-Lap World Mutation Pill
+    if (snap.mutationActive) {
+      this.mutationPillEl.textContent = `⚡ ${snap.mutationTitle}`;
+      this.mutationPillEl.style.setProperty('--pill-accent', snap.mutationColor);
+      this.mutationPillEl.classList.remove('hidden');
+    } else {
+      this.mutationPillEl.classList.add('hidden');
+    }
+
+    // Midlife Crisis Ultimate Meter (hidden in Time Trials)
+    if (snap.allowUltimates) {
+      this.crisisWrapEl.classList.remove('hidden');
+      const ultMeta = getUltimateMeta(p.ultimateTimer > 0 ? p.ultimateRacerId : p.racer.id);
+      if (p.ultimateTimer > 0) {
+        const pct = Math.max(0, Math.min(100, (p.ultimateTimer / ultMeta.duration) * 100));
+        this.crisisFillEl.style.width = `${Math.round(pct)}%`;
+        this.crisisFillEl.style.background = ultMeta.color;
+        this.crisisWrapEl.classList.add('active');
+        this.crisisWrapEl.classList.remove('ready');
+        this.crisisLabelEl.textContent = `${ultMeta.icon} ${ultMeta.name} (${p.ultimateTimer.toFixed(1)}s)`;
+      } else {
+        const pct = Math.round(p.crisisMeter);
+        this.crisisFillEl.style.width = `${pct}%`;
+        this.crisisFillEl.style.background = pct >= 100 ? ultMeta.color : '';
+        this.crisisWrapEl.classList.remove('active');
+        this.crisisWrapEl.classList.toggle('ready', pct >= 100);
+        this.crisisLabelEl.textContent =
+          pct >= 100 ? `⚡ [Q] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
+      }
+    } else {
+      this.crisisWrapEl.classList.add('hidden');
     }
 
     // Lap, Timer, Coins + juicy +1 COIN magnet arc and Lap-Split popups!
@@ -454,7 +609,7 @@ export class HUD {
     // Curved SVG Speedometer / RPM Arc (total path length ~184px)
     const mph = Math.round(Math.abs(p.speed) * 1.45);
     this.speedEl.textContent = String(mph);
-    const boosting = p.boostTimer > 0 || p.starTimer > 0 || p.bulletTimer > 0;
+    const boosting = p.boostTimer > 0 || p.starTimer > 0 || p.bulletTimer > 0 || p.ultimateTimer > 0;
     const rpmFrac = Math.min(1, Math.abs(p.speed) / Math.max(35, p.tuning.maxSpeed * 1.22));
     const arcLen = 184;
     this.speedArcEl.style.strokeDashoffset = String(Math.round(arcLen * (1 - rpmFrac)));
@@ -464,11 +619,15 @@ export class HUD {
         ? '#facc15'
         : '#38bdf8';
 
-    // Dynamic boost/slipstream speed lines around edges
-    this.speedLinesEl.classList.toggle('active', boosting || p.isDrafting);
+    // Dynamic boost/slipstream/glider speed lines around edges
+    this.speedLinesEl.classList.toggle('active', boosting || p.isDrafting || p.isGliding);
 
-    // Drift charge bar (or Slipstream meter when drafting!)
-    if (p.driftDir !== 0 || p.driftCharge > 0) {
+    // Drift charge bar / Slipstream / Hang-Glider indicator!
+    if (p.isGliding) {
+      this.driftBarFillEl.style.width = '100%';
+      this.driftBarFillEl.dataset.tier = '1';
+      this.driftLabelEl.textContent = '✈️ GLIDING • HOLD [S] CLIMB';
+    } else if (p.driftDir !== 0 || p.driftCharge > 0) {
       const chargeFrac = Math.min(1, p.driftCharge / 2.75);
       this.driftBarFillEl.style.width = `${Math.round(chargeFrac * 100)}%`;
       this.driftBarFillEl.dataset.tier = String(p.driftTier);
@@ -604,10 +763,10 @@ export class HUD {
       this.threatEl.classList.add('hidden');
     }
 
-    // Blooper Ink & Lightning Flash
+    // Blooper Ink + Lightning / Photo-Finish Shutter Flash
     const inkOpacity = Math.min(1, p.blooperTimer / 1.5);
     this.inkOverlayEl.style.opacity = String(inkOpacity);
-    this.flashOverlayEl.style.opacity = String(snap.lightningFlash);
+    this.flashOverlayEl.style.opacity = String(Math.max(snap.lightningFlash, snap.photoFinishFlash));
 
     this.drawMinimap(snap);
   }
@@ -652,14 +811,16 @@ export class HUD {
           ? '#f97316'
           : snap.track.id === 'hoa_cul_de_sac'
             ? '#86efac'
-            : '#f8fafc';
+            : snap.track.id === 'mega_mart'
+              ? '#fde047'
+              : '#f8fafc';
     ctx.stroke();
 
     const sf = spline.frames[0];
     ctx.fillStyle = '#facc15';
     ctx.fillRect(mapX(sf.position.x) - 4, mapY(sf.position.z) - 4, 8, 8);
 
-    // Pulsing hazard pips for HOA Cul-de-Sac rogue riding lawnmowers!
+    // Pulsing hazard pips for HOA Cul-de-Sac mowers + Final-Lap Mutation patrolling vehicles!
     if (snap.mowerPositions.length > 0) {
       const pulse = 3.2 + Math.sin(snap.raceTime * 8) * 0.8;
       for (const mp of snap.mowerPositions) {
@@ -670,6 +831,15 @@ export class HUD {
         ctx.lineWidth = 1.2;
         ctx.strokeStyle = '#fef08a';
         ctx.stroke();
+      }
+    }
+    if (snap.mutationVehiclePositions.length > 0) {
+      for (const vp of snap.mutationVehiclePositions) {
+        ctx.fillStyle = '#f97316';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(mapX(vp.x) - 4.5, mapY(vp.z) - 4.5, 9, 9);
+        ctx.strokeRect(mapX(vp.x) - 4.5, mapY(vp.z) - 4.5, 9, 9);
       }
     }
 
@@ -699,7 +869,6 @@ export class HUD {
     const pk = snap.player;
     const px = mapX(pk.position.x);
     const py = mapY(pk.position.z);
-    // Heading: forward = (sin h, cos h) -> minimap (+x right, +z down)
     const ang = Math.atan2(Math.cos(pk.heading), Math.sin(pk.heading));
     ctx.save();
     ctx.translate(px, py);

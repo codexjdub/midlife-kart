@@ -2011,6 +2011,435 @@ button:active {
   animation: annPunchPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* ==================== V4.0 AAA OVERDRIVE UI ==================== */
+.title-actions-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 560px;
+  margin: 0 auto 16px;
+}
+
+.btn-chaos {
+  background: linear-gradient(135deg, #9333ea 0%, #ec4899 52%, #f97316 100%);
+  color: #ffffff;
+  border: 3px solid #111827;
+  box-shadow: 0 5px 0 #4c1d95;
+  font-weight: 900;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.btn-chaos:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+
+.select-options-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: rgba(241, 245, 249, 0.92);
+  border: 2px solid #cbd5e1;
+  border-radius: 14px;
+}
+
+.option-pill-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.option-group-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #475569;
+  margin-right: 2px;
+}
+
+.opt-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.opt-pill.active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1e3a8a;
+  box-shadow: 0 3px 0 #1e3a8a;
+}
+
+.opt-pill-tandem.active {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  border-color: #4c1d95;
+  box-shadow: 0 3px 0 #4c1d95;
+}
+
+.char-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.copilot-picker-bar {
+  background: linear-gradient(135deg, #fdf2f8, #eef2ff);
+  border: 2px solid #c084fc;
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+
+.copilot-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b21a8;
+  margin-bottom: 6px;
+  letter-spacing: 0.04em;
+}
+
+.copilot-strip {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.copilot-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 999px;
+  border: 2px solid #d8b4fe;
+  background: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.copilot-chip img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.copilot-chip.selected {
+  background: #7c3aed;
+  border-color: #4c1d95;
+  color: #ffffff;
+}
+
+.ultimate-badge-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+  border: 2px solid var(--ult-col, #facc15);
+  color: #ffffff;
+}
+
+.ult-badge-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.ult-badge-title {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #fde047;
+}
+
+.ult-badge-desc {
+  font-size: 11px;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.track-grid-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.track-grid-6 .track-card:last-child:nth-child(odd) {
+  grid-column: auto;
+  flex-direction: column;
+}
+
+.track-grid-6 .track-card:last-child:nth-child(odd) .track-thumb-wrap {
+  width: 100%;
+}
+
+/* HUD v4.0 Elements */
+.item-duo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.item-slot-secondary {
+  transform: scale(0.76);
+  transform-origin: top left;
+  opacity: 0.92;
+  border-color: #c084fc;
+}
+
+.copilot-mini {
+  width: 26px !important;
+  height: 26px !important;
+  margin-left: -10px;
+  border: 2px solid #c084fc !important;
+}
+
+.hud-top-center-pills {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.hud-chaos-pill,
+.hud-mutation-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.86);
+  border: 2.5px solid var(--pill-accent, #ec4899);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.45);
+  white-space: nowrap;
+}
+
+.hud-chaos-pill.spinning {
+  animation: chaosSpinPulse 0.16s infinite alternate;
+}
+
+@keyframes chaosSpinPulse {
+  from { transform: scale(1.0); }
+  to { transform: scale(1.08); }
+}
+
+.crisis-meter {
+  width: 196px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 2px solid rgba(250, 204, 21, 0.72);
+  border-radius: 12px;
+  padding: 6px 10px;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.crisis-meter.ready {
+  border-color: #fde047;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.78);
+  animation: crisisReadyPulse 0.55s infinite alternate;
+}
+
+.crisis-meter.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 22px rgba(236, 72, 153, 0.8);
+}
+
+@keyframes crisisReadyPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.045); }
+}
+
+.crisis-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fef08a;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crisis-track {
+  height: 9px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.crisis-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b, #ec4899, #38bdf8);
+  transition: width 0.1s linear;
+}
+
+/* Live Broadcast Sports Chyron */
+.broadcast-chyron {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, 72vw);
+  padding: 6px 14px 6px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2px solid var(--chyron-accent, #38bdf8);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.45);
+  pointer-events: none;
+  z-index: 16;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chyron-live-dot {
+  color: #ef4444;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.chyron-tag {
+  background: var(--chyron-accent, #38bdf8);
+  color: #0f172a;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.chyron-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.broadcast-chyron.chyron-pop {
+  animation: annPunchPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Results Polaroid Snapshot Card */
+.results-shell.has-polaroid {
+  max-width: 960px;
+}
+
+.results-body-grid {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.results-main-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.polaroid-card {
+  position: relative;
+  flex: 0 0 264px;
+  background: #fffdf7;
+  padding: 10px 10px 12px;
+  border-radius: 6px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.38);
+  border: 2px solid #e2e8f0;
+  transform: rotate(2deg);
+  text-align: center;
+}
+
+.polaroid-tape {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-3deg);
+  width: 72px;
+  height: 18px;
+  background: rgba(254, 240, 138, 0.85);
+  border: 1px solid rgba(202, 138, 4, 0.3);
+}
+
+.polaroid-img {
+  width: 100%;
+  display: block;
+  border-radius: 3px;
+  background: #0f172a;
+}
+
+.polaroid-caption {
+  margin: 8px 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #334155;
+  line-height: 1.3;
+}
+
+.polaroid-save-btn {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.touch-ult {
+  background: linear-gradient(135deg, #f59e0b, #ec4899) !important;
+  color: #ffffff !important;
+  font-weight: 900;
+}
+
+.touch-swap {
+  background: linear-gradient(135deg, #8b5cf6, #38bdf8) !important;
+  color: #ffffff !important;
+  font-weight: 900;
+}
+
+@media (max-width: 960px) {
+  .track-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .results-body-grid {
+    flex-direction: column;
+  }
+  .polaroid-card {
+    align-self: center;
+    transform: rotate(0deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .track-grid-6 {
+    grid-template-columns: 1fr;
+  }
+  .title-actions-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 
 

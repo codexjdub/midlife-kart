@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
 import { buildDriver } from './DriverMesh';
+import { buildGliderMesh } from './GliderMesh';
 import { disposeObjectTree, markShared } from '../utils/dispose';
 import {
   MAIN_BODY,
@@ -22,6 +23,7 @@ export interface KartVisualRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   bulletBillGroup: THREE.Group;
+  gliderGroup: THREE.Group;
   frontWheelPivots: THREE.Group[];
   wheels: THREE.Mesh[];
   driverGroup: THREE.Group;
@@ -36,6 +38,7 @@ export interface KartVisualRig {
   flameRight: THREE.Group;
   starMaterials: (THREE.MeshStandardMaterial | THREE.MeshPhongMaterial)[];
   baseColors: Map<THREE.MeshStandardMaterial | THREE.MeshPhongMaterial, THREE.Color>;
+  swapTandemSeats: () => void;
   updateAnimation: (params: {
     dt: number;
     time: number;
@@ -55,6 +58,12 @@ export interface KartVisualRig {
     hitFlash: number;
     isBraking?: boolean;
     landingSquash?: number;
+    isGliding?: boolean;
+    glidePitch?: number;
+    ultimateTimer?: number;
+    ultimateColorHex?: number;
+    isWheelie?: boolean;
+    scaleMult?: number;
   }) => void;
   dispose: () => void;
 }
@@ -296,6 +305,7 @@ export function buildKartMesh(
   showBadge = true,
   racerNum = 1,
   envMap?: THREE.CubeTexture,
+  coPilot?: RacerConfig,
 ): KartVisualRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -712,19 +722,69 @@ export function buildKartMesh(
   bodyGroup.add(sparkLeft, sparkRight);
 
   // ==================== v2.0 SCULPTED, EXPRESSIVE MIDDLE-AGED DRIVER ====================
-  const driver = buildDriver(racer, {
+  const driverBuildOpts = {
     makeMat,
     makePaintMat,
-    register: (m) => {
+    register: (m: THREE.MeshStandardMaterial | THREE.MeshPhongMaterial) => {
       starMaterials.push(m);
       baseColors.set(m, m.color.clone());
     },
     envMap,
-  });
-  const { driverGroup, headGroup, combOver, ponytail } = driver;
-  const leftArm = driver.leftArm;
-  const rightArm = driver.rightArm;
+  };
+  const driverA = buildDriver(racer, driverBuildOpts);
+  const { driverGroup, headGroup, combOver, ponytail } = driverA;
+  const leftArm = driverA.leftArm;
+  const rightArm = driverA.rightArm;
   bodyGroup.add(driverGroup);
+
+  // ==================== v4.0 DOUBLE DASH TANDEM CO-PILOT REAR DECK ====================
+  let driverB: ReturnType<typeof buildDriver> | null = null;
+  let tandemSwapped = false;
+  let swapAnimTimer = 0;
+
+  if (coPilot) {
+    // Stretched chrome rear gunner footplate + twin safety grab-rails!
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.92), darkMetalMat);
+    deck.position.set(0, 0.56, -1.64);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.98), accentMat);
+    trim.position.set(0, 0.64, -1.64);
+    bodyGroup.add(deck, trim);
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 8), chromeMat);
+      rail.position.set(s * 0.56, 0.95, -1.96);
+      bodyGroup.add(rail);
+    }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.14, 8), chromeMat);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.set(0, 1.3, -1.96);
+    bodyGroup.add(bar);
+
+    driverB = buildDriver(coPilot, driverBuildOpts);
+    driverB.driverGroup.position.set(0, 0.42, -1.32);
+    driverB.driverGroup.scale.setScalar(0.92);
+    bodyGroup.add(driverB.driverGroup);
+  }
+
+  // ==================== v4.0 CHARACTER-THEMED 3D HANG-GLIDER WINGS ====================
+  const gliderGroup = buildGliderMesh(racer.id, envMap);
+  bodyGroup.add(gliderGroup);
+
+  // ==================== v4.0 MIDLIFE CRISIS ULTIMATE AURA VFX ====================
+  const ultimateAuraGroup = new THREE.Group();
+  ultimateAuraGroup.visible = false;
+  const ultRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+  });
+  const ultRingMesh = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.14, 8, 28), ultRingMat);
+  ultRingMesh.rotation.x = Math.PI / 2;
+  ultRingMesh.position.y = 0.72;
+  const ultHalo = makeGlowSprite(0xfacc15, 5.2, 0.62);
+  ultHalo.position.set(0, 1.25, 0);
+  ultimateAuraGroup.add(ultRingMesh, ultHalo);
+  bodyGroup.add(ultimateAuraGroup);
 
   // ==================== BULLET BILL TRANSFORMATION MESH ====================
   const bulletBillGroup = new THREE.Group();
@@ -764,11 +824,13 @@ export function buildKartMesh(
   root.add(bulletBillGroup);
 
   let wheelAngle = 0;
+  let gliderDeploy = 0;
 
   return {
     root,
     bodyGroup,
     bulletBillGroup,
+    gliderGroup,
     frontWheelPivots,
     wheels,
     driverGroup,
@@ -783,6 +845,11 @@ export function buildKartMesh(
     flameRight,
     starMaterials,
     baseColors,
+    swapTandemSeats: () => {
+      if (!driverB) return;
+      tandemSwapped = !tandemSwapped;
+      swapAnimTimer = 0.36;
+    },
     updateAnimation: (p) => {
       const isBullet = p.bulletTimer > 0;
       bulletBillGroup.visible = isBullet;
@@ -811,13 +878,44 @@ export function buildKartMesh(
         bodyGroup.rotation.y = THREE.MathUtils.lerp(bodyGroup.rotation.y, targetSlideYaw, 0.22);
       }
 
-      const targetRoll = -(p.steer * 0.11 + p.driftDir * 0.13);
+      const targetRoll = p.isGliding
+        ? -p.steer * 0.34
+        : -(p.steer * 0.11 + p.driftDir * 0.13);
       bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, targetRoll, 0.2);
 
-      const targetPitch = p.trickTimer > 0 ? -0.35 * Math.sin((p.trickTimer / 0.55) * Math.PI) : p.slopePitch;
+      const targetPitch = p.isWheelie
+        ? -0.34
+        : p.isGliding
+          ? -(p.glidePitch ?? 0) * 0.28
+          : p.trickTimer > 0
+            ? -0.35 * Math.sin((p.trickTimer / 0.55) * Math.PI)
+            : p.slopePitch;
       bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, 0.2);
 
-      driver.update({
+      // Animate Hang-Glider smooth deploy/retract + flutter!
+      const gliderTarget = p.isGliding ? 1 : 0;
+      gliderDeploy = THREE.MathUtils.lerp(gliderDeploy, gliderTarget, Math.min(1, p.dt * 10));
+      gliderGroup.visible = gliderDeploy > 0.03;
+      if (gliderGroup.visible) {
+        gliderGroup.scale.setScalar(Math.max(0.01, gliderDeploy));
+        gliderGroup.rotation.z = Math.sin(p.time * 9) * 0.035 - p.steer * 0.12;
+        gliderGroup.rotation.x = (p.glidePitch ?? 0) * 0.15;
+      }
+
+      // Animate Ultimate spinning neon energy aura!
+      const ultActive = (p.ultimateTimer ?? 0) > 0;
+      ultimateAuraGroup.visible = ultActive;
+      if (ultActive) {
+        const hex = p.ultimateColorHex ?? 0xfacc15;
+        ultRingMat.color.setHex(hex);
+        ultHalo.material.color.setHex(hex);
+        ultRingMesh.rotation.z += p.dt * 12;
+        const pulse = 1.0 + Math.sin(p.time * 24) * 0.12;
+        ultRingMesh.scale.setScalar(pulse);
+        ultHalo.scale.setScalar(4.8 + Math.sin(p.time * 18) * 0.65);
+      }
+
+      const driverAnimParams = {
         dt: p.dt,
         time: p.time,
         speed: p.speed,
@@ -829,10 +927,34 @@ export function buildKartMesh(
         trickTimer: p.trickTimer,
         hitFlash: p.hitFlash,
         squishTimer: p.squishTimer,
-      });
+      };
+      driverA.update(driverAnimParams);
+      if (driverB) {
+        driverB.update(driverAnimParams);
+        if (swapAnimTimer > 0) {
+          swapAnimTimer = Math.max(0, swapAnimTimer - p.dt);
+        }
+        const prog = 1 - swapAnimTimer / 0.36;
+        const hopY = swapAnimTimer > 0 ? Math.sin(prog * Math.PI) * 1.35 : 0;
+        const frontDriver = tandemSwapped ? driverB.driverGroup : driverA.driverGroup;
+        const rearDriver = tandemSwapped ? driverA.driverGroup : driverB.driverGroup;
+        frontDriver.position.set(
+          THREE.MathUtils.lerp(frontDriver.position.x, 0, 0.32),
+          THREE.MathUtils.lerp(frontDriver.position.y, 0, 0.32) + hopY * 0.45,
+          THREE.MathUtils.lerp(frontDriver.position.z, 0, 0.32),
+        );
+        frontDriver.scale.setScalar(1.0);
+        rearDriver.position.set(
+          THREE.MathUtils.lerp(rearDriver.position.x, 0, 0.32),
+          THREE.MathUtils.lerp(rearDriver.position.y, 0.42, 0.32) + hopY * 0.45,
+          THREE.MathUtils.lerp(rearDriver.position.z, -1.32, 0.32),
+        );
+        rearDriver.scale.setScalar(0.92);
+      }
 
-      let targetXZ = p.shrinkTimer > 0 ? 0.54 : p.squishTimer > 0 ? 1.3 : 1.0;
-      let targetY = p.squishTimer > 0 ? 0.28 : p.shrinkTimer > 0 ? 0.54 : 1.0;
+      const baseScale = p.scaleMult ?? 1.0;
+      let targetXZ = (p.shrinkTimer > 0 ? 0.54 : p.squishTimer > 0 ? 1.3 : 1.0) * baseScale;
+      let targetY = (p.squishTimer > 0 ? 0.28 : p.shrinkTimer > 0 ? 0.54 : 1.0) * baseScale;
       if (p.landingSquash && p.landingSquash > 0.001 && p.squishTimer <= 0 && p.shrinkTimer <= 0) {
         // Elastic squash-and-stretch curve on ramp & hop landings!
         const s = p.landingSquash;
@@ -872,12 +994,13 @@ export function buildKartMesh(
         sparkRight.visible = false;
       }
 
-      flameLeft.visible = p.isBoosting;
-      flameRight.visible = p.isBoosting;
-      if (p.isBoosting) {
-        const fScale = 0.92 + Math.sin(p.time * 62) * 0.32;
-        flameLeft.scale.set(1, 1, fScale);
-        flameRight.scale.set(1, 1, fScale);
+      const showFlame = p.isBoosting || ultActive;
+      flameLeft.visible = showFlame;
+      flameRight.visible = showFlame;
+      if (showFlame) {
+        const fScale = (ultActive ? 1.55 : 0.92) + Math.sin(p.time * 62) * 0.32;
+        flameLeft.scale.set(ultActive ? 1.35 : 1, ultActive ? 1.35 : 1, fScale);
+        flameRight.scale.set(ultActive ? 1.35 : 1, ultActive ? 1.35 : 1, fScale);
       }
 
       // Reactive rear LED brake/drift flare & incandescent exhaust heat glow!
@@ -889,8 +1012,8 @@ export function buildKartMesh(
         tg.material.opacity = p.isBraking ? 0.95 : brakeFlare ? 0.82 : 0.48;
       }
       if (p.starTimer <= 0 && p.hitFlash <= 0) {
-        heatTipMat.emissive.setHex(p.isBoosting ? 0xff5500 : 0x000000);
-        heatTipMat.emissiveIntensity = p.isBoosting ? 1.2 : 0;
+        heatTipMat.emissive.setHex(showFlame ? 0xff5500 : 0x000000);
+        heatTipMat.emissiveIntensity = showFlame ? 1.2 : 0;
       }
 
       if (p.starTimer > 0) {

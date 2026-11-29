@@ -3,7 +3,46 @@ export type TrackTheme =
   | 'koopa_beach'
   | 'bowsers_castle'
   | 'rainbow_road'
-  | 'hoa_cul_de_sac';
+  | 'hoa_cul_de_sac'
+  | 'mega_mart';
+
+export type CupId = 'classic' | 'suburban' | 'all_cup';
+
+export interface CupDef {
+  id: CupId;
+  name: string;
+  icon: string;
+  subtitle: string;
+  trackIds: TrackTheme[];
+}
+
+export const CUPS: CupDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Cup',
+    icon: '🏆',
+    subtitle: '3 Races • Mario Circuit → Koopa Beach → Bowser’s Castle',
+    trackIds: ['mario_circuit', 'koopa_beach', 'bowsers_castle'],
+  },
+  {
+    id: 'suburban',
+    name: 'Suburban Legends Cup',
+    icon: '🏡',
+    subtitle: '3 Races • HOA Cul-de-Sac → Mega-Mart → Rainbow Road',
+    trackIds: ['hoa_cul_de_sac', 'mega_mart', 'rainbow_road'],
+  },
+  {
+    id: 'all_cup',
+    name: 'All-Cup Tour',
+    icon: '🌟',
+    subtitle: '6-Course Grand Marathon • Every Track Back-to-Back!',
+    trackIds: ['mario_circuit', 'koopa_beach', 'bowsers_castle', 'hoa_cul_de_sac', 'mega_mart', 'rainbow_road'],
+  },
+];
+
+export function getCupById(id: CupId): CupDef {
+  return CUPS.find((c) => c.id === id) ?? CUPS[0];
+}
 
 export interface ControlPoint {
   x: number;
@@ -22,6 +61,18 @@ export interface BoostPadDef {
 export interface RampDef {
   t: number;
   lateral: number;
+}
+
+export interface GlideRampDef {
+  t: number;
+  lateral: number;
+  lift?: number; // initial vertical launch impulse (default 17.5)
+}
+
+export interface SkyRingDef {
+  t: number;
+  lateral: number;
+  height: number; // height above road groundY
 }
 
 export interface ThwompDef {
@@ -68,6 +119,8 @@ export interface TrackConfig {
   controlPoints: ControlPoint[];
   boostPads: BoostPadDef[];
   ramps: RampDef[];
+  glideRamps?: GlideRampDef[];
+  skyRings?: SkyRingDef[];
   thwomps?: ThwompDef[];
   mowers?: RidingMowerDef[];
   sprinklers?: SprinklerDef[];
@@ -79,7 +132,7 @@ export interface TrackConfig {
 export const TRACKS: TrackConfig[] = [
   {
     id: 'mario_circuit',
-    cupName: 'Mushroom Cup',
+    cupName: 'Classic Cup',
     name: 'Mario Circuit',
     subtitle: 'Green Warp Pipes, Rolling Hills & Peach’s Castle',
     difficulty: '★☆☆ Easy',
@@ -123,6 +176,13 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.30, lateral: 0 },
       { t: 0.78, lateral: 0 },
     ],
+    glideRamps: [
+      { t: 0.45, lateral: 0, lift: 18.5 },
+    ],
+    skyRings: [
+      { t: 0.49, lateral: 0, height: 11.5 },
+      { t: 0.53, lateral: -0.15, height: 10.5 },
+    ],
     itemBoxProgress: [0.11, 0.36, 0.62, 0.85],
     coinLines: [
       { tStart: 0.05, count: 5, lateral: 0.35 },
@@ -133,7 +193,7 @@ export const TRACKS: TrackConfig[] = [
   },
   {
     id: 'koopa_beach',
-    cupName: 'Mushroom Cup',
+    cupName: 'Classic Cup',
     name: 'Koopa Troopa Beach',
     subtitle: 'Sunlit Lagoon, Giant Koopa Shell Rock & Pier Jumps',
     difficulty: '★★☆ Medium',
@@ -178,6 +238,13 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.55, lateral: 0 },
       { t: 0.81, lateral: 0 },
     ],
+    glideRamps: [
+      { t: 0.34, lateral: 0, lift: 19.0 },
+    ],
+    skyRings: [
+      { t: 0.38, lateral: 0, height: 12.0 },
+      { t: 0.42, lateral: 0.15, height: 11.0 },
+    ],
     itemBoxProgress: [0.12, 0.37, 0.61, 0.84],
     coinLines: [
       { tStart: 0.06, count: 5, lateral: 0.3 },
@@ -189,7 +256,7 @@ export const TRACKS: TrackConfig[] = [
   },
   {
     id: 'bowsers_castle',
-    cupName: 'Mushroom Cup',
+    cupName: 'Classic Cup',
     name: "Bowser's Castle",
     subtitle: 'Molten Lava Moat, Fire Braziers & Slamming Thwomps!',
     difficulty: '★★★ Hard',
@@ -233,6 +300,13 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.45, lateral: 0 },
       { t: 0.89, lateral: 0 },
     ],
+    glideRamps: [
+      { t: 0.59, lateral: 0, lift: 19.5 },
+    ],
+    skyRings: [
+      { t: 0.63, lateral: 0, height: 12.5 },
+      { t: 0.67, lateral: 0.1, height: 11.5 },
+    ],
     thwomps: [
       { t: 0.21, lateral: -0.32, phase: 0.0 },
       { t: 0.24, lateral: 0.32, phase: 2.1 },
@@ -250,7 +324,7 @@ export const TRACKS: TrackConfig[] = [
   },
   {
     id: 'rainbow_road',
-    cupName: 'Mushroom Cup',
+    cupName: 'Suburban Legends Cup',
     name: 'Rainbow Road',
     subtitle: 'Starlit Cosmic Highway • Mind the Open Edges!',
     difficulty: '★★★ Pro',
@@ -295,6 +369,15 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.56, lateral: 0 },
       { t: 0.77, lateral: 0 },
     ],
+    glideRamps: [
+      { t: 0.36, lateral: 0, lift: 20.0 },
+      { t: 0.70, lateral: 0, lift: 19.5 },
+    ],
+    skyRings: [
+      { t: 0.40, lateral: 0, height: 13.0 },
+      { t: 0.44, lateral: 0, height: 11.5 },
+      { t: 0.74, lateral: 0, height: 12.5 },
+    ],
     itemBoxProgress: [0.13, 0.35, 0.59, 0.82],
     coinLines: [
       { tStart: 0.04, count: 5, lateral: 0 },
@@ -305,7 +388,7 @@ export const TRACKS: TrackConfig[] = [
   },
   {
     id: 'hoa_cul_de_sac',
-    cupName: 'Mushroom Cup',
+    cupName: 'Suburban Legends Cup',
     name: 'HOA Cul-de-Sac',
     subtitle: 'Rogue Riding Mowers, Lawn Sprinklers & Aggressive Bylaw Signs',
     difficulty: '★★☆ Medium',
@@ -349,6 +432,13 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.26, lateral: 0 },
       { t: 0.75, lateral: 0 },
     ],
+    glideRamps: [
+      { t: 0.48, lateral: 0, lift: 18.5 },
+    ],
+    skyRings: [
+      { t: 0.52, lateral: 0, height: 11.5 },
+      { t: 0.56, lateral: 0.12, height: 10.5 },
+    ],
     mowers: [
       { t: 0.16, speed: 1.35, range: 0.72, phase: 0.2, color: 0x15803d },
       { t: 0.44, speed: 1.55, range: 0.76, phase: 2.0, color: 0xdc2626 },
@@ -369,6 +459,75 @@ export const TRACKS: TrackConfig[] = [
       { tStart: 0.29, count: 5, lateral: 0.3 },
       { tStart: 0.52, count: 5, lateral: 0.0 },
       { tStart: 0.78, count: 5, lateral: -0.25 },
+    ],
+  },
+  {
+    id: 'mega_mart',
+    cupName: 'Suburban Legends Cup',
+    name: 'Mega-Mart Sunday Rush',
+    subtitle: 'Parking Lot → Bulk Warehouse Aisles, Free Samples & Loading Dock Glide!',
+    difficulty: '★★☆ Medium',
+    laps: 3,
+    defaultHalfWidth: 13.0,
+    offroadWidth: 22,
+    skyTop: '#2563eb',
+    skyBottom: '#dbeafe',
+    fogColor: 0xdbeafe,
+    fogNear: 260,
+    fogFar: 920,
+    groundColor: 0x475569,
+    roadColor: '#3f4752',
+    curbA: '#ef4444',
+    curbB: '#facc15',
+    ambientLight: 0xf8fafc,
+    sunColor: 0xfffdf2,
+    sunIntensity: 1.48,
+    accentColor: '#ef4444',
+    // Start in sunny Sunday Parking Lot -> blast through sliding glass doors into Warehouse Aisles ->
+    // Free Sample Stand hairpin -> Loading Dock Glide Ramp back into the Parking Lot!
+    controlPoints: [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -120 },
+      { x: 26, y: 0.5, z: -222, width: 13.8 },     // Warehouse Entrance Sliding Doors
+      { x: 118, y: 0.5, z: -252, width: 13.6 },    // Aisle 1 (Bulk Cereal & Snacks)
+      { x: 215, y: 0.5, z: -206, width: 13.6 },    // Free Sample Stand Turn!
+      { x: 235, y: 0.5, z: -98, width: 13.4 },     // Aisle 5 (Jumbo Toilet Paper Towers!)
+      { x: 148, y: 0.5, z: -48, width: 13.4 },     // Checkout Lane Chicane
+      { x: 144, y: 4.5, z: 54, width: 13.0 },      // Elevated Loading Dock Exit!
+      { x: 218, y: 2.0, z: 150, width: 13.2 },     // Outer Parking Lot Sweep
+      { x: 122, y: 0.5, z: 214, width: 13.2 },     // Cart Corral Hairpin
+      { x: 18, y: 0, z: 162, width: 13.0 },
+      { x: 0, y: 0, z: 86 },
+    ],
+    boostPads: [
+      { t: 0.09, lateral: 0 },
+      { t: 0.34, lateral: 0 },          // Free Sample Stand Turbo!
+      { t: 0.55, lateral: -0.2 },       // Express Checkout Boost!
+      { t: 0.89, lateral: 0 },
+    ],
+    ramps: [
+      { t: 0.26, lateral: 0 },
+      { t: 0.81, lateral: 0.2 },
+    ],
+    glideRamps: [
+      { t: 0.65, lateral: 0, lift: 19.5 }, // Loading Dock Skyway Launch back to the Parking Lot!
+    ],
+    skyRings: [
+      { t: 0.69, lateral: 0, height: 12.0 },
+      { t: 0.73, lateral: -0.1, height: 10.5 },
+    ],
+    // Stray motorized shopping-cart hazards patrolling the parking lot & aisles!
+    mowers: [
+      { t: 0.14, speed: 1.35, range: 0.72, phase: 0.4, color: 0xdc2626 },
+      { t: 0.44, speed: 1.55, range: 0.70, phase: 2.1, color: 0x2563eb },
+      { t: 0.78, speed: 1.45, range: 0.74, phase: 3.9, color: 0xdc2626 },
+    ],
+    itemBoxProgress: [0.12, 0.36, 0.58, 0.85],
+    coinLines: [
+      { tStart: 0.05, count: 5, lateral: 0.25 },
+      { tStart: 0.30, count: 5, lateral: -0.2 },
+      { tStart: 0.49, count: 5, lateral: 0.0 },
+      { tStart: 0.76, count: 5, lateral: 0.2 },
     ],
   },
 ];

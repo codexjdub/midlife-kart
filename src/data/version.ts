@@ -1,2 +1,2 @@
-export const APP_VERSION = 'v3.5';
-export const APP_BUILD_LABEL = 'Clean Engine Edition';
+export const APP_VERSION = 'v4.0';
+export const APP_BUILD_LABEL = 'AAA Overdrive Edition';

@@ -16,6 +16,8 @@ import { buildKoopaBeachScenery } from './themes/koopaBeach';
 import { buildBowsersCastleScenery } from './themes/bowsersCastle';
 import { buildRainbowRoadScenery } from './themes/rainbowRoad';
 import { buildHoaCulDeSacScenery } from './themes/hoaCulDeSac';
+import { buildMegaMartScenery } from './themes/megaMart';
+import { TrackMutationController } from './MutationSystem';
 
 export interface BoostPadInstance {
   t: number;
@@ -29,6 +31,21 @@ export interface RampInstance {
   lateral: number;
   position: THREE.Vector3;
   radius: number;
+}
+
+export interface GlideRampInstance {
+  t: number;
+  lateral: number;
+  position: THREE.Vector3;
+  radius: number;
+  lift: number;
+}
+
+export interface SkyRingInstance {
+  t: number;
+  position: THREE.Vector3;
+  radius: number;
+  mesh: THREE.Group;
 }
 
 export interface CoinInstance {
@@ -86,12 +103,15 @@ export interface BuiltTrack {
   group: THREE.Group;
   boostPads: BoostPadInstance[];
   ramps: RampInstance[];
+  glideRamps: GlideRampInstance[];
+  skyRings: SkyRingInstance[];
   coins: CoinInstance[];
   thwomps: ThwompInstance[];
   mowers: MowerInstance[];
   sprinklers: SprinklerInstance[];
   startLights: THREE.MeshStandardMaterial[];
   lakitu: LakituRig;
+  mutation: TrackMutationController;
   spawnSpilledCoins: (origin: THREE.Vector3, groundY: number, count: number) => void;
   updateVisuals: (time: number, dt: number) => void;
   dispose: () => void;
@@ -301,6 +321,53 @@ function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(492, 0, 14, 1024);
     ctx.fillRect(518, 0, 14, 1024);
+  } else if (config.id === 'mega_mart') {
+    // Polished big-box warehouse concrete floor with expansion seams & yellow safety lane markings!
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Subtle specular floor polish sheen down the center aisle
+    const sheen = ctx.createLinearGradient(0, 0, 1024, 0);
+    sheen.addColorStop(0, 'rgba(71, 85, 105, 0.28)');
+    sheen.addColorStop(0.28, 'rgba(226, 232, 240, 0.16)');
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.22)');
+    sheen.addColorStop(0.72, 'rgba(226, 232, 240, 0.16)');
+    sheen.addColorStop(1, 'rgba(71, 85, 105, 0.28)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Concrete tile expansion joints
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.26)';
+    ctx.lineWidth = 4;
+    for (let y = 0; y < 1024; y += 256) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(1024, y);
+      ctx.stroke();
+    }
+    for (const x of [256, 512, 768]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 1024);
+      ctx.stroke();
+    }
+
+    // Fine concrete speckle
+    for (let i = 0; i < 3200; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    }
+
+    // Bold warehouse yellow-red safety edge lanes & center forklift guide dashes
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(22, 0, 26, 1024);
+    ctx.fillRect(976, 0, 26, 1024);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(54, 0, 18, 1024);
+    ctx.fillRect(952, 0, 18, 1024);
+    for (let y = 40; y < 1024; y += 256) {
+      ctx.fillRect(496, y, 32, 128);
+    }
   } else {
     // Realistic Mario Kart 8 weathered racing tarmac with aggregate grain, rubber grooves & edge AO!
     ctx.fillStyle = '#3d4550';
@@ -599,7 +666,7 @@ function createStartGridBoxTexture(): THREE.CanvasTexture {
 
 function buildUndulatingTerrain(
   spline: TrackSpline,
-  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac',
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart',
   disposables: { dispose: () => void }[],
 ): THREE.Mesh {
   const size = theme === 'koopa_beach' ? 680 : 1280;
@@ -658,6 +725,14 @@ function buildUndulatingTerrain(
       const outerFoothill = THREE.MathUtils.smoothstep(distFromCenter, 290, 540) * 42;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.35, Math.max(0.2, gentleRoll + 6 + outerFoothill), yardBlend);
       pos.setY(i, finalY);
+    } else if (theme === 'mega_mart') {
+      // Mega-Mart Sunday Rush: flat commercial parking lot & warehouse concrete pad + gentle rolling distant hills
+      const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
+      const roll =
+        Math.sin(wx * 0.01 + 0.5) * Math.cos(wz * 0.011 - 0.3) * 6.5 +
+        Math.cos(wx * 0.019 - wz * 0.017) * 2.5;
+      const berm = THREE.MathUtils.smoothstep(distFromCenter, 340, 580) * (14 + roll);
+      pos.setY(i, Math.min(nearestY - 0.35, -0.25) + Math.max(0, berm));
     } else {
       // Koopa Beach: warm sandy shoreline sloping smoothly right down into the turquoise ocean!
       const distFromIsland = Math.hypot(wx - centerX, wz - centerZ);
@@ -915,7 +990,8 @@ export function buildTrackScene(
   scene.fog = new THREE.Fog(config.fogColor, config.fogNear, config.fogFar);
 
   // 2. Real Sculpted 3D Undulating Terrain & GLSL Water / Lava!
-  if (config.id === 'mario_circuit' || config.id === 'hoa_cul_de_sac') {
+  let oceanOrLavaMesh: THREE.Mesh | null = null;
+  if (config.id === 'mario_circuit' || config.id === 'hoa_cul_de_sac' || config.id === 'mega_mart') {
     const terrain = buildUndulatingTerrain(spline, config.id, disposables);
     if (terrain.userData.shaderMat) shaderMaterials.push(terrain.userData.shaderMat);
     group.add(terrain);
@@ -931,6 +1007,7 @@ export function buildTrackScene(
     const sea = new THREE.Mesh(seaGeo, waterMat);
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(110, -1.05, -10);
+    oceanOrLavaMesh = sea;
     group.add(sea);
 
     // Shallow glistening turquoise lagoon crossing on Koopa Beach (t ≈ 0.48..0.60) where karts kick up aqua spray!
@@ -960,6 +1037,7 @@ export function buildTrackScene(
     const lava = new THREE.Mesh(lavaGeo, lavaMat);
     lava.rotation.x = -Math.PI / 2;
     lava.position.set(110, -2.5, 0);
+    oceanOrLavaMesh = lava;
     group.add(lava);
   }
 
@@ -1321,6 +1399,115 @@ export function buildTrackScene(
 
     group.add(rampGroup);
     ramps.push({ t: rDef.t, lateral: lat, position: pos, radius: 4.9 });
+  }
+
+  // 9b. Mario Kart 8 Glowing Blue Glide Ramps & Floating Sky Boost Rings!
+  const glideRamps: GlideRampInstance[] = [];
+  if (config.glideRamps && config.glideRamps.length > 0) {
+    const gCanvas = document.createElement('canvas');
+    gCanvas.width = 256;
+    gCanvas.height = 256;
+    const gctx = gCanvas.getContext('2d')!;
+    const gg = gctx.createLinearGradient(0, 0, 0, 256);
+    gg.addColorStop(0, '#0284c7');
+    gg.addColorStop(0.5, '#38bdf8');
+    gg.addColorStop(1, '#0ea5e9');
+    gctx.fillStyle = gg;
+    gctx.fillRect(0, 0, 256, 256);
+    gctx.strokeStyle = '#ffffff';
+    gctx.lineWidth = 18;
+    for (let y = 36; y < 256; y += 72) {
+      gctx.beginPath();
+      gctx.moveTo(34, y + 34);
+      gctx.lineTo(128, y - 16);
+      gctx.lineTo(222, y + 34);
+      gctx.stroke();
+    }
+    const glideTex = new THREE.CanvasTexture(gCanvas);
+    glideTex.colorSpace = THREE.SRGBColorSpace;
+    const glideMat = new THREE.MeshStandardMaterial({
+      map: glideTex,
+      emissiveMap: glideTex,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.95,
+      roughness: 0.18,
+      side: THREE.DoubleSide,
+    });
+    const glideSideMat = new THREE.MeshStandardMaterial({
+      color: 0x0369a1,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+      metalness: 0.45,
+    });
+    const glideRailMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    disposables.push(glideTex, glideMat, glideSideMat, glideRailMat);
+
+    for (const gd of config.glideRamps) {
+      const frame = spline.getFrameAtT(gd.t);
+      const lat = gd.lateral * frame.halfWidth;
+      const pos = frame.position.clone().addScaledVector(frame.right, lat);
+
+      const grGroup = new THREE.Group();
+      grGroup.position.copy(pos);
+      grGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+
+      const wedge = new THREE.Mesh(rampWedgeGeo, glideSideMat);
+      wedge.scale.set(1.22, 1.25, 1.15);
+      grGroup.add(wedge);
+
+      const topStrip = new THREE.Mesh(rampTopGeo, glideMat);
+      topStrip.scale.set(1.22, 1.15, 1);
+      topStrip.position.set(0, 1.32, -0.18);
+      topStrip.rotation.x = -Math.PI / 2 - 0.26;
+      grGroup.add(topStrip);
+
+      for (const s of [-1, 1]) {
+        const rail = new THREE.Mesh(rampRailGeo, glideRailMat);
+        rail.position.set(s * 4.65, 1.4, -0.12);
+        rail.rotation.x = -0.26;
+        grGroup.add(rail);
+      }
+      const beacon = makeGlowSprite(0x38bdf8, 8.2, 0.62);
+      beacon.position.set(0, 3.0, 2.2);
+      grGroup.add(beacon);
+
+      group.add(grGroup);
+      glideRamps.push({
+        t: gd.t,
+        lateral: lat,
+        position: pos,
+        radius: 6.2,
+        lift: gd.lift ?? 18.5,
+      });
+    }
+  }
+
+  const skyRings: SkyRingInstance[] = [];
+  if (config.skyRings && config.skyRings.length > 0) {
+    const ringGeo = new THREE.TorusGeometry(4.4, 0.36, 10, 28);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const innerGeo = new THREE.TorusGeometry(3.85, 0.16, 8, 24);
+    const innerMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    disposables.push(ringGeo, ringMat, innerGeo, innerMat);
+
+    for (const sr of config.skyRings) {
+      const frame = spline.getFrameAtT(sr.t);
+      const lat = sr.lateral * frame.halfWidth;
+      const pos = frame.position.clone().addScaledVector(frame.right, lat);
+      pos.y += sr.height;
+
+      const rg = new THREE.Group();
+      rg.position.copy(pos);
+      rg.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+      rg.add(
+        new THREE.Mesh(ringGeo, ringMat),
+        new THREE.Mesh(innerGeo, innerMat),
+        makeGlowSprite(0x38bdf8, 10.5, 0.45),
+      );
+      group.add(rg);
+      skyRings.push({ t: sr.t, position: pos, radius: 5.5, mesh: rg });
+    }
   }
 
   // 10. Carved Scowling Stone Thwomps (Bowser's Castle!)
@@ -1726,24 +1913,38 @@ export function buildTrackScene(
   const orbiters: { obj: THREE.Object3D; cx: number; cz: number; rx: number; rz: number; baseY: number; speed: number; phase: number; bobAmp: number; faceTangent: boolean }[] = [];
   buildTrackScenery(spline, group, disposables, animatedProps, fireProps, swayingPalms, shaderMaterials, orbiters, envMap);
 
+  const mutation = new TrackMutationController(spline, group, oceanOrLavaMesh);
   scene.add(group);
 
   return {
     group,
     boostPads,
     ramps,
+    glideRamps,
+    skyRings,
     coins,
     thwomps,
     mowers,
     sprinklers,
     startLights,
     lakitu,
+    mutation,
     spawnSpilledCoins,
     updateVisuals: (time: number, dt: number) => {
       for (const sm of shaderMaterials) {
         sm.uniforms.uTime.value = time;
       }
       boostTex.offset.y = -(time * 2.5) % 1;
+      mutation.update(time, dt);
+
+      // Animate floating Sky Boost Rings (widen during Rainbow Road Supernova!)
+      const ringScale = mutation.active && config.id === 'rainbow_road' ? 1.45 : 1.0;
+      for (let i = 0; i < skyRings.length; i++) {
+        const sr = skyRings[i];
+        sr.mesh.children[0].rotation.z = time * 1.8 + i;
+        sr.mesh.children[1].rotation.z = -time * 2.4 + i;
+        sr.mesh.scale.setScalar(ringScale * (1 + Math.sin(time * 4 + i) * 0.05));
+      }
 
       // Living world sky orbiters (blimp, hot-air balloons, seagulls, cosmic moons & comets!)
       for (let i = 0; i < orbiters.length; i++) {
@@ -1852,12 +2053,13 @@ export function buildTrackScene(
         }
       }
 
-      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac)
+      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac — geysers on Lap-3 Trash Day!)
+      const geyserMult = mutation.active && mutation.meta.sprinklerGeyser ? 2.4 : 1.0;
       for (const sp of sprinklers) {
         // Oscillating spray reach sweeps smoothly between 3.5 and 11.5 units across the asphalt!
         const sweep = 0.5 + 0.5 * Math.sin(time * 1.9 + sp.phase);
         const reach = 4.0 + sweep * 7.5;
-        const apexH = 3.2 + (1 - sweep * 0.35) * 2.2;
+        const apexH = (3.2 + (1 - sweep * 0.35) * 2.2) * geyserMult;
         sp.sprayPos.copy(sp.basePos).addScaledVector(sp.inwardDir, reach);
         const count = sp.droplets.length;
         for (let i = 0; i < count; i++) {
@@ -1872,7 +2074,7 @@ export function buildTrackScene(
             sp.basePos.y + yArc,
             sp.basePos.z + sp.inwardDir.z * dist + sp.inwardDir.x * sideFan,
           );
-          const sc = 0.72 + Math.sin(u * Math.PI) * 0.65;
+          const sc = (0.72 + Math.sin(u * Math.PI) * 0.65) * (geyserMult > 1 ? 1.45 : 1.0);
           drop.scale.setScalar(sc);
         }
       }
@@ -1930,6 +2132,9 @@ function buildTrackScenery(
       break;
     case 'hoa_cul_de_sac':
       buildHoaCulDeSacScenery(ctx);
+      break;
+    case 'mega_mart':
+      buildMegaMartScenery(ctx);
       break;
   }
 }

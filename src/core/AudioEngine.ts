@@ -121,6 +121,28 @@ const TRACK_MELODIES: Record<TrackTheme, TrackMusicDef> = {
       164.81, 246.94, 164.81, 246.94, 146.83, 164.81, 110.0, 164.81,
     ],
   },
+  mega_mart: {
+    tempo: 152,
+    leadWave: 'square',
+    cutoff: 2600,
+    decay: 0.14,
+    lead: [
+      523.25, 0, 659.25, 783.99, 0, 880.0, 783.99, 659.25,
+      587.33, 659.25, 698.46, 0, 880.0, 0, 783.99, 0,
+      1046.5, 0, 880.0, 783.99, 659.25, 698.46, 783.99, 0,
+      659.25, 587.33, 523.25, 659.25, 523.25, 0, 0, 0,
+    ],
+    harmony: [
+      329.63, 0, 392.0, 523.25, 0, 587.33, 523.25, 392.0,
+      349.23, 392.0, 440.0, 0, 587.33, 0, 523.25, 0,
+      659.25, 0, 587.33, 523.25, 392.0, 440.0, 523.25, 0,
+      392.0, 349.23, 329.63, 392.0, 329.63, 0, 0, 0,
+    ],
+    bass: [
+      130.81, 196.0, 130.81, 196.0, 174.61, 220.0, 174.61, 220.0,
+      196.0, 246.94, 196.0, 246.94, 174.61, 196.0, 130.81, 196.0,
+    ],
+  },
 };
 
 const CC0_SFX_KEYS = [
@@ -1059,5 +1081,51 @@ export class AudioEngine {
         this.playBrassNote(783.99, 0.65, 0.085, delay);
       }
     });
+  }
+
+  public playUltimate(voicePitch = 1.0) {
+    this.playSample('boost', 0.42, { rate: 0.92, reverb: 0.42 });
+    this.playBrassNote(261.63, 0.22, 0.11, 0);
+    this.playBrassNote(392.0, 0.26, 0.12, 0.07);
+    this.playBrassNote(523.25, 0.48, 0.13, 0.14);
+    this.playBellNote(1046.5, 0.44, 0.09, 0.16);
+    this.playCharacterBark(voicePitch, 'cheer');
+  }
+
+  public playGliderOpen() {
+    this.playNoiseBurst(0.24, 0.11, 'bandpass', 950, { freqEnd: 2800, q: 1.4, reverb: 0.32 });
+    this.playSynthVoice(330, 0.28, 'triangle', 0.08, { slideTo: 740, cutoff: 2600, attack: 0.015, reverb: 0.35 });
+  }
+
+  public playSkyRing() {
+    this.playSample('coin', 0.28, { rate: 1.24, reverb: 0.32 });
+    this.playBellNote(880.0, 0.14, 0.09, 0);
+    this.playBellNote(1174.66, 0.16, 0.095, 0.055);
+    this.playBellNote(1567.98, 0.28, 0.105, 0.11);
+  }
+
+  public playSeatSwap() {
+    this.playSample('hop', 0.34, { rate: 1.22 });
+    this.playSynthVoice(440, 0.14, 'triangle', 0.09, { slideTo: 880, cutoff: 2600, attack: 0.006 });
+    this.playBellNote(987.77, 0.15, 0.075, 0.06);
+  }
+
+  public playMutationSiren() {
+    this.playSample('horn', 0.36, { rate: 0.9, reverb: 0.45 });
+    this.playSynthVoice(480, 0.32, 'sawtooth', 0.085, { slideTo: 920, cutoff: 2400, attack: 0.02, reverb: 0.45 });
+    this.playSynthVoice(920, 0.36, 'sawtooth', 0.085, { slideTo: 460, cutoff: 2400, attack: 0.02, delay: 0.32, reverb: 0.45 });
+  }
+
+  public playShutter() {
+    this.playNoiseBurst(0.045, 0.14, 'highpass', 2400, { reverb: 0.18 });
+    this.playNoiseBurst(0.055, 0.11, 'bandpass', 1400, { delay: 0.055, q: 2.0 });
+    this.playBellNote(1318.51, 0.18, 0.07, 0.08);
+  }
+
+  public playMutatorRoll() {
+    this.playBellNote(523.25, 0.11, 0.08, 0);
+    this.playBellNote(659.25, 0.11, 0.085, 0.07);
+    this.playBellNote(783.99, 0.12, 0.09, 0.14);
+    this.playBellNote(1046.5, 0.32, 0.11, 0.21);
   }
 }

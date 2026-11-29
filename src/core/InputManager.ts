@@ -7,19 +7,28 @@ export interface ControlInput {
   useItemPressed: boolean;
   useItemHeld?: boolean;
   useItemReleased?: boolean;
+  ultimatePressed?: boolean;
+  swapSeatPressed?: boolean;
+  pitchInput?: number; // +1 pull up (climb/float), -1 nose dive (speed), 0 neutral
   rearView: boolean;
 }
 
 const ITEM_CODES = ['KeyE', 'ShiftLeft', 'ShiftRight', 'KeyX', 'Enter'];
 const DRIFT_CODES = ['Space', 'KeyZ'];
+const ULTIMATE_CODES = ['KeyQ', 'KeyF'];
+const SWAP_CODES = ['Tab'];
 
 export class InputManager {
   private keys = new Set<string>();
   private itemQueued = false;
   private itemReleasedQueued = false;
   private driftQueued = false;
+  private ultimateQueued = false;
+  private swapSeatQueued = false;
   private lastGamepadItem = false;
   private lastGamepadDrift = false;
+  private lastGamepadUlt = false;
+  private lastGamepadSwap = false;
 
   // Mobile / touch overlay input state
   private touchSteer = 0;
@@ -40,6 +49,8 @@ export class InputManager {
     brake?: boolean;
     drift?: boolean;
     itemHeld?: boolean;
+    ultimatePressed?: boolean;
+    swapSeatPressed?: boolean;
   }) {
     if (partial.steer !== undefined) this.touchSteer = partial.steer;
     if (partial.accelerate !== undefined) this.touchAccelerate = partial.accelerate;
@@ -53,6 +64,8 @@ export class InputManager {
       if (!partial.itemHeld && this.touchItemHeld) this.itemReleasedQueued = true;
       this.touchItemHeld = partial.itemHeld;
     }
+    if (partial.ultimatePressed) this.ultimateQueued = true;
+    if (partial.swapSeatPressed) this.swapSeatQueued = true;
   }
 
   public clearTouchState() {
@@ -65,9 +78,13 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent) => {
     const code = e.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter'].includes(code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Tab'].includes(code)) {
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (code !== 'Enter' || tag === 'BODY') {
+      if (code === 'Tab') {
+        // Prevent browser focus cycling during gameplay when HUD is visible
+        const hudVisible = !document.getElementById('race-hud')?.classList.contains('hidden');
+        if (hudVisible) e.preventDefault();
+      } else if (code !== 'Enter' || tag === 'BODY') {
         e.preventDefault();
       }
     }
@@ -76,6 +93,12 @@ export class InputManager {
     }
     if (DRIFT_CODES.includes(code) && !this.keys.has(code)) {
       this.driftQueued = true;
+    }
+    if (ULTIMATE_CODES.includes(code) && !this.keys.has(code)) {
+      this.ultimateQueued = true;
+    }
+    if (SWAP_CODES.includes(code) && !this.keys.has(code)) {
+      this.swapSeatQueued = true;
     }
     this.keys.add(code);
   };
@@ -103,6 +126,9 @@ export class InputManager {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
     if (this.touchSteer !== 0) steer = Math.max(-1, Math.min(1, steer + this.touchSteer));
 
+    // Keyboard glider pitch: S/Down pulls up (+1 for altitude/Sky Rings), W/Up glides fast & level (0)
+    let pitchInput = brake ? 1 : 0;
+
     let drift = DRIFT_CODES.some((c) => this.keys.has(c)) || this.touchDrift;
     let driftPressed = this.driftQueued;
     this.driftQueued = false;
@@ -111,8 +137,12 @@ export class InputManager {
     let useItemHeld = ITEM_CODES.some((c) => this.keys.has(c)) || this.touchItemHeld;
     let useItemPressed = this.itemQueued;
     let useItemReleased = this.itemReleasedQueued;
+    let ultimatePressed = this.ultimateQueued;
+    let swapSeatPressed = this.swapSeatQueued;
     this.itemQueued = false;
     this.itemReleasedQueued = false;
+    this.ultimateQueued = false;
+    this.swapSeatQueued = false;
 
     // Gamepad support
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -121,13 +151,22 @@ export class InputManager {
       if (pad.buttons[0]?.pressed || (pad.buttons[7]?.value ?? 0) > 0.25) accelerate = true;
       if (pad.buttons[1]?.pressed || (pad.buttons[6]?.value ?? 0) > 0.25) brake = true;
       if (Math.abs(pad.axes[0] ?? 0) > 0.15) steer = -(pad.axes[0] ?? 0);
+      if (Math.abs(pad.axes[1] ?? 0) > 0.2) pitchInput = pad.axes[1] ?? 0; // Pull stick back (+) = climb, forward (-) = dive
       const padDrift = Boolean(pad.buttons[5]?.pressed);
       if (padDrift && !this.lastGamepadDrift) driftPressed = true;
       if (padDrift) drift = true;
       this.lastGamepadDrift = padDrift;
 
-      if (pad.buttons[3]?.pressed) rearView = true;
-      const itemBtn = Boolean(pad.buttons[4]?.pressed || pad.buttons[2]?.pressed);
+      const padUlt = Boolean(pad.buttons[3]?.pressed);
+      if (padUlt && !this.lastGamepadUlt) ultimatePressed = true;
+      this.lastGamepadUlt = padUlt;
+
+      const padSwap = Boolean(pad.buttons[2]?.pressed);
+      if (padSwap && !this.lastGamepadSwap) swapSeatPressed = true;
+      this.lastGamepadSwap = padSwap;
+
+      if (pad.buttons[8]?.pressed || pad.buttons[10]?.pressed) rearView = true;
+      const itemBtn = Boolean(pad.buttons[4]?.pressed);
       if (itemBtn) useItemHeld = true;
       if (itemBtn && !this.lastGamepadItem) useItemPressed = true;
       if (!itemBtn && this.lastGamepadItem) useItemReleased = true;
@@ -143,6 +182,9 @@ export class InputManager {
       useItemPressed,
       useItemHeld,
       useItemReleased,
+      ultimatePressed,
+      swapSeatPressed,
+      pitchInput,
       rearView,
     };
   }

@@ -2,19 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { TRACKS } from '../src/data/tracks';
+import { CUPS, TRACKS, getCupById } from '../src/data/tracks';
+import { RACERS } from '../src/data/racers';
 import { TrackSpline } from '../src/track/TrackSpline';
-import { stepLapCheckpoint, LapCheckpointState } from '../src/entities/KartPhysics';
+import {
+  stepLapCheckpoint,
+  LapCheckpointState,
+  computeGlideVerticalStep,
+  computeTandemSwap,
+} from '../src/entities/KartPhysics';
 import { GhostPlayer, StoredGhost } from '../src/core/GhostRecorder';
 import { findProjectileCollisions } from '../src/entities/ItemManager';
 import { disposeObjectTree, markShared } from '../src/utils/dispose';
+import { CHAOS_MUTATORS, rollNextChaosMutator } from '../src/core/ChaosMutator';
+import { ULTIMATE_META, addCrisisCharge, getUltimateMeta } from '../src/entities/UltimateSystem';
+import { MUTATION_META } from '../src/track/MutationSystem';
 
-test('TrackSpline builds valid closed orthonormal frames for all 5 courses', () => {
-  assert.equal(TRACKS.length, 5);
+test('TrackSpline builds valid closed orthonormal frames for all 6 courses (including Mega-Mart)', () => {
+  assert.equal(TRACKS.length, 6);
   for (const cfg of TRACKS) {
     const spline = new TrackSpline(cfg);
     assert.equal(spline.frames.length, spline.sampleCount);
     assert.ok(spline.totalLength > 400, `${cfg.id} should have realistic track length`);
+    assert.ok(cfg.glideRamps.length >= 1, `${cfg.id} should have at least 1 Blue Glide Ramp`);
+    assert.ok(cfg.skyRings.length >= 2, `${cfg.id} should have at least 2 Sky Boost Rings`);
 
     // Check seam continuity between last and first frame
     const first = spline.frames[0];
@@ -33,6 +44,12 @@ test('TrackSpline builds valid closed orthonormal frames for all 5 courses', () 
       assert.ok(Math.abs(f.normal.dot(f.right)) < 1e-4);
     }
   }
+
+  // Verify Grand Prix Cups map cleanly to valid tracks
+  assert.equal(CUPS.length, 3);
+  assert.equal(getCupById('classic').trackIds.length, 3);
+  assert.equal(getCupById('suburban').trackIds.length, 3);
+  assert.equal(getCupById('all_cup').trackIds.length, 6);
 });
 
 test('TrackSpline.project recovers t, lateral, groundY, seam wrap, and distant hint fallback', () => {
@@ -141,7 +158,6 @@ test('GhostPlayer.sampleAt interpolates positions, wraps heading across ±π, an
   assert.ok(Math.abs(out.x - 5) < 1e-5);
   assert.ok(Math.abs(out.y - 2) < 1e-5);
   assert.ok(Math.abs(out.z - -10) < 1e-5);
-  // Shortest arc between (π - 0.2) and (-π + 0.2) goes through π (cos(heading) ≈ -1, NOT +1)
   assert.ok(Math.cos(mid.heading) < -0.99, `expected heading near ±π, got ${mid.heading}`);
 
   // Past end clamps to final sample and reports done
@@ -157,12 +173,6 @@ test('GhostPlayer.sampleAt interpolates positions, wraps heading across ±π, an
 });
 
 test('findProjectileCollisions resolves non-adjacent pairs without skipping and respects type rules', () => {
-  // Indices:
-  // 0: banana at (10, 0, 0)
-  // 1: green_shell at (0, 0, 0)
-  // 2: red_shell at (10.5, 0, 0) -> hits index 0!
-  // 3: green_shell at (0.5, 0, 0) -> hits index 1!
-  // Previously, splicing 3 & 1 with extra i-- could be fragile; pure pair solver must catch BOTH [3,1] and [2,0]!
   const projs = [
     { type: 'banana' as const, position: new THREE.Vector3(10, 0, 0) },
     { type: 'green_shell' as const, position: new THREE.Vector3(0, 0, 0) },
@@ -175,7 +185,6 @@ test('findProjectileCollisions resolves non-adjacent pairs without skipping and 
     [2, 0],
   ]);
 
-  // Two bananas touching should NOT collide; blue_shell should NOT collide
   const nonColliding = [
     { type: 'banana' as const, position: new THREE.Vector3(0, 0, 0) },
     { type: 'banana' as const, position: new THREE.Vector3(0.1, 0, 0) },
@@ -225,4 +234,56 @@ test('disposeObjectTree disposes owned resources while preserving markShared cac
   assert.equal(ownedGeoDisposed, 1, 'owned geometry must be disposed once');
   assert.equal(ownedTexDisposed, 1, 'owned texture must be disposed once');
   assert.equal(ownedMatDisposed, 1, 'owned material must be disposed once');
+});
+
+test('v4.0 Ultimates, World Mutations, and Chaos Mutators cover all racers/courses and avoid repeats', () => {
+  // Every racer has a unique signature Ultimate
+  assert.equal(Object.keys(ULTIMATE_META).length, 8);
+  for (const r of RACERS) {
+    const meta = getUltimateMeta(r.id);
+    assert.equal(meta.racerId, r.id);
+    assert.ok(meta.duration >= 2.0);
+  }
+
+  // Crisis Meter charges cleanly and clamps at 100
+  let meter = 0;
+  meter = addCrisisCharge(meter, 'drift_3');
+  assert.equal(meter, 34);
+  meter = addCrisisCharge(meter, 'sky_ring');
+  assert.equal(meter, 58);
+  meter = addCrisisCharge(meter, 'drift_3');
+  meter = addCrisisCharge(meter, 'drift_3');
+  assert.equal(meter, 100);
+
+  // Every course has a Lap-3 World Mutation
+  for (const t of TRACKS) {
+    assert.ok(MUTATION_META[t.id], `missing mutation meta for ${t.id}`);
+    assert.ok(MUTATION_META[t.id].title.length > 3);
+  }
+
+  // Chaos Mutator Roulette never repeats the previous mutator
+  assert.equal(CHAOS_MUTATORS.length, 6);
+  for (let i = 0; i < 30; i++) {
+    const prev = CHAOS_MUTATORS[i % CHAOS_MUTATORS.length].id;
+    const next = rollNextChaosMutator(prev);
+    assert.notEqual(next.id, prev, 'Chaos roulette must roll a different mutator each lap');
+  }
+});
+
+test('v4.0 Double Dash Tandem swap and Hang-Glider vertical pitch helpers behave accurately', () => {
+  // Tandem swap exchanges driver <-> coPilot and primaryItem <-> secondaryItem
+  const swapped = computeTandemSwap('barb', 'rick', { type: 'red_shell', uses: 1 }, { type: 'mushroom', uses: 1 });
+  assert.equal(swapped.driver, 'rick');
+  assert.equal(swapped.coPilot, 'barb');
+  assert.deepEqual(swapped.primaryItem, { type: 'mushroom', uses: 1 });
+  assert.deepEqual(swapped.secondaryItem, { type: 'red_shell', uses: 1 });
+
+  // Glider flight: pulling up (pitchInput = +1) gives higher verticalVel than neutral or diving (-1)
+  const climb = computeGlideVerticalStep(2.0, 1.0, 0.1, 1.0);
+  const level = computeGlideVerticalStep(2.0, 0.0, 0.1, 1.0);
+  const dive = computeGlideVerticalStep(2.0, -1.0, 0.1, 1.0);
+  assert.ok(climb.verticalVel > level.verticalVel, 'Pulling up should add climb lift');
+  assert.ok(level.verticalVel > dive.verticalVel, 'Diving should descend faster');
+  assert.ok(dive.speedDelta > 0, 'Diving should grant extra forward airspeed');
+  assert.ok(climb.targetPitch > dive.targetPitch, 'Pulling up should pitch nose higher than diving');
 });

@@ -58,6 +58,13 @@ const CAMERA_SPECS: Record<TrackConfig['id'], TrackCameraSpec> = {
     fov: 56,
     simTime: 1.4,
   },
+  // Frames the Sunday parking lot, parked SUVs, and giant MEGA-MART Wholesale Club entrance!
+  mega_mart: {
+    camPos: (s) => s.getWorldPoint(0.08, 6.0, 10.5),
+    lookAt: (s) => s.getWorldPoint(0.21, 0, 7.5),
+    fov: 58,
+    simTime: 1.2,
+  },
 };
 
 let scratchCanvas: HTMLCanvasElement | null = null;
@@ -84,7 +91,9 @@ function renderRealTrackThumbnail(renderer: THREE.WebGLRenderer, track: TrackCon
         ? 0xcbb892
         : track.id === 'bowsers_castle'
           ? 0x9a3412
-          : 0x3b2f7a,
+          : track.id === 'mega_mart'
+            ? 0x94a3b8
+            : 0x3b2f7a,
     track.id === 'bowsers_castle' ? 1.25 : 1.05,
   );
   const sun = new THREE.DirectionalLight(track.sunColor, track.sunIntensity * 1.18);

@@ -102,16 +102,19 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
     theme === 'bowsers_castle' ? '#1e0506' :
     theme === 'rainbow_road' ? '#050724' :
     theme === 'koopa_beach' ? '#0284c7' :
+    theme === 'mega_mart' ? '#2563eb' :
     theme === 'hoa_cul_de_sac' ? '#2482e0' : '#1565d8';
   const horizon =
     theme === 'bowsers_castle' ? '#f97316' :
     theme === 'rainbow_road' ? '#c084fc' :
     theme === 'koopa_beach' ? '#bae6fd' :
+    theme === 'mega_mart' ? '#f1f5f9' :
     theme === 'hoa_cul_de_sac' ? '#e8f6ff' : '#d8f0ff';
   const ground =
     theme === 'bowsers_castle' ? '#7c2d12' :
     theme === 'rainbow_road' ? '#1e1b4b' :
     theme === 'koopa_beach' ? '#0891b2' :
+    theme === 'mega_mart' ? '#475569' :
     theme === 'hoa_cul_de_sac' ? '#2e6b2a' : '#1e293b';
 
   const sideFace = (withSun = false) =>
@@ -170,7 +173,7 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
  */
 export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMaterial {
   const mode =
-    theme === 'mario_circuit' || theme === 'hoa_cul_de_sac' ? 0 :
+    theme === 'mario_circuit' || theme === 'hoa_cul_de_sac' || theme === 'mega_mart' ? 0 :
     theme === 'koopa_beach' ? 1 :
     theme === 'bowsers_castle' ? 2 : 3;
 
@@ -575,9 +578,9 @@ export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
  * onto steep hills, adds wet shoreline sheen on beaches, and drifts soft cloud shadows across the valley!
  */
 export function createTerrainShaderMaterial(
-  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac',
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart',
 ): THREE.ShaderMaterial {
-  const mode = theme === 'koopa_beach' ? 1.0 : theme === 'hoa_cul_de_sac' ? 2.0 : 0.0;
+  const mode = theme === 'koopa_beach' ? 1.0 : theme === 'hoa_cul_de_sac' ? 2.0 : theme === 'mega_mart' ? 3.0 : 0.0;
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -622,10 +625,8 @@ export function createTerrainShaderMaterial(
           vec3 goldGrass = vec3(0.46, 0.74, 0.22);
           vec3 grass = mix(valleyGrass, sunlitMeadow, smoothstep(0.22, 0.78, nMacro.r));
           grass = mix(grass, goldGrass, elev * 0.55 + nMicro.g * 0.18);
-          // Subtle wildflower & grass blade detail
           grass += (nMicro.b - 0.5) * vec3(0.08, 0.11, 0.05);
 
-          // Warm Nintendo sandstone cliff strata on steep slopes
           float strata = sin(vWorldPos.y * 0.55 + nMacro.g * 3.5) * 0.5 + 0.5;
           vec3 rockA = vec3(0.56, 0.45, 0.32);
           vec3 rockB = vec3(0.74, 0.62, 0.44);
@@ -644,22 +645,33 @@ export function createTerrainShaderMaterial(
           sand += (nMicro.b - 0.5) * 0.05;
           float bluffGrass = smoothstep(3.2, 6.0, vWorldPos.y) * smoothstep(0.35, 0.65, nMacro.g);
           baseCol = mix(sand, vec3(0.24, 0.62, 0.22), bluffGrass * 0.72);
-        } else {
+        } else if (uTerrainMode < 2.5) {
           // HOA Cul-de-Sac: obsessively manicured alternating light/dark mowed suburban lawn stripes!
           float stripeWave = smoothstep(-0.18, 0.18, sin((vWorldPos.x * 0.72 + vWorldPos.z * 0.68) * 0.36));
           float crossStripe = smoothstep(-0.18, 0.18, sin((vWorldPos.x * -0.68 + vWorldPos.z * 0.72) * 0.36));
-          // Different yard parcels mow in perpendicular directions!
           float yardFlip = step(0.5, fract(floor(vWorldPos.x / 72.0) * 0.37 + floor(vWorldPos.z / 72.0) * 0.63));
           float mowedStripe = mix(stripeWave, crossStripe, yardFlip);
           vec3 darkTurf = vec3(0.14, 0.50, 0.16);
           vec3 brightTurf = vec3(0.31, 0.72, 0.22);
           vec3 lawn = mix(darkTurf, brightTurf, mowedStripe);
-          // Subtle sprinkler dampness & grass blade speckle
           lawn = mix(lawn, vec3(0.22, 0.60, 0.19), nMacro.g * 0.22);
           lawn += (nMicro.b - 0.5) * vec3(0.06, 0.09, 0.04);
-          // Soft distant tree-line foothills
           float hillFade = smoothstep(8.0, 32.0, vWorldPos.y);
           baseCol = mix(lawn, vec3(0.18, 0.44, 0.18), hillFade * 0.55);
+        } else {
+          // Mega-Mart Sunday Rush: sunlit suburban parking lot concrete + polished warehouse floor + greenbelt rim!
+          vec3 lotConcrete = mix(vec3(0.42, 0.45, 0.49), vec3(0.52, 0.55, 0.59), nMacro.r);
+          lotConcrete += (nMicro.b - 0.5) * 0.05;
+          // Subtle concrete expansion seams
+          float seamX = smoothstep(0.95, 0.99, abs(sin(vWorldPos.x * 0.22)));
+          float seamZ = smoothstep(0.95, 0.99, abs(sin(vWorldPos.z * 0.22)));
+          lotConcrete = mix(lotConcrete, vec3(0.30, 0.33, 0.37), max(seamX, seamZ) * 0.35);
+          // Outer suburban lawn greenbelt beyond the parking lot
+          float rimDist = length(vWorldPos.xz - vec2(115.0, -30.0));
+          float grassRim = smoothstep(260.0, 325.0, rimDist);
+          vec3 greenbelt = mix(vec3(0.18, 0.42, 0.21), vec3(0.28, 0.52, 0.25), nMacro.g);
+          greenbelt += (nMicro.b - 0.5) * 0.06;
+          baseCol = mix(lotConcrete, greenbelt, grassRim);
         }
 
         // Crisp Nintendo hemisphere + sun lighting + drifting cloud shadows
@@ -669,9 +681,11 @@ export function createTerrainShaderMaterial(
         // Atmospheric distance fog matching the track sky
         float camDist = length(cameraPosition - vWorldPos);
         float fogAmt = smoothstep(230.0, 920.0, camDist);
-        vec3 fogCol = uTerrainMode > 1.5
-          ? vec3(0.78, 0.91, 1.0)
-          : (uTerrainMode > 0.5 ? vec3(0.68, 0.90, 1.0) : vec3(0.58, 0.84, 0.99));
+        vec3 fogCol = uTerrainMode > 2.5
+          ? vec3(0.84, 0.91, 0.99)
+          : uTerrainMode > 1.5
+            ? vec3(0.78, 0.91, 1.0)
+            : (uTerrainMode > 0.5 ? vec3(0.68, 0.90, 1.0) : vec3(0.58, 0.84, 0.99));
         lit = mix(lit, fogCol, fogAmt);
 
         gl_FragColor = vec4(lit, 1.0);

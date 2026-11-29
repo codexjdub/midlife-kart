@@ -1,11 +1,13 @@
 import { RACERS, RacerConfig, EngineClass } from '../data/racers';
-import { TRACKS, TrackConfig } from '../data/tracks';
+import { CUPS, CupId, TRACKS, TrackConfig, getCupById } from '../data/tracks';
 import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
 import { GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
+import { getUltimateMeta } from '../entities/UltimateSystem';
+import { PolaroidPhotoData } from '../effects/PhotoFinish';
 import { formatTime, ordinalSuffix } from './HUD';
 
-export type GameMode = 'grand_prix' | 'vs_race' | 'time_trial';
+export type GameMode = 'grand_prix' | 'vs_race' | 'chaos_cup' | 'time_trial';
 
 export interface SavedRecords {
   bestLaps: Record<string, number>;
@@ -39,7 +41,13 @@ export function saveRecords(rec: SavedRecords) {
 }
 
 export interface MenuCallbacks {
-  onStartRace: (mode: GameMode, racer: RacerConfig, track: TrackConfig, cc: EngineClass) => void;
+  onStartRace: (
+    mode: GameMode,
+    racer: RacerConfig,
+    track: TrackConfig,
+    cc: EngineClass,
+    opts?: { coPilot?: RacerConfig | null; cupId?: CupId },
+  ) => void;
   onNextGrandPrixRace: () => void;
   onRestartCurrentRace: () => void;
   onReturnTitle: () => void;
@@ -63,6 +71,7 @@ const TRACK_EMBLEMS: Record<string, string> = {
   bowsers_castle: '🔥',
   rainbow_road: '🌈',
   hoa_cul_de_sac: '🏡',
+  mega_mart: '🛒',
 };
 
 export class Menus {
@@ -72,7 +81,10 @@ export class Menus {
 
   private mode: GameMode = 'grand_prix';
   private selectedCC: EngineClass = 100;
+  private selectedCupId: CupId = 'all_cup';
   private selectedRacer: RacerConfig = RACERS[0];
+  private tandemEnabled = false;
+  private selectedCoPilot: RacerConfig = RACERS[1];
   private selectedTrack: TrackConfig = TRACKS[0];
 
   constructor(container: HTMLElement, callbacks: MenuCallbacks) {
@@ -150,6 +162,14 @@ export class Menus {
             <input id="inp-dyn-res" type="checkbox" ${draft.dynamicResolution ? 'checked' : ''} class="settings-check" />
           </div>
 
+          <div class="settings-group settings-toggle-row">
+            <div>
+              <div class="settings-label">🎙 Broadcast Voice Announcer</div>
+              <small class="settings-hint">Speaks big Ultimate, Mutation &amp; Photo-Finish callouts via browser TTS</small>
+            </div>
+            <input id="inp-voice-tts" type="checkbox" ${draft.voiceAnnouncer ? 'checked' : ''} class="settings-check" />
+          </div>
+
           <div class="settings-footer">
             <button id="btn-settings-done" class="btn-primary full-w" tabindex="-1">Save &amp; Close</button>
           </div>
@@ -196,6 +216,13 @@ export class Menus {
         applyDraft();
       });
 
+      const voiceCheck = this.settingsLayer.querySelector('#inp-voice-tts') as HTMLInputElement;
+      voiceCheck.addEventListener('change', () => {
+        this.callbacks.onUiClick?.();
+        draft = { ...draft, voiceAnnouncer: voiceCheck.checked };
+        applyDraft();
+      });
+
       const closeModal = () => {
         this.callbacks.onUiClick?.();
         this.closeSettingsModal();
@@ -238,11 +265,11 @@ export class Menus {
       <div class="screen title-screen">
         <div class="title-card mk-title-card">
           <div class="title-top-row">
-            <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${TRACKS.length} COURSES • ARCADE KART</div>
+            <div class="checkered-ribbon">🔥 ${TRACKS.length} COURSES • TANDEM • GLIDERS • ULTIMATES</div>
             <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
           </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
-          <p class="game-subtitle">Classic Mario Kart Tracks, Drift &amp; Items • Starring 8 Middle-Aged Legends</p>
+          <p class="game-subtitle">AAA Overdrive Arcade Kart Racer • 8 Middle-Aged Legends • Live Lap-3 Mutations &amp; Chaos Cup!</p>
 
           <div class="cc-selector cc-4" role="group" aria-label="Engine Class">
             ${([50, 100, 150, 200] as const)
@@ -259,9 +286,10 @@ export class Menus {
               .join('')}
           </div>
 
-          <div class="title-actions">
+          <div class="title-actions title-actions-4">
             <button id="btn-mode-gp" class="btn-primary btn-lg">🏆 Grand Prix</button>
             <button id="btn-mode-vs" class="btn-secondary btn-lg">🏁 VS Race</button>
+            <button id="btn-mode-chaos" class="btn-chaos btn-lg">🎲 Chaos Cup</button>
             <button id="btn-mode-tt" class="btn-secondary btn-lg">⏱ Time Trials</button>
           </div>
 
@@ -270,7 +298,7 @@ export class Menus {
           </div>
 
           <div class="title-footer">
-            <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View • <strong>M</strong> Mute</span>
+            <span><strong>WASD</strong> Drive • <strong>Space</strong> Drift/Trick • <strong>E</strong> Item • <strong>Q</strong> Ultimate • <strong>Tab</strong> Tandem Swap</span>
             <div class="title-footer-right">
               <span class="version-meta">${APP_VERSION} • ${APP_BUILD_LABEL}</span>
               <button id="btn-title-settings" class="btn-ghost">⚙ Settings</button>
@@ -301,9 +329,16 @@ export class Menus {
       this.showCharacterSelect(false);
     });
 
+    this.root.querySelector('#btn-mode-chaos')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
+      this.mode = 'chaos_cup';
+      this.showCharacterSelect(false);
+    });
+
     this.root.querySelector('#btn-mode-tt')!.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
       this.mode = 'time_trial';
+      this.tandemEnabled = false;
       this.showCharacterSelect(false);
     });
 
@@ -322,14 +357,22 @@ export class Menus {
     this.root.classList.remove('hidden');
     this.root.classList.remove('podium-mode');
     const r = this.selectedRacer;
+    if (this.selectedCoPilot.id === r.id) {
+      this.selectedCoPilot = RACERS.find((x) => x.id !== r.id) ?? RACERS[0];
+    }
     this.callbacks.onPreviewRacer?.(r, userChangedRacer);
 
+    const ult = getUltimateMeta(r.id);
+    const activeCup = getCupById(this.selectedCupId);
+    const allowTandem = this.mode !== 'time_trial';
     const modeTitle =
       this.mode === 'grand_prix'
-        ? `Mushroom Cup Grand Prix (${TRACKS.length} Tracks)`
-        : this.mode === 'time_trial'
-          ? 'Time Trials (3 Starting Mushrooms)'
-          : 'VS Race';
+        ? `${activeCup.icon} ${activeCup.name} (${activeCup.trackIds.length} Courses)`
+        : this.mode === 'chaos_cup'
+          ? '🎲 Chaos Cup — Live Lap-by-Lap Mutators!'
+          : this.mode === 'time_trial'
+            ? '⏱ Time Trials (Pure Solo + 3 Mushrooms)'
+            : '🏁 VS Race';
 
     const statBar = (label: string, val: number, col: string) => `
       <div class="stat-row">
@@ -347,25 +390,72 @@ export class Menus {
           <div class="panel-header">
             <button id="btn-back-title" class="btn-ghost">← Back</button>
             <div>
-              <h2>SELECT DRIVER</h2>
+              <h2>SELECT DRIVER${this.tandemEnabled && allowTandem ? ' &amp; CO-PILOT' : ''}</h2>
               <p class="panel-sub">${modeTitle} • ${this.selectedCC}cc</p>
             </div>
             <div class="header-spacer"></div>
           </div>
 
+          <div class="select-options-bar">
+            ${
+              this.mode === 'grand_prix'
+                ? `
+              <div class="option-pill-group">
+                <span class="option-group-label">CUP:</span>
+                ${CUPS.map(
+                  (c) => `<button class="opt-pill ${this.selectedCupId === c.id ? 'active' : ''}" data-cup="${c.id}">${c.icon} ${c.name} (${c.trackIds.length})</button>`,
+                ).join('')}
+              </div>`
+                : ''
+            }
+            ${
+              allowTandem
+                ? `
+              <div class="option-pill-group">
+                <span class="option-group-label">FORMAT:</span>
+                <button class="opt-pill ${!this.tandemEnabled ? 'active' : ''}" data-format="solo">🏎 Solo Kart</button>
+                <button class="opt-pill opt-pill-tandem ${this.tandemEnabled ? 'active' : ''}" data-format="tandem">👯 Double Dash Tandem</button>
+              </div>`
+                : ''
+            }
+          </div>
+
           <div class="char-layout">
-            <div class="char-grid">
-              ${RACERS.map(
-                (item) => `
-                <button class="char-tile ${item.id === r.id ? 'selected' : ''}" data-id="${item.id}" style="--accent:${item.color}">
-                  <img src="${item.portrait}" data-racer-portrait="${item.id}" alt="${item.name}" />
-                  <div class="char-tile-info">
-                    <span class="char-name">${item.name}</span>
-                    <span class="char-class">${item.weightClass}</span>
+            <div class="char-left-col">
+              <div class="char-grid">
+                ${RACERS.map(
+                  (item) => `
+                  <button class="char-tile ${item.id === r.id ? 'selected' : ''}" data-id="${item.id}" style="--accent:${item.color}">
+                    <img src="${item.portrait}" data-racer-portrait="${item.id}" alt="${item.name}" />
+                    <div class="char-tile-info">
+                      <span class="char-name">${item.name}</span>
+                      <span class="char-class">${item.weightClass}</span>
+                    </div>
+                  </button>
+                `,
+                ).join('')}
+              </div>
+
+              ${
+                allowTandem && this.tandemEnabled
+                  ? `
+                <div class="copilot-picker-bar">
+                  <span class="copilot-label">👯 REAR CO-PILOT (SWAP WITH TAB): <strong>${this.selectedCoPilot.name}</strong></span>
+                  <div class="copilot-strip">
+                    ${RACERS.filter((x) => x.id !== r.id)
+                      .map(
+                        (cp) => `
+                      <button class="copilot-chip ${cp.id === this.selectedCoPilot.id ? 'selected' : ''}" data-copilot="${cp.id}" title="${cp.name} — ${getUltimateMeta(cp.id).name}">
+                        <img src="${cp.portrait}" data-racer-portrait="${cp.id}" alt="${cp.name}" />
+                        <span>${cp.name.split(' ')[0]}</span>
+                      </button>
+                    `,
+                      )
+                      .join('')}
                   </div>
-                </button>
-              `,
-              ).join('')}
+                </div>`
+                  : ''
+              }
             </div>
 
             <div class="char-spotlight" style="--accent:${r.color}">
@@ -380,6 +470,14 @@ export class Menus {
               </div>
               <p class="spotlight-bio">${r.tagline}</p>
 
+              <div class="ultimate-badge-card" style="--ult-col:${ult.color}">
+                <span class="ult-badge-icon">${ult.icon}</span>
+                <div>
+                  <div class="ult-badge-title">ULTIMATE [Q]: ${ult.name}</div>
+                  <div class="ult-badge-desc">${ult.tagline}</div>
+                </div>
+              </div>
+
               <div class="stat-list">
                 ${statBar('Top Speed', r.stats.speed, '#ef4444')}
                 ${statBar('Acceleration', r.stats.accel, '#f59e0b')}
@@ -388,7 +486,13 @@ export class Menus {
               </div>
 
               <button id="btn-confirm-racer" class="btn-primary btn-lg full-w">
-                ${this.mode === 'grand_prix' ? '🍄 Start Mushroom Cup →' : 'Choose Course →'}
+                ${
+                  this.mode === 'grand_prix'
+                    ? `${activeCup.icon} Start ${activeCup.name} →`
+                    : this.mode === 'chaos_cup'
+                      ? '🎲 Pick Chaos Course →'
+                      : 'Choose Course →'
+                }
               </button>
             </div>
           </div>
@@ -401,11 +505,39 @@ export class Menus {
       this.showTitle();
     });
 
+    this.root.querySelectorAll('[data-cup]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        this.selectedCupId = (btn as HTMLElement).dataset.cup as CupId;
+        this.showCharacterSelect(false);
+      });
+    });
+
+    this.root.querySelectorAll('[data-format]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        this.tandemEnabled = (btn as HTMLElement).dataset.format === 'tandem';
+        this.showCharacterSelect(false);
+      });
+    });
+
+    this.root.querySelectorAll('[data-copilot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        const id = (btn as HTMLElement).dataset.copilot;
+        const found = RACERS.find((x) => x.id === id);
+        if (found) {
+          this.selectedCoPilot = found;
+          this.showCharacterSelect(false);
+        }
+      });
+    });
+
     // Attach live scissored 3D turntable spotlight inside the card!
     const liveCanvas = this.root.querySelector('#spotlight-live-canvas') as HTMLCanvasElement;
     this.callbacks.onAttachSpotlight?.(liveCanvas, r, !userChangedRacer);
 
-    // Interactive drag-to-spin on spotlight stage (rotates live 3D kart inside the card!)
+    // Interactive drag-to-spin on spotlight stage
     const spinStage = this.root.querySelector('#spotlight-spin-stage') as HTMLElement;
     let dragging = false;
     let lastX = 0;
@@ -443,9 +575,15 @@ export class Menus {
 
     this.root.querySelector('#btn-confirm-racer')!.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
+      const coPilot = allowTandem && this.tandemEnabled ? this.selectedCoPilot : null;
       if (this.mode === 'grand_prix') {
-        this.selectedTrack = TRACKS[0];
-        this.callbacks.onStartRace('grand_prix', this.selectedRacer, TRACKS[0], this.selectedCC);
+        const cup = getCupById(this.selectedCupId);
+        const firstTrack = TRACKS.find((t) => t.id === cup.trackIds[0]) ?? TRACKS[0];
+        this.selectedTrack = firstTrack;
+        this.callbacks.onStartRace('grand_prix', this.selectedRacer, firstTrack, this.selectedCC, {
+          coPilot,
+          cupId: this.selectedCupId,
+        });
       } else {
         this.showTrackSelect();
       }
@@ -465,25 +603,37 @@ export class Menus {
       }
     });
 
+    const allowTandem = this.mode !== 'time_trial';
+    const driverLabel =
+      allowTandem && this.tandemEnabled
+        ? `${this.selectedRacer.name} & ${this.selectedCoPilot.name}`
+        : this.selectedRacer.name;
+
     this.root.innerHTML = `
       <div class="screen select-screen">
         <div class="panel-shell">
           <div class="panel-header">
             <button id="btn-back-char" class="btn-ghost">← Drivers</button>
             <div>
-              <h2>MUSHROOM CUP COURSES</h2>
-              <p class="panel-sub">${this.mode === 'time_trial' ? 'Time Trials' : 'VS Race'} • ${this.selectedRacer.name} (${this.selectedCC}cc)</p>
+              <h2>${this.mode === 'chaos_cup' ? '🎲 CHAOS CUP COURSES' : 'SELECT COURSE (6 TRACKS)'}</h2>
+              <p class="panel-sub">${
+                this.mode === 'time_trial'
+                  ? 'Time Trials'
+                  : this.mode === 'chaos_cup'
+                    ? 'Chaos Cup • Lap-by-Lap Mutators'
+                    : 'VS Race'
+              } • ${driverLabel} (${this.selectedCC}cc)</p>
             </div>
             <div class="header-spacer"></div>
           </div>
 
-          <div class="track-grid">
+          <div class="track-grid track-grid-6">
             ${TRACKS.map((t, idx) => {
               const bestLap = records.bestLaps[t.id];
               const bestTotal = records.bestTotals[t.id];
               const emblem = TRACK_EMBLEMS[t.id] ?? '🏁';
               const thumb = previews?.get(t.id) ?? '';
-              const isNew = t.id === 'hoa_cul_de_sac';
+              const isNew = t.id === 'mega_mart';
               return `
                 <button class="track-card ${t.id === this.selectedTrack.id ? 'selected' : ''}" data-track="${t.id}" style="--accent:${t.accentColor}">
                   <div class="track-thumb-wrap" style="background:linear-gradient(160deg, ${t.skyTop}, ${t.skyBottom})">
@@ -509,7 +659,9 @@ export class Menus {
           </div>
 
           <div class="panel-footer-cta">
-            <button id="btn-start-single" class="btn-primary btn-lg">🏁 Race ${this.selectedTrack.name}!</button>
+            <button id="btn-start-single" class="btn-primary btn-lg">${
+              this.mode === 'chaos_cup' ? '🎲 Launch Chaos on' : '🏁 Race'
+            } ${this.selectedTrack.name}!</button>
           </div>
         </div>
       </div>
@@ -534,7 +686,10 @@ export class Menus {
 
     this.root.querySelector('#btn-start-single')!.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
-      this.callbacks.onStartRace(this.mode, this.selectedRacer, this.selectedTrack, this.selectedCC);
+      const coPilot = allowTandem && this.tandemEnabled ? this.selectedCoPilot : null;
+      this.callbacks.onStartRace(this.mode, this.selectedRacer, this.selectedTrack, this.selectedCC, {
+        coPilot,
+      });
     });
   }
 
@@ -542,11 +697,13 @@ export class Menus {
     track: TrackConfig;
     results: RaceResultEntry[];
     mode: GameMode;
+    cupName?: string;
     gpRaceIndex: number;
     gpTotalRaces: number;
     gpScores: Map<string, number>;
     bestLap: number;
     totalTime: number;
+    polaroid?: PolaroidPhotoData | null;
   }) {
     this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
@@ -561,7 +718,7 @@ export class Menus {
 
     this.root.innerHTML = `
       <div class="screen results-screen">
-        <div class="panel-shell results-shell">
+        <div class="panel-shell results-shell ${params.polaroid ? 'has-polaroid' : ''}">
           <div class="results-banner">
             <div class="results-place">${
               params.mode === 'time_trial'
@@ -573,50 +730,68 @@ export class Menus {
               <p class="panel-sub">
                 ${
                   params.mode === 'grand_prix'
-                    ? `Mushroom Cup Race ${params.gpRaceIndex + 1} of ${params.gpTotalRaces}`
-                    : params.mode === 'time_trial'
-                      ? `Total Time: ${formatTime(params.totalTime)}`
-                      : 'VS Race'
+                    ? `${params.cupName ?? 'Grand Prix'} Race ${params.gpRaceIndex + 1} of ${params.gpTotalRaces}`
+                    : params.mode === 'chaos_cup'
+                      ? '🎲 Chaos Cup'
+                      : params.mode === 'time_trial'
+                        ? `Total Time: ${formatTime(params.totalTime)}`
+                        : 'VS Race'
                 }
                 • Best Lap: ${formatTime(params.bestLap)}
               </p>
             </div>
           </div>
 
-          <div class="racer-quote-bubble" style="--accent:${playerRes.racer.color}">
-            <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
-            <div>
-              <strong>${playerRes.racer.name} (“${playerRes.racer.nickname}”) says:</strong>
-              <p>“${playerQuote}”</p>
-            </div>
-          </div>
+          <div class="results-body-grid">
+            <div class="results-main-col">
+              <div class="racer-quote-bubble" style="--accent:${playerRes.racer.color}">
+                <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
+                <div>
+                  <strong>${playerRes.racer.name}${playerRes.coPilot ? ` &amp; ${playerRes.coPilot.name}` : ''} (“${playerRes.racer.nickname}”) says:</strong>
+                  <p>“${playerQuote}”</p>
+                </div>
+              </div>
 
-          <div class="results-table">
-            ${params.results
-              .map((entry) => {
-                const totalPts = params.gpScores.get(entry.racer.id) ?? entry.pointsAwarded;
-                return `
-                  <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
-                    <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
-                    <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
-                    <span class="res-name">${entry.racer.name} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
-                    <span class="res-time mono">${formatTime(entry.finishTime)}</span>
-                    ${
-                      params.mode === 'grand_prix'
-                        ? `<span class="res-pts">+${entry.pointsAwarded} <strong>(${totalPts} pts)</strong></span>`
-                        : ''
-                    }
-                  </div>
-                `;
-              })
-              .join('')}
+              <div class="results-table">
+                ${params.results
+                  .map((entry) => {
+                    const totalPts = params.gpScores.get(entry.racer.id) ?? entry.pointsAwarded;
+                    return `
+                      <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
+                        <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
+                        <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
+                        <span class="res-name">${entry.racer.name}${entry.coPilot ? ` &amp; ${entry.coPilot.name.split(' ')[0]}` : ''} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
+                        <span class="res-time mono">${formatTime(entry.finishTime)}</span>
+                        ${
+                          params.mode === 'grand_prix'
+                            ? `<span class="res-pts">+${entry.pointsAwarded} <strong>(${totalPts} pts)</strong></span>`
+                            : ''
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+
+            ${
+              params.polaroid
+                ? `
+              <div class="polaroid-card" id="results-polaroid-card">
+                <div class="polaroid-tape"></div>
+                <img src="${params.polaroid.dataUrl}" alt="Race Finish Snapshot" class="polaroid-img" />
+                <div class="polaroid-caption">${params.polaroid.caption}</div>
+                <button id="btn-save-polaroid" class="btn-secondary polaroid-save-btn">📸 Save Polaroid PNG</button>
+              </div>`
+                : ''
+            }
           </div>
 
           <div class="results-actions">
             ${
               params.mode === 'grand_prix'
                 ? `<button id="btn-res-next" class="btn-primary btn-lg">${
-                    isFinalGpRace ? '🏆 View Mushroom Cup Podium →' : '🏁 Next Course →'
+                    isFinalGpRace ? '🏆 View Grand Prix Podium →' : '🏁 Next Course →'
                   }</button>`
                 : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 Race Again</button>`
             }
@@ -625,6 +800,17 @@ export class Menus {
         </div>
       </div>
     `;
+
+    this.root.querySelector('#btn-save-polaroid')?.addEventListener('click', () => {
+      if (!params.polaroid) return;
+      this.callbacks.onUiConfirm?.();
+      const a = document.createElement('a');
+      a.href = params.polaroid.dataUrl;
+      a.download = `midlife-kart-${params.track.id}-finish.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
 
     this.root.querySelector('#btn-res-next')?.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
@@ -640,18 +826,23 @@ export class Menus {
     });
   }
 
-  public showPodium(standings: { racer: RacerConfig; isPlayer: boolean; points: number }[], cc: EngineClass) {
+  public showPodium(
+    standings: { racer: RacerConfig; isPlayer: boolean; points: number }[],
+    cc: EngineClass,
+    cupName = 'GRAND PRIX',
+    totalRaces = TRACKS.length,
+  ) {
     this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden');
     this.root.classList.add('podium-mode');
     const top3 = standings.slice(0, 3);
     const playerIdx = standings.findIndex((s) => s.isPlayer);
     const playerPts = standings[playerIdx]?.points ?? 0;
-    const maxGpPts = TRACKS.length * 15;
+    const maxGpPts = totalRaces * 15;
     const stars = playerPts >= maxGpPts ? '★★★' : playerPts >= maxGpPts - 6 ? '★★' : playerIdx === 0 ? '★' : '';
     const trophyText =
       playerIdx === 0
-        ? `🏆 MUSHROOM CUP CHAMPION! ${stars}`
+        ? `🏆 ${cupName.toUpperCase()} CHAMPION! ${stars}`
         : playerIdx === 1
           ? '🥈 SILVER TROPHY WINNER!'
           : playerIdx === 2
@@ -661,7 +852,7 @@ export class Menus {
     this.root.innerHTML = `
       <div class="screen podium-overlay-screen">
         <div class="podium-top-banner">
-          <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${cc}CC LIVE AWARD CEREMONY</div>
+          <div class="checkered-ribbon">🏆 ${cupName.toUpperCase()} • ${cc}CC LIVE AWARD CEREMONY</div>
           <h2 class="podium-headline-live">${trophyText}</h2>
           <p class="podium-quote-live">“${top3[0].racer.winQuote}” — <strong>${top3[0].racer.name}</strong></p>
         </div>

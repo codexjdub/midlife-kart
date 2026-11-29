@@ -5,18 +5,69 @@ import { BuiltTrack } from '../track/TrackBuilder';
 import { ControlInput } from '../core/InputManager';
 import { ItemType } from '../data/items';
 import { KartVisualRig } from './KartMesh';
+import { addCrisisCharge, CrisisChargeSource, getUltimateMeta } from './UltimateSystem';
 
 export interface HeldItem {
   type: ItemType;
   uses: number;
 }
 
+export interface RacePhysicsModifiers {
+  gravityMult?: number;
+  speedMult?: number;
+  kartScale?: number;
+  mirrorSteer?: boolean;
+  allowUltimates?: boolean;
+}
+
+/** Pure MK8-style hang-glider vertical velocity & pitch solver (exported for unit tests). */
+export function computeGlideVerticalStep(
+  verticalVel: number,
+  pitchInput: number,
+  dt: number,
+  gravityMult = 1.0,
+): { verticalVel: number; targetPitch: number; speedDelta: number } {
+  const clampedPitch = THREE.MathUtils.clamp(pitchInput, -1, 1);
+  // Gentle glider gravity + aerodynamic auto-lift so holding gas glides level & far
+  let vy = verticalVel - 8.2 * gravityMult * dt;
+  if (vy < -4.2) {
+    vy += 3.2 * dt;
+  }
+  // Pulling back (S / Down / Stick Down -> pitchInput > 0) climbs into Sky Rings!
+  if (clampedPitch > 0.05) {
+    vy += 6.2 * clampedPitch * dt;
+  } else if (clampedPitch < -0.05) {
+    // Diving (Gamepad Stick Up) trades altitude for extra airspeed
+    vy += 5.5 * clampedPitch * dt;
+  }
+  vy = THREE.MathUtils.clamp(vy, -9.5, 13.5);
+  const targetPitch = THREE.MathUtils.clamp(clampedPitch * 0.34 + vy * 0.018, -0.35, 0.38);
+  const speedDelta = clampedPitch < -0.05 ? -clampedPitch * 9.5 * dt : clampedPitch > 0.05 ? -clampedPitch * 2.2 * dt : 0;
+  return { verticalVel: vy, targetPitch, speedDelta };
+}
+
+/** Pure Double Dash Tandem swap helper (exported for unit tests). */
+export function computeTandemSwap<TRacer, TItem>(
+  driver: TRacer,
+  coPilot: TRacer,
+  primaryItem: TItem | null,
+  secondaryItem: TItem | null,
+): { driver: TRacer; coPilot: TRacer; primaryItem: TItem | null; secondaryItem: TItem | null } {
+  return {
+    driver: coPilot,
+    coPilot: driver,
+    primaryItem: secondaryItem,
+    secondaryItem: primaryItem,
+  };
+}
+
 export class Kart {
   public readonly id: number;
-  public readonly racer: RacerConfig;
+  public racer: RacerConfig;
+  public coPilot: RacerConfig | null = null;
   public readonly isPlayer: boolean;
   public readonly cc: EngineClass;
-  public readonly tuning: PhysicsTuning;
+  public tuning: PhysicsTuning;
   public readonly rig: KartVisualRig;
 
   public position = new THREE.Vector3();
@@ -36,6 +87,20 @@ export class Kart {
   public landingSquashTimer = 0;
   public landingSquashAmp = 0;
   private sprinklerCooldown = 0;
+
+  // Hang-Glider Wings & Sky Boost Rings (v4.0)
+  public isGliding = false;
+  public glideTimer = 0;
+  public glidePitch = 0;
+  private glideRampCooldown = 0;
+  private skyRingCooldown = 0;
+
+  // Midlife Crisis Ultimate Meter (v4.0)
+  public crisisMeter = 0;
+  public ultimateTimer = 0;
+  public ultimateRacerId = '';
+  public propaneTrailAccum = 0;
+  public zumbaPulseCount = 0;
 
   // Drafting / Slipstream
   public slipstreamCharge = 0;
@@ -71,8 +136,10 @@ export class Kart {
   public bestLapTime = Infinity;
   public currentLapStart = 0;
 
-  // Items
+  // Items (primary + Double Dash Tandem secondary slot!)
   public heldItem: HeldItem | null = null;
+  public secondaryItem: HeldItem | null = null;
+  public swapCooldown = 0;
   public rouletteTimer = 0;
   public pendingItem: HeldItem | null = null;
   public isTrailing = false; // holding a single banana/shell behind kart as shield
@@ -86,13 +153,37 @@ export class Kart {
     isPlayer: boolean,
     cc: EngineClass,
     rig: KartVisualRig,
+    coPilot: RacerConfig | null = null,
   ) {
     this.id = id;
     this.racer = racer;
+    this.coPilot = coPilot;
     this.isPlayer = isPlayer;
     this.cc = cc;
     this.tuning = getRacerPhysics(racer, cc);
     this.rig = rig;
+  }
+
+  public addCrisis(source: CrisisChargeSource) {
+    if (this.ultimateTimer > 0) return;
+    this.crisisMeter = addCrisisCharge(this.crisisMeter, source);
+  }
+
+  public swapSeat(): boolean {
+    if (!this.coPilot || this.swapCooldown > 0 || this.towTimer > 0 || this.bulletTimer > 0) {
+      return false;
+    }
+    const swapped = computeTandemSwap(this.racer, this.coPilot, this.heldItem, this.secondaryItem);
+    this.racer = swapped.driver;
+    this.coPilot = swapped.coPilot;
+    this.heldItem = swapped.primaryItem;
+    this.secondaryItem = swapped.secondaryItem;
+    this.isTrailing = false;
+    this.tuning = getRacerPhysics(this.racer, this.cc);
+    this.swapCooldown = 0.55;
+    this.rig.swapTandemSeats();
+    this.events.push('seat_swap');
+    return true;
   }
 
   public placeAtStartGrid(spline: TrackSpline, gridIndex: number, startCoins = 0) {
@@ -121,6 +212,8 @@ export class Kart {
     this.coins = startCoins;
     this.spilledCoinsPending = 0;
     this.heldItem = null;
+    this.secondaryItem = null;
+    this.swapCooldown = 0;
     this.pendingItem = null;
     this.rouletteTimer = 0;
     this.isTrailing = false;
@@ -130,6 +223,16 @@ export class Kart {
     this.wasOnRamp = false;
     this.trickDone = false;
     this.trickTimer = 0;
+    this.isGliding = false;
+    this.glideTimer = 0;
+    this.glidePitch = 0;
+    this.glideRampCooldown = 0;
+    this.skyRingCooldown = 0;
+    this.crisisMeter = 0;
+    this.ultimateTimer = 0;
+    this.ultimateRacerId = '';
+    this.propaneTrailAccum = 0;
+    this.zumbaPulseCount = 0;
     this.slipstreamCharge = 0;
     this.isDrafting = false;
     this.boostTimer = 0;
@@ -237,8 +340,17 @@ export class Kart {
     builtTrack: BuiltTrack,
     speedMultiplier = 1.0,
     allKarts?: Kart[],
+    modifiers?: RacePhysicsModifiers,
   ): TrackProjection {
     this.events.length = 0;
+
+    const allowUltimates = modifiers?.allowUltimates !== false;
+    const modSpeedMult = modifiers?.speedMult ?? 1.0;
+    const totalSpeedMult = speedMultiplier * modSpeedMult;
+    const totalGravityMult =
+      (modifiers?.gravityMult ?? 1.0) * (builtTrack.mutation.active ? builtTrack.mutation.meta.gravityMult : 1.0);
+    const kartScale = modifiers?.kartScale ?? 1.0;
+    const steerInput = modifiers?.mirrorSteer ? -input.steer : input.steer;
 
     // Timers
     if (this.boostTimer > 0) {
@@ -261,10 +373,28 @@ export class Kart {
     if (this.stallTimer > 0) this.stallTimer = Math.max(0, this.stallTimer - dt);
     if (this.trickTimer > 0) this.trickTimer = Math.max(0, this.trickTimer - dt);
     if (this.landingSquashTimer > 0) this.landingSquashTimer = Math.max(0, this.landingSquashTimer - dt);
+    if (this.swapCooldown > 0) this.swapCooldown = Math.max(0, this.swapCooldown - dt);
+    if (this.glideRampCooldown > 0) this.glideRampCooldown = Math.max(0, this.glideRampCooldown - dt);
+    if (this.skyRingCooldown > 0) this.skyRingCooldown = Math.max(0, this.skyRingCooldown - dt);
+    if (this.ultimateTimer > 0) {
+      this.ultimateTimer = Math.max(0, this.ultimateTimer - dt);
+      if (this.ultimateTimer === 0) {
+        this.ultimateRacerId = '';
+        this.propaneTrailAccum = 0;
+        this.zumbaPulseCount = 0;
+      }
+    }
+
+    // Double Dash Tandem: Seat Swap!
+    if (input.swapSeatPressed && this.coPilot && this.swapCooldown <= 0) {
+      this.swapSeat();
+    }
 
     // Lakitu tow recovery (when fallen off Rainbow Road)
     if (this.towTimer > 0) {
       this.towTimer = Math.max(0, this.towTimer - dt);
+      this.isGliding = false;
+      this.glidePitch = 0;
       const safeFrame = spline.frames[this.lastSafeIndex];
       const targetPos = safeFrame.position.clone().add(new THREE.Vector3(0, 2.2 * this.towTimer, 0));
       this.position.lerp(targetPos, 0.16);
@@ -285,10 +415,20 @@ export class Kart {
     const frame = proj.frame;
     const isBullet = this.bulletTimer > 0;
     const isStar = this.starTimer > 0;
-    const isBoosting = this.boostTimer > 0 || isStar || isBullet;
+    const activeUlt = this.ultimateTimer > 0 ? this.ultimateRacerId : '';
+    const isWheelie = activeUlt === 'vern';
+    const isBoosting =
+      this.boostTimer > 0 ||
+      isStar ||
+      isBullet ||
+      activeUlt === 'rick' ||
+      activeUlt === 'vern' ||
+      activeUlt === 'brenda';
 
     // ==================== BULLET BILL AUTO-PILOT ====================
     if (isBullet) {
+      this.isGliding = false;
+      this.glidePitch = 0;
       const n = spline.sampleCount;
       const ahead = spline.frames[(proj.index + 12) % n];
       const desiredHeading = Math.atan2(
@@ -300,7 +440,7 @@ export class Kart {
         Math.cos(desiredHeading - this.heading),
       );
       this.heading += diff * Math.min(1, dt * 10);
-      const bulletSpeed = this.tuning.maxSpeed * 1.66;
+      const bulletSpeed = this.tuning.maxSpeed * 1.66 * modSpeedMult;
       this.speed = THREE.MathUtils.lerp(this.speed, bulletSpeed, Math.min(1, dt * 8));
       this.position.x += Math.sin(this.heading) * this.speed * dt;
       this.position.z += Math.cos(this.heading) * this.speed * dt;
@@ -332,39 +472,75 @@ export class Kart {
         trickTimer: 0,
         slopePitch: -Math.asin(THREE.MathUtils.clamp(bProj.frame.tangent.y, -0.4, 0.4)),
         hitFlash: 0,
+        scaleMult: kartScale,
       });
       return bProj;
     }
 
     const absLat = Math.abs(proj.lateral);
-    const isOffRoad = absLat > frame.halfWidth + 1.0 && !frame.openEdge;
+    const isOffRoad = !this.isGliding && absLat > frame.halfWidth + 1.0 && !frame.openEdge;
 
-    // Coin top-speed bonus (+1% per coin up to +10%)
+    // Coin top-speed bonus (+1% per coin up to +10%) & Midlife Crisis Ultimate Perks!
     const coinMult = 1 + this.coins * 0.01;
     const shrinkMult = this.shrinkTimer > 0 ? 0.72 : 1.0;
     const squishMult = this.squishTimer > 0 ? 0.52 : 1.0;
     const starMult = isStar ? 1.28 : 1.0;
-    const offRoadMult = isOffRoad && !isBoosting ? 0.62 : 1.0;
+
+    let ultSpeedMult = 1.0;
+    let ultAccelMult = 1.0;
+    let ultHandlingMult = 1.0;
+    let offRoadMult = isOffRoad && !isBoosting ? 0.62 : 1.0;
+
+    if (activeUlt === 'gary') {
+      // Fresh Cut!: zero off-road drag + grass turbo!
+      offRoadMult = isOffRoad ? 1.26 : 1.12;
+    } else if (activeUlt === 'brenda') {
+      ultSpeedMult = 1.22;
+      ultAccelMult = 1.38;
+      ultHandlingMult = 1.46;
+    } else if (activeUlt === 'rick') {
+      ultSpeedMult = 1.34;
+      ultAccelMult = 1.28;
+    } else if (activeUlt === 'vern') {
+      ultSpeedMult = 1.48;
+      ultAccelMult = 1.35;
+    } else if (activeUlt === 'debra') {
+      ultSpeedMult = 1.18;
+    } else if (activeUlt === 'barb') {
+      ultSpeedMult = 1.12;
+    }
 
     let effectiveMax =
-      this.tuning.maxSpeed * coinMult * shrinkMult * squishMult * starMult * offRoadMult * speedMultiplier;
+      this.tuning.maxSpeed *
+      coinMult *
+      shrinkMult *
+      squishMult *
+      starMult *
+      ultSpeedMult *
+      offRoadMult *
+      totalSpeedMult;
     if (this.boostTimer > 0) {
-      effectiveMax = Math.max(effectiveMax, this.tuning.maxSpeed * this.boostStrength * speedMultiplier);
+      effectiveMax = Math.max(effectiveMax, this.tuning.maxSpeed * this.boostStrength * totalSpeedMult);
     }
 
     const canDrive = this.spinoutTimer <= 0 && this.stallTimer <= 0;
 
-    // Acceleration / Braking (supports authentic Mario Kart Brake-Drifting!)
+    // Acceleration / Braking (supports authentic Mario Kart Brake-Drifting & Glider airspeed!)
     if (canDrive) {
-      if (this.boostTimer > 0 || isStar) {
+      if (this.boostTimer > 0 || isStar || activeUlt === 'vern' || activeUlt === 'rick') {
         this.speed = THREE.MathUtils.lerp(this.speed, effectiveMax, Math.min(1, dt * 6.8));
+      } else if (this.isGliding) {
+        // Maintain smooth soaring airspeed while gliding!
+        const minAirSpeed = this.tuning.maxSpeed * 0.88 * totalSpeedMult;
+        const targetAir = input.accelerate ? Math.max(minAirSpeed, effectiveMax * 1.06) : minAirSpeed;
+        this.speed = THREE.MathUtils.lerp(this.speed, targetAir, Math.min(1, dt * 3.5));
       } else if (this.driftDir !== 0 && input.brake) {
         // Brake-drifting: bleed speed smoothly without stopping drift (essential for 200cc!)
         const targetBrakeDrift = effectiveMax * 0.62;
         this.speed = THREE.MathUtils.lerp(this.speed, targetBrakeDrift, Math.min(1, dt * 3.8));
       } else if (input.accelerate) {
         if (this.speed < effectiveMax) {
-          this.speed = Math.min(effectiveMax, this.speed + this.tuning.accel * dt);
+          this.speed = Math.min(effectiveMax, this.speed + this.tuning.accel * ultAccelMult * dt);
         } else {
           const drag = isOffRoad ? 30 : 18;
           this.speed = Math.max(effectiveMax, this.speed - drag * dt);
@@ -384,13 +560,13 @@ export class Kart {
     const driftJustPressed = Boolean(input.driftPressed) || (input.drift && !this.wasDriftPressed);
     this.wasDriftPressed = input.drift;
 
-    if (canDrive && driftJustPressed) {
+    if (canDrive && driftJustPressed && !this.isGliding) {
       if (this.isGrounded) {
         this.verticalVel = 7.9;
         this.isGrounded = false;
         this.events.push('hop');
-        if (this.speed > 17 && Math.abs(input.steer) > 0.14) {
-          this.driftDir = input.steer > 0 ? 1 : -1;
+        if (this.speed > 17 && Math.abs(steerInput) > 0.14) {
+          this.driftDir = steerInput > 0 ? 1 : -1;
           this.driftCharge = 0;
           this.driftTier = 0;
         }
@@ -399,6 +575,7 @@ export class Kart {
         this.trickDone = true;
         this.trickTimer = 0.55;
         this.verticalVel = Math.max(this.verticalVel, 5.8);
+        if (allowUltimates) this.addCrisis('trick');
         this.events.push('trick');
       }
     }
@@ -406,13 +583,14 @@ export class Kart {
     // Engage drift on landing if holding drift + steer
     if (
       canDrive &&
+      !this.isGliding &&
       input.drift &&
       this.driftDir === 0 &&
       this.speed > 18 &&
-      Math.abs(input.steer) > 0.22 &&
+      Math.abs(steerInput) > 0.22 &&
       this.isGrounded
     ) {
-      this.driftDir = input.steer > 0 ? 1 : -1;
+      this.driftDir = steerInput > 0 ? 1 : -1;
       this.driftCharge = 0;
       this.driftTier = 0;
     }
@@ -422,19 +600,38 @@ export class Kart {
     const speedFactor = THREE.MathUtils.clamp(Math.abs(this.speed) / 22, 0.25, 1.0);
     const reverseSign = this.speed < -0.5 ? -1 : 1;
 
-    if (this.driftDir !== 0) {
+    if (this.isGliding) {
+      this.driftDir = 0;
+      this.driftCharge = 0;
+      this.driftTier = 0;
+      // Smooth aerodynamic bank-turn while gliding!
+      if (canDrive) {
+        turnRate = steerInput * this.tuning.handling * 0.72 * ultHandlingMult;
+      }
+    } else if (this.driftDir !== 0) {
       if (!input.drift || this.speed < 12 || !canDrive) {
-        if (this.driftTier === 1) this.triggerBoost(0.78, 1.26);
-        else if (this.driftTier === 2) this.triggerBoost(1.35, 1.36);
-        else if (this.driftTier === 3) this.triggerBoost(2.0, 1.48);
+        if (this.driftTier === 1) {
+          this.triggerBoost(0.78, 1.26);
+          if (allowUltimates) this.addCrisis('drift_1');
+        } else if (this.driftTier === 2) {
+          this.triggerBoost(1.35, 1.36);
+          if (allowUltimates) this.addCrisis('drift_2');
+        } else if (this.driftTier === 3) {
+          this.triggerBoost(2.0, 1.48);
+          if (allowUltimates) this.addCrisis('drift_3');
+        }
         this.driftDir = 0;
         this.driftCharge = 0;
         this.driftTier = 0;
       } else {
-        const align = input.steer * this.driftDir; // -1 (counter-steer wide) to +1 (sharp apex carve)
+        const align = steerInput * this.driftDir;
         const brakeTighten = input.brake ? 1.28 : 1.0;
         const driftTurn =
-          this.driftDir * (0.68 + align * 0.64) * (this.tuning.handling + this.tuning.driftTurnBonus) * brakeTighten;
+          this.driftDir *
+          (0.68 + align * 0.64) *
+          (this.tuning.handling + this.tuning.driftTurnBonus) *
+          ultHandlingMult *
+          brakeTighten;
         turnRate = driftTurn * speedFactor;
 
         if (this.isGrounded) {
@@ -451,7 +648,7 @@ export class Kart {
       }
     } else if (canDrive) {
       const blooperSlip = this.blooperTimer > 0 ? 0.84 : 1.0;
-      turnRate = input.steer * this.tuning.handling * speedFactor * reverseSign * blooperSlip;
+      turnRate = steerInput * this.tuning.handling * ultHandlingMult * speedFactor * reverseSign * blooperSlip;
     }
 
     this.heading += turnRate * dt;
@@ -464,7 +661,7 @@ export class Kart {
 
     // Drafting / Slipstream detection behind another kart!
     this.isDrafting = false;
-    if (allKarts && canDrive && this.speed > this.tuning.maxSpeed * 0.7 && this.boostTimer <= 0) {
+    if (allKarts && canDrive && !this.isGliding && this.speed > this.tuning.maxSpeed * 0.7 && this.boostTimer <= 0) {
       for (const other of allKarts) {
         if (other.id === this.id || other.towTimer > 0) continue;
         const rx = other.position.x - this.position.x;
@@ -484,25 +681,52 @@ export class Kart {
       if (this.slipstreamCharge >= 1.35) {
         this.slipstreamCharge = 0;
         this.triggerBoost(1.15, 1.34, false);
+        if (allowUltimates) this.addCrisis('slipstream');
         this.events.push('slipstream');
       }
     } else {
       this.slipstreamCharge = Math.max(0, this.slipstreamCharge - dt * 1.4);
     }
 
-    // Vertical physics (gravity, hops, ramps, hills)
+    // Vertical physics (gravity, hops, ramps, hills, AND MK8 Hang-Glider flight!)
     const newProj = spline.project(this.position, this.splineIndex);
     const targetGroundY = newProj.groundY;
 
-    if (!this.isGrounded || this.position.y > targetGroundY + 0.08) {
-      this.verticalVel -= 27 * dt;
+    if (this.isGliding) {
+      this.glideTimer += dt;
+      const gStep = computeGlideVerticalStep(this.verticalVel, input.pitchInput ?? 0, dt, totalGravityMult);
+      this.verticalVel = gStep.verticalVel;
+      this.glidePitch = THREE.MathUtils.lerp(this.glidePitch, gStep.targetPitch, Math.min(1, dt * 6));
+      this.speed = Math.max(18, this.speed + gStep.speedDelta);
+      this.position.y += this.verticalVel * dt;
+
+      const overTrack = !newProj.frame.openEdge || Math.abs(newProj.lateral) <= newProj.frame.halfWidth + 1.4;
+      if (overTrack && this.position.y <= targetGroundY && this.glideTimer > 0.35) {
+        const landedAirTime = this.glideTimer;
+        this.position.y = targetGroundY;
+        this.verticalVel = 0;
+        this.isGrounded = true;
+        this.isGliding = false;
+        this.glidePitch = 0;
+        this.glideTimer = 0;
+        this.landingSquashTimer = 0.24;
+        this.landingSquashAmp = 0.65;
+        if (landedAirTime > 1.0) {
+          this.triggerBoost(0.75, 1.28);
+        }
+      } else if (this.glideTimer > 7.5) {
+        // Safety cap so a player can't hover indefinitely in Moon Gravity
+        this.isGliding = false;
+        this.glidePitch = 0;
+      }
+    } else if (!this.isGrounded || this.position.y > targetGroundY + 0.08) {
+      this.verticalVel -= 27 * totalGravityMult * dt;
       this.position.y += this.verticalVel * dt;
       if (!newProj.frame.openEdge || Math.abs(newProj.lateral) <= newProj.frame.halfWidth + 1.2) {
         if (this.position.y <= targetGroundY) {
           const impactSpeed = Math.abs(this.verticalVel);
           this.position.y = targetGroundY;
           if (impactSpeed > 4.5) {
-            // Trigger juicy elastic landing squash-and-stretch (stronger on big ramp drops!)
             this.landingSquashTimer = 0.24;
             this.landingSquashAmp = THREE.MathUtils.clamp((impactSpeed - 4.0) / 14.0, 0.3, 1.0);
           }
@@ -539,6 +763,8 @@ export class Kart {
         this.isGrounded = false;
         if (this.position.y < targetGroundY - 12) {
           this.towTimer = 1.25;
+          this.isGliding = false;
+          this.glidePitch = 0;
           this.driftDir = 0;
           this.driftCharge = 0;
           this.driftTier = 0;
@@ -551,24 +777,80 @@ export class Kart {
       }
     } else {
       if (this.isGrounded) this.lastSafeIndex = newProj.index;
-      if (Math.abs(newProj.lateral) > maxLat) {
-        const clamped = Math.sign(newProj.lateral) * maxLat;
+      const effectiveMaxLat = this.isGliding ? maxLat + 6.5 : maxLat;
+      if (Math.abs(newProj.lateral) > effectiveMaxLat) {
+        const clamped = Math.sign(newProj.lateral) * effectiveMaxLat;
         const pushBack = clamped - newProj.lateral;
         this.position.addScaledVector(newProj.frame.right, pushBack);
-        this.speed *= 0.86;
-        const tangentYaw = Math.atan2(newProj.frame.tangent.x, newProj.frame.tangent.z);
-        const diff = Math.atan2(Math.sin(tangentYaw - this.heading), Math.cos(tangentYaw - this.heading));
-        this.heading += diff * 0.18;
+        if (!this.isGliding) {
+          this.speed *= 0.86;
+          const tangentYaw = Math.atan2(newProj.frame.tangent.x, newProj.frame.tangent.z);
+          const diff = Math.atan2(Math.sin(tangentYaw - this.heading), Math.cos(tangentYaw - this.heading));
+          this.heading += diff * 0.18;
+        }
       }
     }
 
-    // Boost Pads
+    // Boost Pads (regular + Final-Lap Mutation Bonus Pads!)
     for (const bp of builtTrack.boostPads) {
       const dx = this.position.x - bp.position.x;
       const dz = this.position.z - bp.position.z;
       if (dx * dx + dz * dz < bp.radius * bp.radius && Math.abs(this.position.y - bp.position.y) < 3.0) {
         if (this.boostTimer < 0.75) {
           this.triggerBoost(1.2, 1.44);
+        }
+      }
+    }
+    if (builtTrack.mutation.active) {
+      for (const mbp of builtTrack.mutation.bonusBoostPads) {
+        const dx = this.position.x - mbp.position.x;
+        const dz = this.position.z - mbp.position.z;
+        if (dx * dx + dz * dz < mbp.radius * mbp.radius && Math.abs(this.position.y - mbp.position.y) < 3.4) {
+          if (this.boostTimer < 0.85) {
+            this.triggerBoost(1.4, 1.5);
+          }
+        }
+      }
+    }
+
+    // Blue Hang-Glider Launch Ramps!
+    if (this.glideRampCooldown <= 0) {
+      for (const gr of builtTrack.glideRamps) {
+        const dx = this.position.x - gr.position.x;
+        const dz = this.position.z - gr.position.z;
+        if (dx * dx + dz * dz < gr.radius * gr.radius && Math.abs(this.position.y - gr.position.y) < 3.2 && this.speed > 14) {
+          this.isGliding = true;
+          this.glideTimer = 0;
+          this.glidePitch = 0.24;
+          this.verticalVel = gr.lift;
+          this.isGrounded = false;
+          this.wasOnRamp = false;
+          this.driftDir = 0;
+          this.driftCharge = 0;
+          this.driftTier = 0;
+          this.glideRampCooldown = 1.25;
+          this.triggerBoost(0.7, 1.22, false);
+          this.events.push('glide_open');
+          break;
+        }
+      }
+    }
+
+    // Sky Boost Rings (fly through in mid-air for huge boost + Crisis Meter!)
+    if (this.skyRingCooldown <= 0 && !this.isGrounded) {
+      const ringRadiusScale = builtTrack.mutation.active && spline.config.id === 'rainbow_road' ? 1.3 : 1.0;
+      for (const sr of builtTrack.skyRings) {
+        const dx = this.position.x - sr.position.x;
+        const dy = this.position.y - sr.position.y;
+        const dz = this.position.z - sr.position.z;
+        const rad = sr.radius * ringRadiusScale + 1.2;
+        if (dx * dx + dy * dy + dz * dz < rad * rad) {
+          this.skyRingCooldown = 0.85;
+          this.triggerBoost(1.3, 1.48, false);
+          this.verticalVel = Math.max(this.verticalVel, 5.4);
+          if (allowUltimates) this.addCrisis('sky_ring');
+          this.events.push('sky_ring');
+          break;
         }
       }
     }
@@ -609,15 +891,38 @@ export class Kart {
       }
     }
 
-    // HOA Cul-de-Sac Oscillating Lawn Sprinkler Spray Splash!
+    // Final-Lap World Mutation Hazards (Garbage Truck, Floor-Scrubber, Eruption Fireballs!)
+    if (builtTrack.mutation.active && !this.isInvincible() && this.invulnTimer <= 0 && this.towTimer <= 0) {
+      for (const hz of builtTrack.mutation.hazards) {
+        const dx = this.position.x - hz.position.x;
+        const dy = this.position.y - hz.position.y;
+        const dz = this.position.z - hz.position.z;
+        const minD = hz.radius + 1.15;
+        if (dx * dx + dz * dz < minD * minD && Math.abs(dy) < 3.6) {
+          this.triggerSpinout(1.2, true);
+          this.events.push(`mutation_hit:${hz.label}`);
+          break;
+        }
+      }
+    }
+
+    // HOA Cul-de-Sac Oscillating Lawn Sprinkler Spray Splash (or Lap-3 Geyser Launch!)
     if (this.sprinklerCooldown > 0) this.sprinklerCooldown = Math.max(0, this.sprinklerCooldown - dt);
     if (this.sprinklerCooldown <= 0 && builtTrack.sprinklers.length > 0 && this.isGrounded) {
       for (const sp of builtTrack.sprinklers) {
         const dx = this.position.x - sp.sprayPos.x;
         const dz = this.position.z - sp.sprayPos.z;
         if (dx * dx + dz * dz < sp.sprayRadius * sp.sprayRadius && Math.abs(this.position.y - sp.basePos.y) < 3.5) {
-          this.sprinklerCooldown = 0.75;
-          this.events.push('splash');
+          this.sprinklerCooldown = 0.85;
+          if (builtTrack.mutation.active && builtTrack.mutation.meta.sprinklerGeyser) {
+            this.verticalVel = 18.5;
+            this.isGrounded = false;
+            this.wasOnRamp = true;
+            this.trickDone = false;
+            this.events.push('geyser_launch');
+          } else {
+            this.events.push('splash');
+          }
           break;
         }
       }
@@ -626,7 +931,6 @@ export class Kart {
     // Collectible Coins (permanent + spilled!)
     for (const c of builtTrack.coins) {
       if (!c.active) continue;
-      // Brief grace period for freshly spilled coins so victim doesn't immediately re-pickup all 3
       if (c.temporary && (c.life ?? 0) > 9.3) continue;
       const dx = this.position.x - c.position.x;
       const dz = this.position.z - c.position.z;
@@ -635,6 +939,7 @@ export class Kart {
         c.mesh.visible = false;
         c.respawnTimer = 8.0;
         if (this.coins < 10) this.coins++;
+        if (allowUltimates) this.addCrisis('coin');
         this.events.push('coin');
       }
     }
@@ -652,18 +957,24 @@ export class Kart {
 
     // Compute smooth road slope pitch relative to heading
     const slopeSin = THREE.MathUtils.clamp(newProj.frame.tangent.y * (dotFwd >= 0 ? 1 : -1), -0.4, 0.4);
-    const slopePitch = this.isGrounded ? -Math.asin(slopeSin) : THREE.MathUtils.clamp(-this.verticalVel * 0.025, -0.35, 0.35);
+    const slopePitch = this.isGliding
+      ? -this.glidePitch
+      : this.isGrounded
+        ? -Math.asin(slopeSin)
+        : THREE.MathUtils.clamp(-this.verticalVel * 0.025, -0.35, 0.35);
 
     const squashNorm = this.landingSquashTimer > 0
       ? Math.sin((this.landingSquashTimer / 0.24) * Math.PI) * this.landingSquashAmp
       : 0;
+
+    const ultColorHex = activeUlt ? getUltimateMeta(activeUlt).hex : 0x38bdf8;
 
     this.syncMesh();
     this.rig.updateAnimation({
       dt,
       time: raceTime,
       speed: this.speed,
-      steer: input.steer,
+      steer: steerInput,
       driftDir: this.driftDir,
       driftTier: this.driftTier,
       isBoosting,
@@ -678,6 +989,12 @@ export class Kart {
       hitFlash: this.invulnTimer > 0 && this.spinoutTimer <= 0 && this.squishTimer <= 0 ? this.invulnTimer : 0,
       isBraking: input.brake,
       landingSquash: squashNorm,
+      isGliding: this.isGliding,
+      glidePitch: this.glidePitch,
+      ultimateTimer: this.ultimateTimer,
+      ultimateColorHex: ultColorHex,
+      isWheelie,
+      scaleMult: kartScale,
     });
 
     return newProj;

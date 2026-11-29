@@ -3,30 +3,39 @@ import { GameEngine, RaceResultEntry } from './core/GameEngine';
 import { HUD } from './ui/HUD';
 import { Menus, GameMode, loadRecords, saveRecords } from './ui/Menus';
 import { RACERS, RacerConfig, EngineClass } from './data/racers';
-import { TRACKS, TrackConfig, TrackTheme } from './data/tracks';
+import { CupId, TRACKS, TrackConfig, TrackTheme, getCupById } from './data/tracks';
 import { ItemType } from './data/items';
+import { ChaosMutatorId } from './core/ChaosMutator';
+import { PolaroidPhotoData } from './effects/PhotoFinish';
 
 const appRoot = document.getElementById('app')!;
 
 let currentMode: GameMode = 'grand_prix';
 let currentRacer: RacerConfig = RACERS[0];
+let currentCoPilot: RacerConfig | null = null;
 let currentTrack: TrackConfig = TRACKS[0];
 let currentCC: EngineClass = 100;
+let currentCupId: CupId = 'all_cup';
+let gpTracks: TrackConfig[] = [...TRACKS];
 let gpRaceIndex = 0;
 let gpScores = new Map<string, number>();
 
 let menusRef: Menus | null = null;
+let hudRef: HUD | null = null;
 
 const engine = new GameEngine(
   appRoot,
   (snap) => {
-    hud.update(snap);
+    hudRef?.update(snap);
   },
-  (results, bestLap, totalTime) => {
-    handleRaceComplete(results, bestLap, totalTime);
+  (results, bestLap, totalTime, polaroid) => {
+    handleRaceComplete(results, bestLap, totalTime, polaroid);
   },
   (racer) => {
     menusRef?.refreshRacerPortrait(racer);
+  },
+  (payload) => {
+    hudRef?.postBroadcast(payload);
   },
 );
 
@@ -48,7 +57,10 @@ const hud = new HUD(appRoot, {
   onRestartRace: () => {
     engine.audio.playUiConfirm();
     hud.setPausedUI(false);
-    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
+    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial', {
+      coPilot: currentCoPilot,
+      chaosMode: currentMode === 'chaos_cup',
+    });
   },
   onQuitToMenu: () => {
     engine.audio.playUiClick();
@@ -63,30 +75,43 @@ const hud = new HUD(appRoot, {
     engine.input.setTouchState(partial);
   },
 });
+hudRef = hud;
+hud.setVoiceAnnouncer(engine.getSettings().voiceAnnouncer);
 
 const menus = new Menus(appRoot, {
-  onStartRace: (mode, racer, track, cc) => {
+  onStartRace: (mode, racer, track, cc, opts) => {
     currentMode = mode;
     currentRacer = racer;
+    currentCoPilot = mode === 'time_trial' ? null : (opts?.coPilot ?? null);
     currentTrack = track;
     currentCC = cc;
     if (mode === 'grand_prix') {
+      currentCupId = opts?.cupId ?? 'all_cup';
+      const cup = getCupById(currentCupId);
+      gpTracks = cup.trackIds.map((id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0]);
       gpRaceIndex = 0;
+      currentTrack = gpTracks[0];
       gpScores = new Map(RACERS.map((r) => [r.id, 0]));
     }
     menus.hide();
     hud.show();
     hud.setMutedUI(engine.audio.isMuted());
-    engine.startRace(currentTrack, currentRacer, currentCC, mode === 'time_trial');
+    engine.startRace(currentTrack, currentRacer, currentCC, mode === 'time_trial', {
+      coPilot: currentCoPilot,
+      chaosMode: mode === 'chaos_cup',
+    });
   },
   onNextGrandPrixRace: () => {
-    if (gpRaceIndex + 1 < TRACKS.length) {
+    if (gpRaceIndex + 1 < gpTracks.length) {
       gpRaceIndex++;
-      currentTrack = TRACKS[gpRaceIndex];
+      currentTrack = gpTracks[gpRaceIndex];
       menus.hide();
       hud.show();
       hud.setMutedUI(engine.audio.isMuted());
-      engine.startRace(currentTrack, currentRacer, currentCC, false);
+      engine.startRace(currentTrack, currentRacer, currentCC, false, {
+        coPilot: currentCoPilot,
+        chaosMode: false,
+      });
     } else {
       const standings = RACERS.map((r) => ({
         racer: r,
@@ -105,15 +130,19 @@ const menus = new Menus(appRoot, {
           saveRecords(rec);
         }
       }
+      const cup = getCupById(currentCupId);
       engine.startPodiumScene(standings.slice(0, 3).map((s) => s.racer));
-      menus.showPodium(standings, currentCC);
+      menus.showPodium(standings, currentCC, cup.name, gpTracks.length);
     }
   },
   onRestartCurrentRace: () => {
     menus.hide();
     hud.show();
     hud.setMutedUI(engine.audio.isMuted());
-    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial');
+    engine.startRace(currentTrack, currentRacer, currentCC, currentMode === 'time_trial', {
+      coPilot: currentCoPilot,
+      chaosMode: currentMode === 'chaos_cup',
+    });
   },
   onReturnTitle: () => {
     hud.hide();
@@ -148,11 +177,19 @@ const menus = new Menus(appRoot, {
   },
   onGetTrackPreviews: (onReady) => engine.getTrackPreviews(onReady),
   onGetSettings: () => engine.getSettings(),
-  onUpdateSettings: (settings) => engine.applySettings(settings),
+  onUpdateSettings: (settings) => {
+    engine.applySettings(settings);
+    hud.setVoiceAnnouncer(settings.voiceAnnouncer);
+  },
 });
 menusRef = menus;
 
-function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTime: number) {
+function handleRaceComplete(
+  results: RaceResultEntry[],
+  bestLap: number,
+  totalTime: number,
+  polaroid: PolaroidPhotoData | null,
+) {
   const rec = loadRecords();
   let changed = false;
   if (isFinite(bestLap) && bestLap > 5) {
@@ -177,16 +214,19 @@ function handleRaceComplete(results: RaceResultEntry[], bestLap: number, totalTi
     }
   }
 
+  const cup = getCupById(currentCupId);
   hud.hide();
   menus.showResults({
     track: currentTrack,
     results,
     mode: currentMode,
+    cupName: cup.name,
     gpRaceIndex,
-    gpTotalRaces: TRACKS.length,
+    gpTotalRaces: gpTracks.length,
     gpScores,
     bestLap,
     totalTime,
+    polaroid,
   });
 }
 
@@ -243,16 +283,20 @@ if (enableDebugHooks) {
       cc: EngineClass = 100,
       skipCountdown = true,
       timeTrial = false,
+      coPilotId?: string | null,
+      chaosMode = false,
     ) => {
       const track = TRACKS.find((t) => t.id === trackId) ?? TRACKS[0];
       const racer = RACERS.find((r) => r.id === racerId) ?? RACERS[0];
+      const coPilot = coPilotId ? (RACERS.find((r) => r.id === coPilotId) ?? null) : null;
       currentTrack = track;
       currentRacer = racer;
+      currentCoPilot = timeTrial ? null : coPilot;
       currentCC = cc;
-      currentMode = timeTrial ? 'time_trial' : 'vs_race';
+      currentMode = timeTrial ? 'time_trial' : chaosMode ? 'chaos_cup' : 'vs_race';
       menus.hide();
       hud.show();
-      engine.startRace(track, racer, cc, timeTrial);
+      engine.startRace(track, racer, cc, timeTrial, { coPilot: currentCoPilot, chaosMode });
       if (skipCountdown) engine.debugSkipCountdown();
     },
     skipCountdown: () => engine.debugSkipCountdown(),
@@ -260,6 +304,13 @@ if (enableDebugHooks) {
     giveItem: (type: ItemType, uses?: number, kartIndex?: number) => engine.debugGiveItem(type, uses, kartIndex),
     forceBrake: (active: boolean) => engine.debugForceBrake(active),
     triggerBoost: (duration = 2.0, strength = 1.45) => engine.debugTriggerBoost(duration, strength),
+    triggerUltimate: () => engine.debugTriggerUltimate(),
+    swapSeat: () => engine.debugSwapSeat(),
+    triggerMutation: () => engine.debugTriggerMutation(),
+    setChaosMutator: (id: ChaosMutatorId) => engine.debugSetChaosMutator(id),
+    teleportToGlideRamp: (index = 0) => engine.debugTeleportToGlideRamp(index),
+    triggerPhotoFinish: () => engine.debugTriggerPhotoFinish(),
+    getPolaroid: () => engine.debugGetPolaroid(),
     forceTouchUI: (active: boolean) => hud.setForceTouchUI(active),
     setupAIShieldTest: () => engine.debugSetupAIShieldTest(),
     unlockAudio: () => engine.audio.unlock(),

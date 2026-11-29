@@ -578,8 +578,38 @@ export class ItemManager {
     }
   }
 
-  public update(dt: number, time: number, karts: Kart[], spline: TrackSpline): ItemSystemEvent[] {
+  /** Spawns a sky-falling Bob-omb for Chaos Cup Bob-omb Rain! */
+  public spawnFallingBobomb(groundPos: THREE.Vector3, splineIndex: number) {
+    const startPos = new THREE.Vector3(groundPos.x, groundPos.y + 28, groundPos.z);
+    const mesh = this.buildBombMesh();
+    mesh.position.copy(startPos);
+    this.group.add(mesh);
+    // Telegraph target ring on the ground
+    this.spawnShockwave(new THREE.Vector3(groundPos.x, groundPos.y + 0.3, groundPos.z), 0xef4444, 5.2, 1.35);
+    this.projectiles.push({
+      id: this.nextProjId++,
+      type: 'bob_omb',
+      ownerId: -99,
+      position: startPos,
+      velocity: new THREE.Vector3(0, -14, 0),
+      mesh,
+      life: 4.5,
+      graceTimer: 0.25,
+      bounces: 1,
+      splineIndex,
+      fuseTimer: 2.05,
+    });
+  }
+
+  public update(
+    dt: number,
+    time: number,
+    karts: Kart[],
+    spline: TrackSpline,
+    opts?: { shellStorm?: boolean },
+  ): ItemSystemEvent[] {
     const events: ItemSystemEvent[] = [];
+    const shellStorm = Boolean(opts?.shellStorm);
 
     if (this.lightningFlash > 0) {
       this.lightningFlash = Math.max(0, this.lightningFlash - dt * 1.4);
@@ -648,9 +678,16 @@ export class ItemManager {
           box.active = false;
           box.mesh.visible = false;
           box.respawnTimer = 4.2;
+          const rolled = shellStorm
+            ? { type: (Math.random() < 0.5 ? 'triple_green_shells' : 'triple_red_shells') as ItemType, uses: 3 }
+            : rollItemForRank(k.rank);
           if (!k.heldItem && k.rouletteTimer <= 0) {
-            k.pendingItem = rollItemForRank(k.rank);
+            k.pendingItem = rolled;
             k.rouletteTimer = 1.55;
+            events.push({ type: 'pickup', isPlayer: k.isPlayer, position: box.position.clone() });
+          } else if (k.coPilot && !k.secondaryItem) {
+            // Double Dash Tandem: co-pilot catches a reserve item in the rear seat!
+            k.secondaryItem = rolled;
             events.push({ type: 'pickup', isPlayer: k.isPlayer, position: box.position.clone() });
           }
           break;
@@ -826,6 +863,17 @@ export class ItemManager {
           const dx = k.position.x - p.position.x;
           const dz = k.position.z - p.position.z;
           if (dx * dx + dz * dz < 6.0 && Math.abs(k.position.y - p.position.y) < 3.0) {
+            // Gary's "FRESH CUT!" mower-blade aura shreds incoming shells & bananas!
+            if (k.ultimateTimer > 0 && k.ultimateRacerId === 'gary') {
+              events.push({
+                type: 'shield_block',
+                isPlayer: k.isPlayer,
+                position: k.position.clone(),
+                color: 0x22c55e,
+              });
+              hit = true;
+              break;
+            }
             // Check if victim has a trailing/orbiting shell or banana shield!
             if ((p.type === 'green_shell' || p.type === 'red_shell') && this.consumeShieldItem(k)) {
               events.push({

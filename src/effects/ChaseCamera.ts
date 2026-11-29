@@ -160,9 +160,10 @@ export class ChaseCamera {
     const targetDriftLook = rearView ? 0 : kart.driftDir * 1.95;
     this.smoothDriftOffset = THREE.MathUtils.lerp(this.smoothDriftOffset, targetDriftLook, Math.min(1, dt * 5.2));
 
-    const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0;
-    const dist = kart.bulletTimer > 0 ? 13.6 : boosting ? 12.2 : 10.6;
-    const height = kart.bulletTimer > 0 ? 5.2 : boosting ? 4.75 : 5.1;
+    const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0 || kart.ultimateTimer > 0;
+    const isGliding = kart.isGliding;
+    const dist = kart.bulletTimer > 0 ? 13.6 : isGliding ? 12.8 : boosting ? 12.2 : 10.6;
+    const height = kart.bulletTimer > 0 ? 5.2 : isGliding ? 5.75 : boosting ? 4.75 : 5.1;
 
     this.desiredPosTmp.set(
       kart.position.x - fwdX * dist - rightX * this.smoothDriftOffset * 0.42,
@@ -171,12 +172,12 @@ export class ChaseCamera {
     );
     this.desiredLookTmp.set(
       kart.position.x + fwdX * 8.6 + rightX * this.smoothDriftOffset,
-      kart.position.y + 2.0,
+      kart.position.y + (isGliding ? 1.4 : 2.0),
       kart.position.z + fwdZ * 8.6 + rightZ * this.smoothDriftOffset,
     );
 
     const xzLerp = rearView ? 1.0 : Math.min(1, dt * 11.8);
-    const yLerp = rearView ? 1.0 : Math.min(1, dt * (kart.isGrounded ? 10.5 : 6.2));
+    const yLerp = rearView ? 1.0 : Math.min(1, dt * (kart.isGrounded ? 10.5 : isGliding ? 5.2 : 6.2));
     this.currentPos.x = THREE.MathUtils.lerp(this.currentPos.x, this.desiredPosTmp.x, xzLerp);
     this.currentPos.z = THREE.MathUtils.lerp(this.currentPos.z, this.desiredPosTmp.z, xzLerp);
     this.currentPos.y = THREE.MathUtils.lerp(this.currentPos.y, this.desiredPosTmp.y, yLerp);
@@ -198,14 +199,46 @@ export class ChaseCamera {
     this.smoothBank = THREE.MathUtils.lerp(this.smoothBank, targetBank, Math.min(1, dt * 6));
     this.camera.up.set(rightX * Math.sin(this.smoothBank), Math.cos(this.smoothBank), rightZ * Math.sin(this.smoothBank)).normalize();
 
-    // Dynamic Mario Kart speed FOV feel
-    const targetFov = kart.bulletTimer > 0 ? 82 : boosting ? 76 : 64 + Math.min(6, Math.abs(kart.speed) * 0.08);
+    // Dynamic Mario Kart speed FOV feel (scales further for Glider flight & 250cc Warp!)
+    const targetFov =
+      kart.bulletTimer > 0
+        ? 82
+        : isGliding
+          ? 74
+          : boosting
+            ? 76
+            : 64 + Math.min(11, Math.abs(kart.speed) * 0.1);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7));
       this.camera.updateProjectionMatrix();
     }
 
     this.camera.position.copy(this.finalPosTmp);
+    this.camera.lookAt(this.currentLook);
+  }
+
+  /** Dramatic low side-angle finish-line broadcast sweep for Photo-Finish slow-mo! */
+  public updatePhotoFinish(dt: number, kart: Kart, progress: number) {
+    const p = THREE.MathUtils.clamp(progress, 0, 1);
+    const angle = kart.heading + Math.PI * 0.42 - p * 0.65;
+    const dist = THREE.MathUtils.lerp(8.6, 10.4, p);
+    const height = THREE.MathUtils.lerp(2.4, 3.2, p);
+
+    this.desiredPosTmp.set(
+      kart.position.x + Math.sin(angle) * dist,
+      kart.position.y + height,
+      kart.position.z + Math.cos(angle) * dist,
+    );
+    this.desiredLookTmp.set(kart.position.x, kart.position.y + 1.55, kart.position.z);
+
+    this.currentPos.lerp(this.desiredPosTmp, Math.min(1, dt * 9));
+    this.currentLook.lerp(this.desiredLookTmp, Math.min(1, dt * 12));
+    if (Math.abs(this.camera.fov - 50) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, Math.min(1, dt * 8));
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.up.set(0, 1, 0);
+    this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
 }
