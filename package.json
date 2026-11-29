@@ -1,12 +1,13 @@
 {
   "name": "midlife-kart",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 5173"
+    "preview": "vite preview --host 0.0.0.0 --port 5173",
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

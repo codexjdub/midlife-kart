@@ -3,6 +3,8 @@ import { Kart } from './KartPhysics';
 import { TrackSpline } from '../track/TrackSpline';
 import { ControlInput } from '../core/InputManager';
 
+const _targetPos = new THREE.Vector3();
+
 export class AIController {
   private preferredLane: number;
   private laneShiftTimer = 0;
@@ -75,9 +77,9 @@ export class AIController {
 
     targetLat = THREE.MathUtils.clamp(targetLat, -targetFrame.halfWidth * 0.78, targetFrame.halfWidth * 0.78);
 
-    const targetPos = targetFrame.position.clone().addScaledVector(targetFrame.right, targetLat);
-    const toTargetX = targetPos.x - kart.position.x;
-    const toTargetZ = targetPos.z - kart.position.z;
+    _targetPos.copy(targetFrame.position).addScaledVector(targetFrame.right, targetLat);
+    const toTargetX = _targetPos.x - kart.position.x;
+    const toTargetZ = _targetPos.z - kart.position.z;
     const desiredHeading = Math.atan2(toTargetX, toTargetZ);
     const angleDiff = Math.atan2(
       Math.sin(desiredHeading - kart.heading),

@@ -254,6 +254,7 @@ export function stepPendingRacerPortrait(renderer: THREE.WebGLRenderer): boolean
   const bustUrl = outCanvas.toDataURL('image/jpeg', 0.9);
 
   studioScene.remove(rig.root);
+  rig.dispose();
 
   renderer.setViewport(prevViewport);
   renderer.setScissor(prevScissor);

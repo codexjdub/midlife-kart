@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeGlowSprite } from './KartBody';
+import { markShared } from '../utils/dispose';
 
 // =====================================================================================
 //  MIDLIFE KART v2.2 — Studio 3D Item Models
@@ -84,7 +85,7 @@ function getKoopaShellTexture(type: 'green_shell' | 'red_shell' | 'blue_shell'):
   ctx.fillStyle = '#fef3c7';
   ctx.fillRect(0, H - 14, W, 14);
 
-  const tex = new THREE.CanvasTexture(c);
+  const tex = markShared(new THREE.CanvasTexture(c));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -139,7 +140,7 @@ function getBananaFaceTexture(): THREE.CanvasTexture {
   ctx.arc(128, 142, 16, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.stroke();
 
-  bananaFaceTex = new THREE.CanvasTexture(c);
+  bananaFaceTex = markShared(new THREE.CanvasTexture(c));
   bananaFaceTex.colorSpace = THREE.SRGBColorSpace;
   return bananaFaceTex;
 }
@@ -171,7 +172,7 @@ function getBobombTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  bombTex = new THREE.CanvasTexture(c);
+  bombTex = markShared(new THREE.CanvasTexture(c));
   bombTex.colorSpace = THREE.SRGBColorSpace;
   return bombTex;
 }
@@ -184,22 +185,28 @@ let cachedSpikeGeo: THREE.BufferGeometry | null = null;
 let cachedWingGeo: THREE.BufferGeometry | null = null;
 let cachedBananaCoreGeo: THREE.BufferGeometry | null = null;
 let cachedBananaPeelGeo: THREE.BufferGeometry | null = null;
+let cachedBananaStemGeo: THREE.BufferGeometry | null = null;
 let cachedBombBodyGeo: THREE.BufferGeometry | null = null;
 let cachedBombFuseGeo: THREE.BufferGeometry | null = null;
+let cachedBombFootGeo: THREE.BufferGeometry | null = null;
+let cachedBombCollarGeo: THREE.BufferGeometry | null = null;
+let cachedBombSparkGeo: THREE.BufferGeometry | null = null;
+let cachedBombKeyStemGeo: THREE.BufferGeometry | null = null;
+let cachedBombKeyLoopGeo: THREE.BufferGeometry | null = null;
 
 function ensureGeos() {
   if (!cachedShellDomeGeo) {
-    cachedShellDomeGeo = new THREE.SphereGeometry(0.98, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    cachedShellDomeGeo = markShared(new THREE.SphereGeometry(0.98, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.58));
   }
   if (!cachedShellRimGeo) {
-    cachedShellRimGeo = new THREE.TorusGeometry(0.94, 0.21, 10, 24);
+    cachedShellRimGeo = markShared(new THREE.TorusGeometry(0.94, 0.21, 10, 24));
     cachedShellRimGeo.rotateX(Math.PI / 2);
   }
   if (!cachedShellBellyGeo) {
-    cachedShellBellyGeo = new THREE.CylinderGeometry(0.86, 0.72, 0.28, 18);
+    cachedShellBellyGeo = markShared(new THREE.CylinderGeometry(0.86, 0.72, 0.28, 18));
   }
   if (!cachedSpikeGeo) {
-    cachedSpikeGeo = new THREE.ConeGeometry(0.21, 0.66, 8);
+    cachedSpikeGeo = markShared(new THREE.ConeGeometry(0.21, 0.66, 8));
   }
   if (!cachedWingGeo) {
     // Sculpted feathered wing silhouette for Blue Spiny Shell!
@@ -211,13 +218,13 @@ function ensureGeos() {
     s.quadraticCurveTo(1.05, -0.26, 0.62, -0.32);
     s.quadraticCurveTo(0.25, -0.22, 0, -0.1);
     s.closePath();
-    cachedWingGeo = new THREE.ExtrudeGeometry(s, {
+    cachedWingGeo = markShared(new THREE.ExtrudeGeometry(s, {
       depth: 0.1,
       bevelEnabled: true,
       bevelThickness: 0.03,
       bevelSize: 0.025,
       bevelSegments: 2,
-    });
+    }));
     cachedWingGeo.translate(0, 0, -0.05);
     cachedWingGeo.computeVertexNormals();
   }
@@ -232,7 +239,7 @@ function ensureGeos() {
       new THREE.Vector2(0.08, 1.54),
       new THREE.Vector2(0.01, 1.58),
     ];
-    cachedBananaCoreGeo = new THREE.LatheGeometry(pts, 20);
+    cachedBananaCoreGeo = markShared(new THREE.LatheGeometry(pts, 20));
   }
   if (!cachedBananaPeelGeo) {
     // Curled splayed banana peel petal!
@@ -242,11 +249,14 @@ function ensureGeos() {
       new THREE.Vector3(0.0, 0.18, 0.84),
       new THREE.Vector3(0.0, 0.24, 1.12),
     ]);
-    cachedBananaPeelGeo = new THREE.TubeGeometry(curve, 12, 0.16, 8, false);
+    cachedBananaPeelGeo = markShared(new THREE.TubeGeometry(curve, 12, 0.16, 8, false));
     cachedBananaPeelGeo.scale(1.45, 0.48, 1.0);
   }
+  if (!cachedBananaStemGeo) {
+    cachedBananaStemGeo = markShared(new THREE.CylinderGeometry(0.06, 0.085, 0.24, 8));
+  }
   if (!cachedBombBodyGeo) {
-    cachedBombBodyGeo = new THREE.SphereGeometry(0.92, 20, 16);
+    cachedBombBodyGeo = markShared(new THREE.SphereGeometry(0.92, 20, 16));
     cachedBombBodyGeo.rotateY(-Math.PI / 2); // Align painted front eyes to +Z
   }
   if (!cachedBombFuseGeo) {
@@ -255,7 +265,22 @@ function ensureGeos() {
       new THREE.Vector3(0.04, 2.02, -0.06),
       new THREE.Vector3(0.12, 2.26, -0.22),
     ]);
-    cachedBombFuseGeo = new THREE.TubeGeometry(fuseCurve, 10, 0.07, 7, false);
+    cachedBombFuseGeo = markShared(new THREE.TubeGeometry(fuseCurve, 10, 0.07, 7, false));
+  }
+  if (!cachedBombFootGeo) {
+    cachedBombFootGeo = markShared(new THREE.CapsuleGeometry(0.18, 0.24, 4, 8));
+  }
+  if (!cachedBombCollarGeo) {
+    cachedBombCollarGeo = markShared(new THREE.CylinderGeometry(0.24, 0.28, 0.22, 12));
+  }
+  if (!cachedBombSparkGeo) {
+    cachedBombSparkGeo = markShared(new THREE.OctahedronGeometry(0.22, 0));
+  }
+  if (!cachedBombKeyStemGeo) {
+    cachedBombKeyStemGeo = markShared(new THREE.CylinderGeometry(0.06, 0.06, 0.36, 8));
+  }
+  if (!cachedBombKeyLoopGeo) {
+    cachedBombKeyLoopGeo = markShared(new THREE.TorusGeometry(0.24, 0.065, 8, 16));
   }
 }
 
@@ -272,31 +297,31 @@ let fuseRopeMat: THREE.MeshStandardMaterial | null = null;
 let fuseSparkMat: THREE.MeshBasicMaterial | null = null;
 
 function ensureMats() {
-  if (!creamMat) creamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45, metalness: 0.05 });
-  if (!whiteWingMat) whiteWingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1 });
+  if (!creamMat) creamMat = markShared(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.45, metalness: 0.05 }));
+  if (!whiteWingMat) whiteWingMat = markShared(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1 }));
   if (!silverSpikeMat) {
-    silverSpikeMat = new THREE.MeshPhongMaterial({ color: 0xf8fafc, specular: 0xffffff, shininess: 140 });
+    silverSpikeMat = markShared(new THREE.MeshPhongMaterial({ color: 0xf8fafc, specular: 0xffffff, shininess: 140 }));
   }
   if (!bananaCoreMat) {
-    bananaCoreMat = new THREE.MeshStandardMaterial({ map: getBananaFaceTexture(), roughness: 0.32, metalness: 0.04 });
+    bananaCoreMat = markShared(new THREE.MeshStandardMaterial({ map: getBananaFaceTexture(), roughness: 0.32, metalness: 0.04 }));
   }
   if (!bananaPeelMat) {
-    bananaPeelMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.34, metalness: 0.04 });
+    bananaPeelMat = markShared(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.34, metalness: 0.04 }));
   }
   if (!bananaStemMat) {
-    bananaStemMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+    bananaStemMat = markShared(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 }));
   }
   if (!bombBodyMat) {
-    bombBodyMat = new THREE.MeshPhongMaterial({ map: getBobombTexture(), specular: 0xe2e8f0, shininess: 110 });
+    bombBodyMat = markShared(new THREE.MeshPhongMaterial({ map: getBobombTexture(), specular: 0xe2e8f0, shininess: 110 }));
   }
   if (!goldMetalMat) {
-    goldMetalMat = new THREE.MeshPhongMaterial({ color: 0xfacc15, specular: 0xffffff, shininess: 135 });
+    goldMetalMat = markShared(new THREE.MeshPhongMaterial({ color: 0xfacc15, specular: 0xffffff, shininess: 135 }));
   }
   if (!fuseRopeMat) {
-    fuseRopeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+    fuseRopeMat = markShared(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 }));
   }
   if (!fuseSparkMat) {
-    fuseSparkMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    fuseSparkMat = markShared(new THREE.MeshBasicMaterial({ color: 0xfef08a }));
   }
 }
 
@@ -306,14 +331,14 @@ export function buildStudioShellMesh(type: 'green_shell' | 'red_shell' | 'blue_s
 
   let mat = shellMatCache.get(type);
   if (!mat) {
-    mat = new THREE.MeshPhongMaterial({
+    mat = markShared(new THREE.MeshPhongMaterial({
       map: getKoopaShellTexture(type),
       color: 0xffffff,
       emissive: type === 'blue_shell' ? 0x1d4ed8 : 0x000000,
       emissiveIntensity: type === 'blue_shell' ? 0.35 : 0,
       specular: 0xffffff,
       shininess: 130,
-    });
+    }));
     shellMatCache.set(type, mat);
   }
 
@@ -374,7 +399,7 @@ export function buildStudioBananaMesh(scale = 1): THREE.Group {
   }
 
   // Dark brown woody top stem
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.085, 0.24, 8), bananaStemMat!);
+  const stem = new THREE.Mesh(cachedBananaStemGeo!, bananaStemMat!);
   stem.position.set(0, 1.62, 0);
   stem.rotation.z = 0.16;
   g.add(stem);
@@ -394,30 +419,29 @@ export function buildStudioBombMesh(): THREE.Group {
   g.add(body);
 
   // Two cute golden walking boots!
-  const footGeo = new THREE.CapsuleGeometry(0.18, 0.24, 4, 8);
   for (const s of [-1, 1]) {
-    const foot = new THREE.Mesh(footGeo, goldMetalMat!);
+    const foot = new THREE.Mesh(cachedBombFootGeo!, goldMetalMat!);
     foot.rotation.x = Math.PI / 2;
     foot.position.set(s * 0.36, 0.2, 0.16);
     g.add(foot);
   }
 
   // Metallic top fuse cap + curved braided fuse + flickering spark halo
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.22, 12), goldMetalMat!);
+  const collar = new THREE.Mesh(cachedBombCollarGeo!, goldMetalMat!);
   collar.position.y = 1.84;
   const fuse = new THREE.Mesh(cachedBombFuseGeo!, fuseRopeMat!);
-  const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), fuseSparkMat!);
+  const spark = new THREE.Mesh(cachedBombSparkGeo!, fuseSparkMat!);
   spark.position.set(0.12, 2.28, -0.22);
   const sparkGlow = makeGlowSprite(0xff7b00, 1.7, 0.88);
   sparkGlow.position.set(0.12, 2.28, -0.22);
   g.add(collar, fuse, spark, sparkGlow);
 
   // Iconic golden wind-up key on the back!
-  const keyStem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.36, 8), goldMetalMat!);
+  const keyStem = new THREE.Mesh(cachedBombKeyStemGeo!, goldMetalMat!);
   keyStem.rotation.x = Math.PI / 2;
   keyStem.position.set(0, 1.0, -1.0);
   for (const s of [-1, 1]) {
-    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 8, 16), goldMetalMat!);
+    const loop = new THREE.Mesh(cachedBombKeyLoopGeo!, goldMetalMat!);
     loop.position.set(s * 0.22, 1.0, -1.24);
     g.add(loop);
   }

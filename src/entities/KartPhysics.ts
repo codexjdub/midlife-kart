@@ -684,24 +684,27 @@ export class Kart {
   }
 
   private advanceLapCheck(newProj: TrackProjection, raceTime: number, spline: TrackSpline) {
-    const sector = Math.floor(newProj.t * 4) % 4;
-    if (sector === this.maxSectorReached + 1) {
-      this.maxSectorReached = sector;
-    } else if (sector === 0 && this.maxSectorReached === 3) {
-      const lapDuration = raceTime - this.currentLapStart;
-      if (lapDuration > 5 && lapDuration < this.bestLapTime) {
-        this.bestLapTime = lapDuration;
-      }
-      this.currentLapStart = raceTime;
-      this.maxSectorReached = 0;
-      this.lap++;
-      if (this.lap > spline.config.laps && !this.finished) {
-        this.finished = true;
-        this.finishTime = raceTime;
-        this.events.push('finish');
-      } else {
-        this.events.push(this.lap === spline.config.laps ? 'final_lap' : 'lap');
-      }
+    const res = stepLapCheckpoint(
+      {
+        lap: this.lap,
+        maxSectorReached: this.maxSectorReached,
+        currentLapStart: this.currentLapStart,
+        bestLapTime: this.bestLapTime,
+        finished: this.finished,
+        finishTime: this.finishTime,
+      },
+      newProj.t,
+      raceTime,
+      spline.config.laps,
+    );
+    this.lap = res.state.lap;
+    this.maxSectorReached = res.state.maxSectorReached;
+    this.currentLapStart = res.state.currentLapStart;
+    this.bestLapTime = res.state.bestLapTime;
+    this.finished = res.state.finished;
+    this.finishTime = res.state.finishTime;
+    if (res.event) {
+      this.events.push(res.event);
     }
   }
 
@@ -709,4 +712,45 @@ export class Kart {
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.heading;
   }
+}
+
+export interface LapCheckpointState {
+  lap: number;
+  maxSectorReached: number;
+  currentLapStart: number;
+  bestLapTime: number;
+  finished: boolean;
+  finishTime: number;
+}
+
+export function stepLapCheckpoint(
+  prev: LapCheckpointState,
+  trackT: number,
+  raceTime: number,
+  totalLaps: number,
+): { state: LapCheckpointState; event: 'lap' | 'final_lap' | 'finish' | null } {
+  const state: LapCheckpointState = { ...prev };
+  const sector = Math.floor((((trackT % 1) + 1) % 1) * 4) % 4;
+  let event: 'lap' | 'final_lap' | 'finish' | null = null;
+
+  if (sector === state.maxSectorReached + 1) {
+    state.maxSectorReached = sector;
+  } else if (sector === 0 && state.maxSectorReached === 3) {
+    const lapDuration = raceTime - state.currentLapStart;
+    if (lapDuration > 5 && lapDuration < state.bestLapTime) {
+      state.bestLapTime = lapDuration;
+    }
+    state.currentLapStart = raceTime;
+    state.maxSectorReached = 0;
+    state.lap++;
+    if (state.lap > totalLaps && !state.finished) {
+      state.finished = true;
+      state.finishTime = raceTime;
+      event = 'finish';
+    } else {
+      event = state.lap === totalLaps ? 'final_lap' : 'lap';
+    }
+  }
+
+  return { state, event };
 }

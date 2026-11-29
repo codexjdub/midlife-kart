@@ -13,6 +13,25 @@ interface CacheEntry {
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 const memoryCache = new Map<string, string>();
 
+function pruneStaleEntries(db: IDBDatabase): void {
+  try {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      const entry = cursor.value as CacheEntry | undefined;
+      if (!entry || entry.version !== APP_VERSION) {
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+  } catch {
+    // Non-fatal: cache pruning is best-effort
+  }
+}
+
 function openDB(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
   if (typeof indexedDB === 'undefined') {
@@ -29,7 +48,11 @@ function openDB(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        pruneStaleEntries(db);
+        resolve(db);
+      };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);

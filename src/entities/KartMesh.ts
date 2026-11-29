@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
 import { buildDriver } from './DriverMesh';
+import { disposeObjectTree, markShared } from '../utils/dispose';
 import {
   MAIN_BODY,
   SIDE_POD,
@@ -55,6 +56,7 @@ export interface KartVisualRig {
     isBraking?: boolean;
     landingSquash?: number;
   }) => void;
+  dispose: () => void;
 }
 
 // ==================== SHARED REALISTIC PROCEDURAL TEXTURES ====================
@@ -72,142 +74,8 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
-  sharedShadowTex = new THREE.CanvasTexture(c);
+  sharedShadowTex = markShared(new THREE.CanvasTexture(c));
   return sharedShadowTex;
-}
-
-let sharedTireTex: THREE.CanvasTexture | null = null;
-function getTireTreadTexture(): THREE.CanvasTexture {
-  if (sharedTireTex) return sharedTireTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#1b1e24';
-  ctx.fillRect(0, 0, 256, 128);
-  // Realistic chevron rubber tread blocks & center rain channels
-  ctx.fillStyle = '#101216';
-  ctx.fillRect(0, 44, 256, 8);
-  ctx.fillRect(0, 76, 256, 8);
-  ctx.strokeStyle = '#0d0f13';
-  ctx.lineWidth = 6;
-  for (let x = 0; x < 256; x += 22) {
-    ctx.beginPath();
-    ctx.moveTo(x, 6);
-    ctx.lineTo(x + 12, 44);
-    ctx.moveTo(x + 12, 84);
-    ctx.lineTo(x, 122);
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(255,255,255,0.05)';
-  for (let i = 0; i < 400; i++) {
-    ctx.fillRect(Math.random() * 256, Math.random() * 128, 2, 2);
-  }
-  sharedTireTex = new THREE.CanvasTexture(c);
-  sharedTireTex.wrapS = THREE.RepeatWrapping;
-  sharedTireTex.wrapT = THREE.RepeatWrapping;
-  sharedTireTex.repeat.set(3, 1);
-  sharedTireTex.colorSpace = THREE.SRGBColorSpace;
-  return sharedTireTex;
-}
-
-let sharedWheelSideTex: THREE.CanvasTexture | null = null;
-function getAlloyWheelSideTexture(): THREE.CanvasTexture {
-  if (sharedWheelSideTex) return sharedWheelSideTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const cx = 128;
-  const cy = 128;
-
-  // Rubber tire sidewall with subtle tread shoulder
-  ctx.fillStyle = '#181b20';
-  ctx.fillRect(0, 0, 256, 256);
-  const swGrad = ctx.createRadialGradient(cx, cy, 78, cx, cy, 128);
-  swGrad.addColorStop(0, '#111318');
-  swGrad.addColorStop(0.35, '#262b33');
-  swGrad.addColorStop(0.85, '#191c22');
-  swGrad.addColorStop(1, '#0e1014');
-  ctx.fillStyle = swGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 128, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Outer machined alloy rim lip
-  const rimGrad = ctx.createRadialGradient(cx, cy, 56, cx, cy, 84);
-  rimGrad.addColorStop(0, '#334155');
-  rimGrad.addColorStop(0.7, '#cbd5e1');
-  rimGrad.addColorStop(0.88, '#f8fafc');
-  rimGrad.addColorStop(1, '#64748b');
-  ctx.fillStyle = rimGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 82, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Dark inner barrel + drilled metallic brake rotor
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 69, 0, Math.PI * 2);
-  ctx.fill();
-
-  const rotorGrad = ctx.createRadialGradient(cx, cy, 24, cx, cy, 58);
-  rotorGrad.addColorStop(0, '#475569');
-  rotorGrad.addColorStop(0.55, '#94a3b8');
-  rotorGrad.addColorStop(1, '#64748b');
-  ctx.fillStyle = rotorGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 56, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Red performance brake caliper
-  ctx.fillStyle = '#ef4444';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 58, -0.55, 0.55);
-  ctx.arc(cx, cy, 38, 0.55, -0.55, true);
-  ctx.closePath();
-  ctx.fill();
-
-  // 5 sculpted concave brushed-alloy racing spokes
-  for (let i = 0; i < 5; i++) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate((i / 5) * Math.PI * 2);
-    const spGrad = ctx.createLinearGradient(-12, 0, 12, 0);
-    spGrad.addColorStop(0, '#94a3b8');
-    spGrad.addColorStop(0.45, '#f8fafc');
-    spGrad.addColorStop(1, '#64748b');
-    ctx.fillStyle = spGrad;
-    ctx.beginPath();
-    ctx.moveTo(-10, 18);
-    ctx.lineTo(-14, 72);
-    ctx.lineTo(14, 72);
-    ctx.lineTo(10, 18);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Center racing hub + 5 chrome lug nuts
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#e2e8f0';
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.31;
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * 15, cy + Math.sin(a) * 15, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  sharedWheelSideTex = new THREE.CanvasTexture(c);
-  sharedWheelSideTex.colorSpace = THREE.SRGBColorSpace;
-  return sharedWheelSideTex;
 }
 
 let sharedFabricTex: THREE.CanvasTexture | null = null;
@@ -222,284 +90,12 @@ function getFabricTexture(): THREE.CanvasTexture {
   ctx.fillStyle = 'rgba(0,0,0,0.08)';
   for (let y = 0; y < 128; y += 4) ctx.fillRect(0, y, 128, 1);
   for (let x = 0; x < 128; x += 4) ctx.fillRect(x, 0, 1, 128);
-  sharedFabricTex = new THREE.CanvasTexture(c);
+  sharedFabricTex = markShared(new THREE.CanvasTexture(c));
   sharedFabricTex.wrapS = THREE.RepeatWrapping;
   sharedFabricTex.wrapT = THREE.RepeatWrapping;
   sharedFabricTex.repeat.set(3, 3);
   sharedFabricTex.colorSpace = THREE.SRGBColorSpace;
   return sharedFabricTex;
-}
-
-let sharedHairTex: THREE.CanvasTexture | null = null;
-function getHairStrandTexture(): THREE.CanvasTexture {
-  if (sharedHairTex) return sharedHairTex;
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d4d4d8';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 64; i++) {
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.18)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(i * 2, 0);
-    ctx.bezierCurveTo(i * 2 + 6, 42, i * 2 - 6, 84, i * 2, 128);
-    ctx.stroke();
-  }
-  sharedHairTex = new THREE.CanvasTexture(c);
-  sharedHairTex.wrapS = THREE.RepeatWrapping;
-  sharedHairTex.wrapT = THREE.RepeatWrapping;
-  sharedHairTex.repeat.set(2, 2);
-  sharedHairTex.colorSpace = THREE.SRGBColorSpace;
-  return sharedHairTex;
-}
-
-const curlyHairTexCache = new Map<string, THREE.CanvasTexture>();
-function getCurlyHairTexture(style: 'blonde' | 'afro' | 'auburn' | 'saltpepper' | 'silver'): THREE.CanvasTexture {
-  const existing = curlyHairTexCache.get(style);
-  if (existing) return existing;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-
-  const palettes: Record<typeof style, [string, string, string, string]> = {
-    blonde: ['#b9893e', '#e5be6a', '#f7df99', '#7d5620'],
-    afro: ['#141012', '#262024', '#3d3439', '#090708'],
-    auburn: ['#5c2317', '#8c3b28', '#b95c40', '#3d150c'],
-    saltpepper: ['#3e3a38', '#686460', '#c7c5c2', '#242120'],
-    silver: ['#737882', '#a8aeb8', '#e5e9f0', '#484d57'],
-  };
-  const [base, mid, hi, dark] = palettes[style];
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Layered organic curl ringlets & highlights with deep dark shadow crevices
-  const count = style === 'afro' ? 520 : 340;
-  for (let i = 0; i < count; i++) {
-    const x = ((i * 73) % 256);
-    const y = ((i * 139 + Math.floor(i / 4) * 19) % 256);
-    const r = style === 'afro' ? 5 + (i % 6) : 8 + (i % 10);
-    ctx.strokeStyle = i % 4 === 0 ? dark : i % 3 === 0 ? hi : mid;
-    ctx.lineWidth = style === 'afro' ? 2.6 : 3.2;
-    ctx.beginPath();
-    ctx.arc(x, y, r, (i % 6) * 0.6, (i % 6) * 0.6 + Math.PI * 1.45);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  curlyHairTexCache.set(style, tex);
-  return tex;
-}
-
-const outfitTexCache = new Map<string, THREE.CanvasTexture>();
-function getCharacterOutfitTexture(id: string): THREE.CanvasTexture {
-  const cached = outfitTexCache.get(id);
-  if (cached) return cached;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-
-  if (id === 'barb') {
-    // Portrait #1: Golden-tan LEOPARD-PRINT cardigan!
-    ctx.fillStyle = '#d49a45';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 68; i++) {
-      const x = (i * 53 + (i % 5) * 17) % 256;
-      const y = (i * 89 + (i % 7) * 13) % 256;
-      const rx = 7 + (i % 5);
-      const ry = 5 + (i % 4);
-      ctx.fillStyle = '#8b511c';
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, ry, (i % 4) * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#1f1208';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(x, y, rx + 1.5, 0.2, Math.PI * 1.45);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x, y, rx + 1.2, Math.PI * 1.65, Math.PI * 2.05);
-      ctx.stroke();
-    }
-  } else if (id === 'gary') {
-    // Portrait #2: Crisp BLUE & WHITE horizontal striped polo + dark navy crossbody fanny-pack strap!
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#1d6fd6';
-    for (let y = 0; y < 256; y += 28) {
-      ctx.fillRect(0, y, 256, 14);
-    }
-    // Diagonal dark blue crossbody strap
-    ctx.strokeStyle = '#0f2544';
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(20, 0);
-    ctx.lineTo(240, 256);
-    ctx.stroke();
-    ctx.strokeStyle = '#3b82f6';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(20, 0);
-    ctx.lineTo(240, 256);
-    ctx.stroke();
-  } else if (id === 'brenda') {
-    // Portrait #3: Fluffy POWDER-BLUE terrycloth bathrobe with crisp white plush trim!
-    ctx.fillStyle = '#92c9e8';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 900; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(65,120,160,0.14)';
-      ctx.fillRect((i * 37) % 256, (i * 61) % 256, 3, 3);
-    }
-    // White plush robe seam piping down the center
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(118, 0, 20, 256);
-  } else if (id === 'rick') {
-    // Portrait #4: Fiery RED/ORANGE/YELLOW flame shirt + BLACK BBQ APRON!
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#dc2626');
-    g.addColorStop(0.55, '#f97316');
-    g.addColorStop(1, '#facc15');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 256);
-    // Bold cartoon flame tongues
-    for (let x = 0; x < 256; x += 28) {
-      ctx.fillStyle = x % 56 === 0 ? '#fef08a' : '#ef4444';
-      ctx.beginPath();
-      ctx.moveTo(x, 256);
-      ctx.quadraticCurveTo(x + 14, 70, x + 28, 256);
-      ctx.fill();
-    }
-    // Black BBQ apron over the lower torso & black shoulder straps!
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(0, 150, 256, 106);
-    ctx.fillRect(58, 0, 22, 160);
-    ctx.fillRect(176, 0, 22, 160);
-  } else if (id === 'linda') {
-    // Portrait #5: 80s retro color-block TEAL + HOT PINK + ELECTRIC PURPLE windbreaker jacket!
-    ctx.fillStyle = '#0ea5a4';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#ec4899';
-    ctx.beginPath();
-    ctx.moveTo(0, 48);
-    ctx.lineTo(256, 128);
-    ctx.lineTo(256, 198);
-    ctx.lineTo(0, 118);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#7e22ce';
-    ctx.beginPath();
-    ctx.moveTo(0, 118);
-    ctx.lineTo(256, 198);
-    ctx.lineTo(256, 256);
-    ctx.lineTo(0, 256);
-    ctx.closePath();
-    ctx.fill();
-    // Crisp white 80s piping lines
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(0, 48);
-    ctx.lineTo(256, 128);
-    ctx.moveTo(0, 118);
-    ctx.lineTo(256, 198);
-    ctx.stroke();
-  } else if (id === 'vern') {
-    // Portrait #6: Glossy BURGUNDY/MAROON gold-patterned satin disco party shirt!
-    const bg = ctx.createLinearGradient(0, 0, 256, 256);
-    bg.addColorStop(0, '#6e112e');
-    bg.addColorStop(0.5, '#9d174d');
-    bg.addColorStop(1, '#580d24');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 42; i++) {
-      const x = (i * 61) % 256;
-      const y = (i * 97) % 256;
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(x, y, 8 + (i % 6), 0, Math.PI * 1.5);
-      ctx.stroke();
-    }
-  } else if (id === 'debra') {
-    // Portrait #7: Neon HOT-PINK & ELECTRIC-PURPLE striped 80s Zumba fitness top!
-    ctx.fillStyle = '#9333ea';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#ec4899';
-    for (let y = -128; y < 384; y += 26) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(256, y + 60);
-      ctx.lineTo(256, y + 73);
-      ctx.lineTo(0, y + 13);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = '#a3e635';
-    ctx.fillRect(0, 116, 256, 14);
-  } else {
-    // Portrait #8 (Carl): Crisp WHITE dress shirt with BRIGHT RED SUSPENDERS (front & crossed back X!)
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = '#e2e8f0';
-    for (let x = 0; x < 256; x += 16) ctx.fillRect(x, 0, 2, 256);
-    // Bold red suspenders straps
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(46, 0, 20, 256);
-    ctx.fillRect(190, 0, 20, 256);
-    // Back X-cross suspenders so Carl is instantly recognizable from behind!
-    ctx.strokeStyle = '#dc2626';
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(100, 0);
-    ctx.lineTo(156, 256);
-    ctx.moveTo(156, 0);
-    ctx.lineTo(100, 256);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  outfitTexCache.set(id, tex);
-  return tex;
-}
-
-/**
- * Builds an organically displaced, ruffled curly hair volume (zero detached plastic spheres!).
- */
-function buildDisplacedHairVolume(
-  radius: number,
-  scaleX: number,
-  scaleY: number,
-  scaleZ: number,
-  bumpAmp: number,
-  bumpFreq: number,
-  seed = 1.0,
-): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 3);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const nx = v.x / radius;
-    const ny = v.y / radius;
-    const nz = v.z / radius;
-    // Multi-frequency organic curly puffiness
-    const bump =
-      Math.sin(nx * bumpFreq + seed) * Math.cos(ny * bumpFreq * 1.15 - seed) * Math.sin(nz * bumpFreq * 0.95 + seed * 2) * bumpAmp +
-      Math.sin((nx + ny) * bumpFreq * 1.85 + seed * 3) * (bumpAmp * 0.45);
-    const rScale = 1 + bump;
-    pos.setXYZ(i, v.x * scaleX * rScale, v.y * scaleY * rScale, v.z * scaleZ * rScale);
-  }
-  geo.computeVertexNormals();
-  return geo;
 }
 
 let sharedEngineTex: THREE.CanvasTexture | null = null;
@@ -518,45 +114,9 @@ function getEngineBlockTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(6, y + 4, 116, 3);
   }
-  sharedEngineTex = new THREE.CanvasTexture(c);
+  sharedEngineTex = markShared(new THREE.CanvasTexture(c));
   sharedEngineTex.colorSpace = THREE.SRGBColorSpace;
   return sharedEngineTex;
-}
-
-function createHoodDecalTexture(racer: RacerConfig, racerNum: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = `#${racer.kartHex.toString(16).padStart(6, '0')}`;
-  ctx.fillRect(0, 0, 256, 256);
-
-  ctx.fillStyle = `#${racer.accentHex.toString(16).padStart(6, '0')}`;
-  ctx.fillRect(92, 0, 24, 256);
-  ctx.fillRect(140, 0, 24, 256);
-
-  // Subtle hood panel crease lines
-  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(14, 14, 228, 228);
-
-  ctx.beginPath();
-  ctx.arc(128, 132, 60, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = '#0f172a';
-  ctx.stroke();
-
-  ctx.fillStyle = '#0f172a';
-  ctx.font = '900 74px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(racerNum), 128, 136);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 function createLicensePlateTexture(racer: RacerConfig): THREE.CanvasTexture {
@@ -585,7 +145,7 @@ function createLicensePlateTexture(racer: RacerConfig): THREE.CanvasTexture {
 }
 
 // Sleek, unobtrusive Mario Kart 8 Online-style compact horizontal rival tag
-function createPortraitBadgeSprite(racer: RacerConfig): THREE.Sprite {
+function createPortraitBadgeSprite(racer: RacerConfig): { sprite: THREE.Sprite; dispose: () => void } {
   const canvas = document.createElement('canvas');
   canvas.width = 220;
   canvas.height = 72;
@@ -593,8 +153,10 @@ function createPortraitBadgeSprite(racer: RacerConfig): THREE.Sprite {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  let disposed = false;
 
   const drawBadge = (img?: HTMLImageElement) => {
+    if (disposed) return;
     ctx.clearRect(0, 0, 220, 72);
     // Sleek dark translucent pill
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
@@ -633,7 +195,7 @@ function createPortraitBadgeSprite(racer: RacerConfig): THREE.Sprite {
   };
 
   const loadPortrait = () => {
-    if (!racer.portrait) return;
+    if (disposed || !racer.portrait) return;
     const img = new Image();
     img.onload = () => drawBadge(img);
     img.src = racer.portrait;
@@ -641,19 +203,35 @@ function createPortraitBadgeSprite(racer: RacerConfig): THREE.Sprite {
 
   drawBadge();
   loadPortrait();
-  const onReady = (ev: Event) => {
-    if ((ev as CustomEvent<string>).detail === racer.id) {
-      loadPortrait();
-      window.removeEventListener('mk-portrait-ready', onReady);
-    }
-  };
-  window.addEventListener('mk-portrait-ready', onReady);
+
+  let onReady: ((ev: Event) => void) | null = null;
+  if (!racer.portrait || !racer.portrait.startsWith('data:image/jpeg')) {
+    onReady = (ev: Event) => {
+      if ((ev as CustomEvent<string>).detail === racer.id) {
+        loadPortrait();
+        if (onReady) {
+          window.removeEventListener('mk-portrait-ready', onReady);
+          onReady = null;
+        }
+      }
+    };
+    window.addEventListener('mk-portrait-ready', onReady);
+  }
 
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(2.35, 0.77, 1);
   sprite.position.set(0, 3.65, -0.1);
-  return sprite;
+  return {
+    sprite,
+    dispose: () => {
+      disposed = true;
+      if (onReady) {
+        window.removeEventListener('mk-portrait-ready', onReady);
+        onReady = null;
+      }
+    },
+  };
 }
 
 // Cached v2.0 sculpted loft geometries
@@ -667,14 +245,14 @@ let cachedFrontEndplateGeo: THREE.BufferGeometry | null = null;
 let cachedRearEndplateGeo: THREE.BufferGeometry | null = null;
 
 function getSculptedBodyGeos() {
-  if (!cachedMainBodyGeo) cachedMainBodyGeo = loftBody(MAIN_BODY, 6, 40);
-  if (!cachedPodLeftGeo) cachedPodLeftGeo = loftBody(SIDE_POD(1), 5, 24);
-  if (!cachedPodRightGeo) cachedPodRightGeo = loftBody(SIDE_POD(-1), 5, 24);
-  if (!cachedFrontWingGeo) cachedFrontWingGeo = loftBody(FRONT_WING, 4, 24);
-  if (!cachedMainAirfoilGeo) cachedMainAirfoilGeo = buildAirfoilGeo(2.22, 0.5, 0.14);
-  if (!cachedFlapAirfoilGeo) cachedFlapAirfoilGeo = buildAirfoilGeo(2.18, 0.28, 0.12);
-  if (!cachedFrontEndplateGeo) cachedFrontEndplateGeo = buildSweptEndplateGeo(0.56, 0.24, 0.048);
-  if (!cachedRearEndplateGeo) cachedRearEndplateGeo = buildSweptEndplateGeo(0.76, 0.48, 0.055);
+  if (!cachedMainBodyGeo) cachedMainBodyGeo = markShared(loftBody(MAIN_BODY, 6, 40));
+  if (!cachedPodLeftGeo) cachedPodLeftGeo = markShared(loftBody(SIDE_POD(1), 5, 24));
+  if (!cachedPodRightGeo) cachedPodRightGeo = markShared(loftBody(SIDE_POD(-1), 5, 24));
+  if (!cachedFrontWingGeo) cachedFrontWingGeo = markShared(loftBody(FRONT_WING, 4, 24));
+  if (!cachedMainAirfoilGeo) cachedMainAirfoilGeo = markShared(buildAirfoilGeo(2.22, 0.5, 0.14));
+  if (!cachedFlapAirfoilGeo) cachedFlapAirfoilGeo = markShared(buildAirfoilGeo(2.18, 0.28, 0.12));
+  if (!cachedFrontEndplateGeo) cachedFrontEndplateGeo = markShared(buildSweptEndplateGeo(0.56, 0.24, 0.048));
+  if (!cachedRearEndplateGeo) cachedRearEndplateGeo = markShared(buildSweptEndplateGeo(0.76, 0.48, 0.055));
   return {
     mainBody: cachedMainBodyGeo,
     podLeft: cachedPodLeftGeo,
@@ -722,8 +300,11 @@ export function buildKartMesh(
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
+  let disposeBadge: (() => void) | null = null;
   if (showBadge) {
-    root.add(createPortraitBadgeSprite(racer));
+    const badge = createPortraitBadgeSprite(racer);
+    root.add(badge.sprite);
+    disposeBadge = badge.dispose;
   }
 
   // Soft grounded contact shadow underneath kart
@@ -1330,6 +911,11 @@ export function buildKartMesh(
           m.emissiveIntensity = 0;
         }
       }
+    },
+    dispose: () => {
+      disposeBadge?.();
+      disposeBadge = null;
+      disposeObjectTree(root);
     },
   };
 }

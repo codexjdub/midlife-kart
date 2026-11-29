@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
+import { markShared } from '../utils/dispose';
 
 // =====================================================================================
 //  MIDLIFE KART v2.0 — Character Studio
@@ -329,6 +330,7 @@ function buildHairShell(id: string, def: HairDef): { geo: THREE.BufferGeometry; 
   }
   geo.computeVertexNormals();
   fixSphereSeams(geo, W, H);
+  markShared(geo);
   const res = { geo, puffs };
   hairShellCache.set(id, res);
   return res;
@@ -394,7 +396,7 @@ function getHairTexture(id: string, def: HairDef): THREE.CanvasTexture {
     ctx.globalAlpha = 1;
   }
 
-  const tex = new THREE.CanvasTexture(c);
+  const tex = markShared(new THREE.CanvasTexture(c));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.repeat.set(2, 1);
@@ -974,7 +976,7 @@ function getFaceSet(racer: RacerConfig): FaceSet {
   const cached = faceCache.get(racer.id);
   if (cached) return cached;
   const mk = (e: Expression) => {
-    const t = new THREE.CanvasTexture(paintFace(racer, e));
+    const t = markShared(new THREE.CanvasTexture(paintFace(racer, e)));
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
     return t;
@@ -1026,7 +1028,7 @@ function getHeadGeometry(): THREE.BufferGeometry {
   geo.addGroup(front.length, back.length, 1);
   geo.computeVertexNormals();
   fixSphereSeams(geo, W, H);
-  cachedHeadGeo = geo;
+  cachedHeadGeo = markShared(geo);
   return geo;
 }
 
@@ -1418,7 +1420,7 @@ function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
   ctx.fillStyle = ao;
   ctx.fillRect(0, 0, W, H);
 
-  const tex = new THREE.CanvasTexture(c);
+  const tex = markShared(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;

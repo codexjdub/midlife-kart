@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
+import { markShared } from '../utils/dispose';
 
 // =====================================================================================
 //  MIDLIFE KART v2.0 — Sculpted parametric kart bodywork
@@ -360,7 +361,7 @@ export function getGlowTexture(): THREE.CanvasTexture {
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
-  glowTex = new THREE.CanvasTexture(c);
+  glowTex = markShared(new THREE.CanvasTexture(c));
   return glowTex;
 }
 
@@ -432,7 +433,7 @@ export function getTyreGeometry(): THREE.BufferGeometry {
     [0.29, -0.2], [0.33, -0.245], [0.39, -0.255], [0.43, -0.235], [0.452, -0.18], [0.46, -0.1], [0.462, 0],
     [0.46, 0.1], [0.452, 0.18], [0.43, 0.235], [0.39, 0.255], [0.33, 0.245], [0.29, 0.2],
   ].map(([r, y]) => new THREE.Vector2(r, y));
-  const g = new THREE.LatheGeometry(prof, 36);
+  const g = markShared(new THREE.LatheGeometry(prof, 36));
   g.rotateZ(Math.PI / 2);
   g.computeVertexNormals();
   tyreGeo = g;
@@ -474,7 +475,7 @@ export function getTreadTexture(): THREE.CanvasTexture {
   ctx.fillStyle = 'rgba(255,255,255,0.18)';
   ctx.fillRect(10, 14, 50, 6);
   ctx.fillRect(10, 236, 50, 6);
-  treadTex = new THREE.CanvasTexture(c);
+  treadTex = markShared(new THREE.CanvasTexture(c));
   treadTex.wrapS = THREE.RepeatWrapping;
   treadTex.repeat.set(8, 1);
   treadTex.colorSpace = THREE.SRGBColorSpace;
@@ -563,7 +564,7 @@ export function getRimTexture(accent: number): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(cx, cx, 10, 0, Math.PI * 2);
   ctx.fill();
-  const tex = new THREE.CanvasTexture(c);
+  const tex = markShared(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   rimTexCache.set(accent, tex);
@@ -603,7 +604,7 @@ export function getDashTexture(): THREE.CanvasTexture {
   ctx.font = '800 16px system-ui';
   ctx.textAlign = 'center';
   ctx.fillText('RPM', 64, 96);
-  dashTex = new THREE.CanvasTexture(c);
+  dashTex = markShared(new THREE.CanvasTexture(c));
   dashTex.colorSpace = THREE.SRGBColorSpace;
   return dashTex;
 }

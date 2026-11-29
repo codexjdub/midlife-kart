@@ -30,6 +30,12 @@ import { InputManager, ControlInput } from './InputManager';
 import { AudioEngine } from './AudioEngine';
 import { GameSettings, loadSettings } from './Settings';
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhostIfFaster } from './GhostRecorder';
+import { disposeObjectTree } from '../utils/dispose';
+
+const _ambientSpawnPos = new THREE.Vector3();
+const _ambientSpawnVel = new THREE.Vector3();
+const _tirePos = new THREE.Vector3();
+const _tireVel = new THREE.Vector3();
 
 export type RacePhase = 'DEMO' | 'COUNTDOWN' | 'RACING' | 'FINISHED' | 'PODIUM';
 
@@ -318,16 +324,26 @@ export class GameEngine {
       this.skidMarks.dispose();
       this.skidMarks = null;
     }
+    for (const r of this.podiumRigs) {
+      r.root.parent?.remove(r.root);
+      r.dispose();
+    }
+    this.podiumRigs = [];
     if (this.podiumGroup) {
+      disposeObjectTree(this.podiumGroup);
       this.scene.remove(this.podiumGroup);
       this.podiumGroup = null;
     }
-    this.podiumRigs = [];
     if (this.ghostRig) {
       this.kartGroup.remove(this.ghostRig.root);
+      this.ghostRig.dispose();
       this.ghostRig = null;
     }
     this.ghostPlayer = null;
+    for (const k of this.karts) {
+      this.kartGroup.remove(k.rig.root);
+      k.rig.dispose();
+    }
     while (this.kartGroup.children.length > 0) {
       this.kartGroup.remove(this.kartGroup.children[0]);
     }
@@ -605,7 +621,7 @@ export class GameEngine {
     const fwdZ = Math.cos(this.playerKart.heading);
     const rx = (Math.random() - 0.5) * 44;
     const rz = 6 + Math.random() * 44;
-    const spawn = new THREE.Vector3(
+    _ambientSpawnPos.set(
       p.x + fwdX * rz - fwdZ * rx,
       p.y + 1.5 + Math.random() * 14,
       p.z + fwdZ * rz + fwdX * rx,
@@ -614,9 +630,10 @@ export class GameEngine {
     if (theme === 'bowsers_castle') {
       // Glowing volcanic embers drifting upward from the lava sea!
       const col = Math.random() > 0.35 ? 0xff7b00 : 0xfef08a;
+      _ambientSpawnVel.set((Math.random() - 0.5) * 3, 2.8 + Math.random() * 3.5, (Math.random() - 0.5) * 3);
       this.particles.emit(
-        spawn,
-        new THREE.Vector3((Math.random() - 0.5) * 3, 2.8 + Math.random() * 3.5, (Math.random() - 0.5) * 3),
+        _ambientSpawnPos,
+        _ambientSpawnVel,
         col,
         0.55 + Math.random() * 0.45,
         1.6,
@@ -625,9 +642,10 @@ export class GameEngine {
     } else if (theme === 'rainbow_road') {
       // Sparkling cosmic stardust floating past!
       const cols = [0xfef08a, 0x38bdf8, 0xf472b6, 0xffffff];
+      _ambientSpawnVel.set((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2.5);
       this.particles.emit(
-        spawn,
-        new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2.5),
+        _ambientSpawnPos,
+        _ambientSpawnVel,
         cols[Math.floor(Math.random() * cols.length)],
         0.5 + Math.random() * 0.4,
         1.8,
@@ -639,9 +657,10 @@ export class GameEngine {
         theme === 'hoa_cul_de_sac'
           ? (Math.random() > 0.35 ? 0xffffff : 0xfef08a)
           : (Math.random() > 0.45 ? 0xfbcfe8 : 0xfef9c3);
+      _ambientSpawnVel.set(1.8 + Math.random() * 2, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 2);
       this.particles.emit(
-        spawn,
-        new THREE.Vector3(1.8 + Math.random() * 2, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 2),
+        _ambientSpawnPos,
+        _ambientSpawnVel,
         col,
         0.48 + Math.random() * 0.32,
         2.1,
@@ -649,9 +668,10 @@ export class GameEngine {
       );
     } else {
       // Koopa Beach sunlit sea mist & golden sand shimmer
+      _ambientSpawnVel.set(2.2, 0.5 + Math.random() * 1.2, (Math.random() - 0.5) * 2);
       this.particles.emit(
-        spawn,
-        new THREE.Vector3(2.2, 0.5 + Math.random() * 1.2, (Math.random() - 0.5) * 2),
+        _ambientSpawnPos,
+        _ambientSpawnVel,
         0xe0f2fe,
         0.45 + Math.random() * 0.3,
         1.6,
@@ -679,7 +699,7 @@ export class GameEngine {
     const rightX = -fwdZ;
     const rightZ = fwdX;
     const side = Math.random() < 0.5 ? -0.95 : 0.95;
-    const tirePos = new THREE.Vector3(
+    _tirePos.set(
       kart.position.x - fwdX * 1.25 + rightX * side,
       proj.groundY + 0.25,
       kart.position.z - fwdZ * 1.25 + rightZ * side,
@@ -689,13 +709,14 @@ export class GameEngine {
       // Shimmering turquoise & frothy white shallow-water lagoon splash!
       if (Math.random() < (kart.isPlayer ? 0.85 : 0.45)) {
         const col = Math.random() < 0.45 ? 0xffffff : Math.random() < 0.5 ? 0x22d3ee : 0x38bdf8;
+        _tireVel.set(
+          -fwdX * 5 + rightX * side * (2.6 + Math.random() * 2.5),
+          3.6 + Math.random() * 3.8,
+          -fwdZ * 5 + rightZ * side * (2.6 + Math.random() * 2.5),
+        );
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(
-            -fwdX * 5 + rightX * side * (2.6 + Math.random() * 2.5),
-            3.6 + Math.random() * 3.8,
-            -fwdZ * 5 + rightZ * side * (2.6 + Math.random() * 2.5),
-          ),
+          _tirePos,
+          _tireVel,
           col,
           0.58 + Math.random() * 0.42,
           0.42,
@@ -708,18 +729,20 @@ export class GameEngine {
     if (theme === 'mario_circuit' || theme === 'hoa_cul_de_sac') {
       if (isOffroad && Math.random() < 0.65) {
         const col = Math.random() < 0.5 ? 0x4ade80 : 0x16a34a;
+        _tireVel.set(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.8 + Math.random() * 2.4, -fwdZ * 4 + (Math.random() - 0.5) * 4);
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.8 + Math.random() * 2.4, -fwdZ * 4 + (Math.random() - 0.5) * 4),
+          _tirePos,
+          _tireVel,
           col,
           0.48 + Math.random() * 0.28,
           0.38,
           1.1,
         );
       } else if (isDrifting && Math.random() < 0.52) {
+        _tireVel.set(-fwdX * 2.5 + (Math.random() - 0.5) * 2.5, 1.4 + Math.random() * 1.2, -fwdZ * 2.5 + (Math.random() - 0.5) * 2.5);
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(-fwdX * 2.5 + (Math.random() - 0.5) * 2.5, 1.4 + Math.random() * 1.2, -fwdZ * 2.5 + (Math.random() - 0.5) * 2.5),
+          _tirePos,
+          _tireVel,
           0xf1f5f9,
           0.62 + Math.random() * 0.35,
           0.34,
@@ -729,9 +752,10 @@ export class GameEngine {
     } else if (theme === 'koopa_beach') {
       if ((isDrifting || isOffroad) && Math.random() < 0.62) {
         const col = Math.random() < 0.5 ? 0xfde68a : 0xd97706;
+        _tireVel.set(-fwdX * 4 + (Math.random() - 0.5) * 3.5, 2.4 + Math.random() * 2.2, -fwdZ * 4 + (Math.random() - 0.5) * 3.5);
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 3.5, 2.4 + Math.random() * 2.2, -fwdZ * 4 + (Math.random() - 0.5) * 3.5),
+          _tirePos,
+          _tireVel,
           col,
           0.55 + Math.random() * 0.3,
           0.36,
@@ -741,9 +765,10 @@ export class GameEngine {
     } else if (theme === 'bowsers_castle') {
       if ((isDrifting || isBoosting) && Math.random() < 0.58) {
         const col = Math.random() < 0.55 ? 0xf97316 : 0xfef08a;
+        _tireVel.set(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.6 + Math.random() * 2.8, -fwdZ * 4 + (Math.random() - 0.5) * 4);
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(-fwdX * 4 + (Math.random() - 0.5) * 4, 2.6 + Math.random() * 2.8, -fwdZ * 4 + (Math.random() - 0.5) * 4),
+          _tirePos,
+          _tireVel,
           col,
           0.5 + Math.random() * 0.32,
           0.35,
@@ -754,9 +779,10 @@ export class GameEngine {
       if ((isDrifting || isBoosting) && Math.random() < 0.68) {
         const rainbow = [0xf43f5e, 0xfacc15, 0x22c55e, 0x38bdf8, 0xc084fc];
         const col = rainbow[Math.floor((this.raceTime * 12 + Math.random() * 2) % rainbow.length)];
+        _tireVel.set(-fwdX * 5 + (Math.random() - 0.5) * 3, 1.8 + Math.random() * 2.2, -fwdZ * 5 + (Math.random() - 0.5) * 3);
         this.particles.emit(
-          tirePos,
-          new THREE.Vector3(-fwdX * 5 + (Math.random() - 0.5) * 3, 1.8 + Math.random() * 2.2, -fwdZ * 5 + (Math.random() - 0.5) * 3),
+          _tirePos,
+          _tireVel,
           col,
           0.56 + Math.random() * 0.3,
           0.42,

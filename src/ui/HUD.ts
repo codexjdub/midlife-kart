@@ -82,6 +82,7 @@ export class HUD {
   private lastFirstBurst = false;
   private lastCountdownShown = '';
   private lastAnnounceShown = '';
+  private lastUpdateMs = 0;
   private touchAutoGas = true;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -326,6 +327,7 @@ export class HUD {
     this.lastLapStartTime = 0;
     this.coinPopTimer = 0;
     this.lapToastTimer = 0;
+    this.lastUpdateMs = 0;
     this.coinPopEl.classList.add('hidden');
     this.lapToastEl.classList.add('hidden');
     if (this.touchControlsEl.classList.contains('touch-active') && this.touchAutoGas) {
@@ -374,6 +376,10 @@ export class HUD {
   }
 
   public update(snap: RaceSnapshot) {
+    const nowMs = performance.now();
+    const dt = this.lastUpdateMs > 0 ? Math.min(0.1, Math.max(0.001, (nowMs - this.lastUpdateMs) / 1000)) : 1 / 60;
+    this.lastUpdateMs = nowMs;
+
     const p = snap.player;
     this.trackBadgeEl.textContent = snap.timeTrial
       ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}`
@@ -397,7 +403,7 @@ export class HUD {
     }
     this.lastCoins = p.coins;
     if (this.coinPopTimer > 0) {
-      this.coinPopTimer -= 1 / 60;
+      this.coinPopTimer -= dt;
       if (this.coinPopTimer <= 0) this.coinPopEl.classList.add('hidden');
     }
 
@@ -412,7 +418,7 @@ export class HUD {
     }
     this.lastLap = p.lap;
     if (this.lapToastTimer > 0) {
-      this.lapToastTimer -= 1 / 60;
+      this.lapToastTimer -= dt;
       if (this.lapToastTimer <= 0) this.lapToastEl.classList.add('hidden');
     }
 

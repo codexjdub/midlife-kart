@@ -5,6 +5,41 @@ import { ITEM_META, ItemType, rollItemForRank } from '../data/items';
 import { ControlInput } from '../core/InputManager';
 import { buildStudioShellMesh, buildStudioBananaMesh, buildStudioBombMesh } from './ItemModels';
 import { makeGlowSprite } from './KartBody';
+import { disposeObjectTree } from '../utils/dispose';
+
+const _tmpNormal = new THREE.Vector3();
+const _tmpDir = new THREE.Vector3();
+const _tmpShockPos = new THREE.Vector3();
+
+/**
+ * Pure helper that finds mutually colliding projectile index pairs without mutating
+ * the input array mid-loop. Each projectile participates in at most one collision.
+ */
+export function findProjectileCollisions(
+  projectiles: ReadonlyArray<{ type: ProjectileEntity['type']; position: THREE.Vector3 }>,
+  distSqThreshold = 4.5,
+): Array<[number, number]> {
+  const matched = new Set<number>();
+  const pairs: Array<[number, number]> = [];
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    if (matched.has(i)) continue;
+    const a = projectiles[i];
+    if (!a || a.type === 'blue_shell') continue;
+    for (let j = i - 1; j >= 0; j--) {
+      if (matched.has(j)) continue;
+      const b = projectiles[j];
+      if (!b || b.type === 'blue_shell') continue;
+      if (a.type === 'banana' && b.type === 'banana') continue;
+      if (a.position.distanceToSquared(b.position) < distSqThreshold) {
+        matched.add(i);
+        matched.add(j);
+        pairs.push([i, j]);
+        break;
+      }
+    }
+  }
+  return pairs;
+}
 
 export interface ItemBoxEntity {
   position: THREE.Vector3;
@@ -477,7 +512,10 @@ export class ItemManager {
 
       if (desiredCount === 0) {
         if (existing) {
-          existing.meshes.forEach((m) => this.group.remove(m));
+          existing.meshes.forEach((m) => {
+            this.group.remove(m);
+            disposeObjectTree(m);
+          });
           this.orbitVisuals.delete(k.id);
         }
         continue;
@@ -489,7 +527,12 @@ export class ItemManager {
         existing.count !== desiredCount ||
         existing.isTrailingSingle !== shouldShowTrail
       ) {
-        if (existing) existing.meshes.forEach((m) => this.group.remove(m));
+        if (existing) {
+          existing.meshes.forEach((m) => {
+            this.group.remove(m);
+            disposeObjectTree(m);
+          });
+        }
         const meshes: THREE.Object3D[] = [];
         for (let i = 0; i < desiredCount; i++) {
           let m: THREE.Object3D;
@@ -568,10 +611,11 @@ export class ItemManager {
       for (const other of karts) {
         if (other.id === owner.id || other.isInvincible() || other.invulnTimer > 0) continue;
         if (owner.position.distanceToSquared(other.position) < 13.5 && Math.abs(owner.position.y - other.position.y) < 2.2) {
+          const heldType = owner.heldItem.type;
           other.triggerSpinout(1.15, true);
           this.consumeShieldItem(owner);
           events.push({
-            type: owner.heldItem?.type === 'triple_bananas' ? 'slip' : 'hit',
+            type: heldType === 'triple_bananas' ? 'slip' : 'hit',
             isPlayer: other.isPlayer || owner.isPlayer,
             position: other.position.clone(),
             color: 0x22c55e,
@@ -674,7 +718,8 @@ export class ItemManager {
           }
         }
         if (explode) {
-          this.spawnShockwave(p.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf97316, 12.5, 0.52);
+          _tmpShockPos.set(p.position.x, p.position.y + 1.2, p.position.z);
+          this.spawnShockwave(_tmpShockPos, 0xf97316, 12.5, 0.52);
           let hitPlayer = false;
           for (const k of karts) {
             if (k.position.distanceToSquared(p.position) < 135) {
@@ -701,10 +746,10 @@ export class ItemManager {
 
         const limit = proj.frame.halfWidth + 2.2;
         if (Math.abs(proj.lateral) > limit) {
-          const normal = proj.frame.right.clone().multiplyScalar(Math.sign(proj.lateral));
-          const vn = p.velocity.dot(normal);
+          _tmpNormal.copy(proj.frame.right).multiplyScalar(Math.sign(proj.lateral));
+          const vn = p.velocity.dot(_tmpNormal);
           if (vn > 0) {
-            p.velocity.addScaledVector(normal, -2 * vn);
+            p.velocity.addScaledVector(_tmpNormal, -2 * vn);
             p.bounces--;
             if (p.bounces <= 0) {
               this.removeProjectile(i);
@@ -717,14 +762,13 @@ export class ItemManager {
         const proj = spline.project(p.position, p.splineIndex);
         p.splineIndex = proj.index;
 
-        let desiredDir: THREE.Vector3;
         if (target && p.position.distanceToSquared(target.position) < 3200) {
-          desiredDir = new THREE.Vector3().subVectors(target.position, p.position).setY(0).normalize();
+          _tmpDir.subVectors(target.position, p.position).setY(0).normalize();
         } else {
           const ahead = spline.frames[(proj.index + 8) % spline.sampleCount];
-          desiredDir = new THREE.Vector3().subVectors(ahead.position, p.position).setY(0).normalize();
+          _tmpDir.subVectors(ahead.position, p.position).setY(0).normalize();
         }
-        p.velocity.lerp(desiredDir.multiplyScalar(82), Math.min(1, dt * 8.5));
+        p.velocity.lerp(_tmpDir.multiplyScalar(82), Math.min(1, dt * 8.5));
         p.position.addScaledVector(p.velocity, dt);
         p.position.y = proj.groundY;
         p.mesh.position.copy(p.position);
@@ -747,7 +791,8 @@ export class ItemManager {
           p.mesh.position.copy(p.position);
           p.mesh.rotation.y += dt * 22;
           if (p.hoverPhase >= 0.9) {
-            this.spawnShockwave(leader.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x3b82f6, 15, 0.6);
+            _tmpShockPos.set(leader.position.x, leader.position.y + 1.4, leader.position.z);
+            this.spawnShockwave(_tmpShockPos, 0x3b82f6, 15, 0.6);
             for (const k of karts) {
               if (k.position.distanceToSquared(leader.position) < 125) {
                 k.triggerSpinout(1.65, true);
@@ -764,8 +809,8 @@ export class ItemManager {
           }
         } else {
           const ahead = spline.frames[(proj.index + 12) % spline.sampleCount];
-          const desiredDir = new THREE.Vector3().subVectors(ahead.position, p.position).setY(0).normalize();
-          p.velocity.lerp(desiredDir.multiplyScalar(96), Math.min(1, dt * 9));
+          _tmpDir.subVectors(ahead.position, p.position).setY(0).normalize();
+          p.velocity.lerp(_tmpDir.multiplyScalar(96), Math.min(1, dt * 9));
           p.position.addScaledVector(p.velocity, dt);
           p.position.y = proj.groundY + 3.6 + Math.sin(time * 8) * 0.4;
           p.mesh.position.copy(p.position);
@@ -811,20 +856,19 @@ export class ItemManager {
     }
 
     // Projectile-vs-Projectile collisions (Shells shatter Bananas and other Shells!)
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const a = this.projectiles[i];
-      if (!a || a.type === 'blue_shell') continue;
-      for (let j = i - 1; j >= 0; j--) {
-        const b = this.projectiles[j];
-        if (!b || b.type === 'blue_shell') continue;
-        if (a.type === 'banana' && b.type === 'banana') continue;
-        if (a.position.distanceToSquared(b.position) < 4.5) {
+    const collidedPairs = findProjectileCollisions(this.projectiles);
+    if (collidedPairs.length > 0) {
+      const toRemove: number[] = [];
+      for (const [i, j] of collidedPairs) {
+        const a = this.projectiles[i];
+        if (a) {
           events.push({ type: 'shield_block', isPlayer: false, position: a.position.clone(), color: 0xfacc15 });
-          this.removeProjectile(i);
-          this.removeProjectile(j);
-          i--;
-          break;
         }
+        toRemove.push(i, j);
+      }
+      toRemove.sort((a, b) => b - a);
+      for (const idx of toRemove) {
+        this.removeProjectile(idx);
       }
     }
 
@@ -835,13 +879,31 @@ export class ItemManager {
     const p = this.projectiles[index];
     if (!p) return;
     this.group.remove(p.mesh);
+    disposeObjectTree(p.mesh);
     this.projectiles.splice(index, 1);
   }
 
   public dispose() {
-    this.group.parent?.remove(this.group);
-    this.orbitVisuals.forEach((v) => v.meshes.forEach((m) => this.group.remove(m)));
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      this.removeProjectile(i);
+    }
+    for (const sw of this.shockwaves) {
+      this.group.remove(sw.mesh);
+      sw.mesh.geometry.dispose();
+      (sw.mesh.material as THREE.Material).dispose();
+    }
+    this.shockwaves.length = 0;
+    this.orbitVisuals.forEach((v) =>
+      v.meshes.forEach((m) => {
+        this.group.remove(m);
+        disposeObjectTree(m);
+      }),
+    );
     this.orbitVisuals.clear();
+    for (const box of this.boxes) {
+      disposeObjectTree(box.mesh);
+    }
+    this.group.parent?.remove(this.group);
     this.disposables.forEach((d) => d.dispose());
   }
 }
