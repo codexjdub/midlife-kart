@@ -101,15 +101,18 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
   const skyTop =
     theme === 'bowsers_castle' ? '#1e0506' :
     theme === 'rainbow_road' ? '#050724' :
-    theme === 'koopa_beach' ? '#0284c7' : '#1565d8';
+    theme === 'koopa_beach' ? '#0284c7' :
+    theme === 'hoa_cul_de_sac' ? '#2482e0' : '#1565d8';
   const horizon =
     theme === 'bowsers_castle' ? '#f97316' :
     theme === 'rainbow_road' ? '#c084fc' :
-    theme === 'koopa_beach' ? '#bae6fd' : '#d8f0ff';
+    theme === 'koopa_beach' ? '#bae6fd' :
+    theme === 'hoa_cul_de_sac' ? '#e8f6ff' : '#d8f0ff';
   const ground =
     theme === 'bowsers_castle' ? '#7c2d12' :
     theme === 'rainbow_road' ? '#1e1b4b' :
-    theme === 'koopa_beach' ? '#0891b2' : '#1e293b';
+    theme === 'koopa_beach' ? '#0891b2' :
+    theme === 'hoa_cul_de_sac' ? '#2e6b2a' : '#1e293b';
 
   const sideFace = (withSun = false) =>
     makeFace((ctx) => {
@@ -160,14 +163,14 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
 
 /**
  * AAA Custom GLSL Atmospheric Sky Dome:
- * - Mario Circuit / Koopa Beach: Vivid Rayleigh/Mie gradient, radiant sun + warm lens halo,
+ * - Mario Circuit / Koopa Beach / HOA Cul-de-Sac: Vivid Rayleigh/Mie gradient, radiant sun + warm lens halo,
  *   multi-layer cirrus wisps & directionally sun-lit volumetric cumulus clouds!
  * - Bowser's Castle: Swirling molten-lit volcanic ash clouds + periodic volcanic sky lightning!
  * - Rainbow Road: Deep space Milky Way + flowing iridescent Aurora Borealis nebulae + pinpoint twinkling stars!
  */
 export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMaterial {
   const mode =
-    theme === 'mario_circuit' ? 0 :
+    theme === 'mario_circuit' || theme === 'hoa_cul_de_sac' ? 0 :
     theme === 'koopa_beach' ? 1 :
     theme === 'bowsers_castle' ? 2 : 3;
 
@@ -571,13 +574,15 @@ export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
  * Eliminates texture tiling completely via harmonic noise scales, blends sunlit cliff rock strata
  * onto steep hills, adds wet shoreline sheen on beaches, and drifts soft cloud shadows across the valley!
  */
-export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beach'): THREE.ShaderMaterial {
-  const isBeach = theme === 'koopa_beach';
+export function createTerrainShaderMaterial(
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac',
+): THREE.ShaderMaterial {
+  const mode = theme === 'koopa_beach' ? 1.0 : theme === 'hoa_cul_de_sac' ? 2.0 : 0.0;
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uNoiseTex: { value: getSharedNoiseTexture() },
-      uIsBeach: { value: isBeach ? 1.0 : 0.0 },
+      uTerrainMode: { value: mode },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -592,7 +597,7 @@ export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beac
     fragmentShader: `
       uniform float uTime;
       uniform sampler2D uNoiseTex;
-      uniform float uIsBeach;
+      uniform float uTerrainMode;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
 
@@ -605,10 +610,10 @@ export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beac
         vec4 nMacro = texture2D(uNoiseTex, vWorldPos.xz * 0.0042);
         vec4 nMicro = texture2D(uNoiseTex, vWorldPos.xz * 0.036 + nMacro.rg * 0.14);
         vec4 nCloud = texture2D(uNoiseTex, vWorldPos.xz * 0.0018 + vec2(uTime * 0.009, uTime * 0.004));
-        float cloudShadow = mix(1.0, 0.78, smoothstep(0.48, 0.76, nCloud.r));
+        float cloudShadow = mix(1.0, 0.80, smoothstep(0.48, 0.76, nCloud.r));
 
         vec3 baseCol;
-        if (uIsBeach < 0.5) {
+        if (uTerrainMode < 0.5) {
           // Mario Circuit: sunlit emerald meadows -> clover ridges -> striated warm sandstone cliff faces!
           float elev = clamp(vWorldPos.y / 55.0, 0.0, 1.0);
           float slope = smoothstep(0.025, 0.125, 1.0 - nrm.y);
@@ -627,7 +632,7 @@ export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beac
           vec3 cliffCol = mix(rockA, rockB, strata * 0.65 + nMicro.r * 0.35);
 
           baseCol = mix(grass, cliffCol, slope);
-        } else {
+        } else if (uTerrainMode < 1.5) {
           // Koopa Beach: wet shoreline sand -> sunlit cream wind-rippled dunes -> coastal bluff grass!
           float ripple = sin(vWorldPos.x * 0.65 + vWorldPos.z * 0.4 + nMacro.r * 5.0) * 0.5 + 0.5;
           vec3 wetSand = vec3(0.58, 0.48, 0.34);
@@ -639,6 +644,22 @@ export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beac
           sand += (nMicro.b - 0.5) * 0.05;
           float bluffGrass = smoothstep(3.2, 6.0, vWorldPos.y) * smoothstep(0.35, 0.65, nMacro.g);
           baseCol = mix(sand, vec3(0.24, 0.62, 0.22), bluffGrass * 0.72);
+        } else {
+          // HOA Cul-de-Sac: obsessively manicured alternating light/dark mowed suburban lawn stripes!
+          float stripeWave = smoothstep(-0.18, 0.18, sin((vWorldPos.x * 0.72 + vWorldPos.z * 0.68) * 0.36));
+          float crossStripe = smoothstep(-0.18, 0.18, sin((vWorldPos.x * -0.68 + vWorldPos.z * 0.72) * 0.36));
+          // Different yard parcels mow in perpendicular directions!
+          float yardFlip = step(0.5, fract(floor(vWorldPos.x / 72.0) * 0.37 + floor(vWorldPos.z / 72.0) * 0.63));
+          float mowedStripe = mix(stripeWave, crossStripe, yardFlip);
+          vec3 darkTurf = vec3(0.14, 0.50, 0.16);
+          vec3 brightTurf = vec3(0.31, 0.72, 0.22);
+          vec3 lawn = mix(darkTurf, brightTurf, mowedStripe);
+          // Subtle sprinkler dampness & grass blade speckle
+          lawn = mix(lawn, vec3(0.22, 0.60, 0.19), nMacro.g * 0.22);
+          lawn += (nMicro.b - 0.5) * vec3(0.06, 0.09, 0.04);
+          // Soft distant tree-line foothills
+          float hillFade = smoothstep(8.0, 32.0, vWorldPos.y);
+          baseCol = mix(lawn, vec3(0.18, 0.44, 0.18), hillFade * 0.55);
         }
 
         // Crisp Nintendo hemisphere + sun lighting + drifting cloud shadows
@@ -648,7 +669,9 @@ export function createTerrainShaderMaterial(theme: 'mario_circuit' | 'koopa_beac
         // Atmospheric distance fog matching the track sky
         float camDist = length(cameraPosition - vWorldPos);
         float fogAmt = smoothstep(230.0, 920.0, camDist);
-        vec3 fogCol = uIsBeach > 0.5 ? vec3(0.68, 0.90, 1.0) : vec3(0.58, 0.84, 0.99);
+        vec3 fogCol = uTerrainMode > 1.5
+          ? vec3(0.78, 0.91, 1.0)
+          : (uTerrainMode > 0.5 ? vec3(0.68, 0.90, 1.0) : vec3(0.58, 0.84, 0.99));
         lit = mix(lit, fogCol, fogAmt);
 
         gl_FragColor = vec4(lit, 1.0);

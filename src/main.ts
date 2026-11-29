@@ -231,6 +231,7 @@ if (enableDebugHooks) {
     triggerBoost: (duration = 2.0, strength = 1.45) => engine.debugTriggerBoost(duration, strength),
     forceTouchUI: (active: boolean) => hud.setForceTouchUI(active),
     setupAIShieldTest: () => engine.debugSetupAIShieldTest(),
+    unlockAudio: () => engine.audio.unlock(),
     getState: () => engine.debugGetState(),
   };
 }

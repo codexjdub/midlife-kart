@@ -99,7 +99,50 @@ const TRACK_MELODIES: Record<TrackTheme, TrackMusicDef> = {
       130.81, 196.0, 130.81, 196.0, 146.83, 220.0, 196.0, 246.94,
     ],
   },
+  hoa_cul_de_sac: {
+    tempo: 148,
+    leadWave: 'triangle',
+    cutoff: 2450,
+    decay: 0.15,
+    lead: [
+      440.0, 0, 554.37, 659.25, 0, 739.99, 659.25, 554.37,
+      587.33, 0, 659.25, 739.99, 880.0, 0, 739.99, 0,
+      659.25, 739.99, 880.0, 0, 987.77, 880.0, 739.99, 659.25,
+      554.37, 659.25, 587.33, 493.88, 440.0, 0, 0, 0,
+    ],
+    harmony: [
+      277.18, 0, 329.63, 440.0, 0, 493.88, 440.0, 329.63,
+      369.99, 0, 440.0, 493.88, 554.37, 0, 493.88, 0,
+      440.0, 493.88, 554.37, 0, 659.25, 554.37, 493.88, 440.0,
+      329.63, 440.0, 369.99, 329.63, 277.18, 0, 0, 0,
+    ],
+    bass: [
+      110.0, 164.81, 110.0, 164.81, 146.83, 220.0, 146.83, 220.0,
+      164.81, 246.94, 164.81, 246.94, 146.83, 164.81, 110.0, 164.81,
+    ],
+  },
 };
+
+const CC0_SFX_KEYS = [
+  'coin',
+  'boost',
+  'hit',
+  'squish',
+  'shield_block',
+  'hop',
+  'shell_throw',
+  'slip',
+  'item_tick',
+  'item_ready',
+  'countdown',
+  'countdown_go',
+  'finish_crowd',
+  'lightning',
+  'horn',
+  'splash',
+] as const;
+
+type SfxKey = (typeof CC0_SFX_KEYS)[number];
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -108,6 +151,8 @@ export class AudioEngine {
   private sfxGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private sfxBuffers = new Map<SfxKey, AudioBuffer>();
+  private sfxPreloadStarted = false;
   private muted = false;
   private musicVol = 0.85;
   private sfxVol = 0.9;
@@ -146,10 +191,71 @@ export class AudioEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    if (!this.sfxPreloadStarted) {
+      this.preloadSfxPack();
+    }
+  }
+
+  public preloadSfxPack() {
+    if (this.sfxPreloadStarted || !this.ctx) return;
+    this.sfxPreloadStarted = true;
+    const ctx = this.ctx;
+    for (const key of CC0_SFX_KEYS) {
+      fetch(`./sfx/${key}.wav`)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.sfxBuffers.set(key, decoded);
+        })
+        .catch(() => {
+          // Graceful fallback to procedural Web Audio synth if any sample is unavailable
+        });
+    }
+  }
+
+  public getLoadedSfxCount(): number {
+    return this.sfxBuffers.size;
   }
 
   public isUnlocked(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  private playSample(
+    key: SfxKey,
+    vol: number,
+    opts?: { rate?: number; rateJitter?: number; delay?: number; reverb?: number },
+  ): boolean {
+    if (!this.ctx || !this.sfxGain || this.muted || this.ctx.state !== 'running') return false;
+    const buf = this.sfxBuffers.get(key);
+    if (!buf) return false;
+
+    const start = this.ctx.currentTime + (opts?.delay ?? 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const jitter = opts?.rateJitter ? (Math.random() * 2 - 1) * opts.rateJitter : 0;
+    src.playbackRate.setValueAtTime(Math.max(0.5, (opts?.rate ?? 1.0) + jitter), start);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, start);
+    src.connect(g);
+    g.connect(this.sfxGain);
+
+    let send: GainNode | null = null;
+    if (opts?.reverb && this.reverbSend) {
+      send = this.ctx.createGain();
+      send.gain.value = opts.reverb * this.sfxVol;
+      g.connect(send);
+      send.connect(this.reverbSend);
+    }
+
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+      send?.disconnect();
+    };
+    src.start(start);
+    return true;
   }
 
   public setMusicVolume(vol: number) {
@@ -665,6 +771,10 @@ export class AudioEngine {
         this.playBrassNote(leadFreq, themeData.decay * 1.05, 0.036, delay, 'music');
       } else if (this.bgmTheme === 'koopa_beach') {
         this.playBellNote(leadFreq, 0.16, 0.044, delay, 'music');
+      } else if (this.bgmTheme === 'hoa_cul_de_sac') {
+        // Cheerful Saturday-morning suburban brass + bright backyard whistle/marimba!
+        this.playBrassNote(leadFreq, themeData.decay * 0.95, 0.03, delay, 'music');
+        this.playBellNote(leadFreq * 2, 0.10, 0.022, delay, 'music');
       } else if (this.bgmTheme === 'bowsers_castle') {
         this.playSynthVoice(leadFreq, themeData.decay * 1.15, 'sawtooth', 0.032, { cutoff: 1450, attack: 0.01, reverb: 0.45, delay, bus: 'music' });
         this.playSynthVoice(leadFreq * 1.498, themeData.decay * 0.9, 'sawtooth', 0.018, { cutoff: 1200, attack: 0.012, reverb: 0.4, delay, bus: 'music' });
@@ -702,7 +812,7 @@ export class AudioEngine {
     }
   }
 
-  // ==================== PUNCHY, ICONIC MARIO KART SOUND EFFECTS ====================
+  // ==================== PUNCHY CC0-1.0 RECORDED + LAYERED SYNTH SOUND EFFECTS ====================
 
   public playCharacterBark(pitchScale = 1.0, mood: 'cheer' | 'hit' | 'overtake' | 'win' = 'cheer') {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
@@ -732,25 +842,29 @@ export class AudioEngine {
 
   public playCountdown(go: boolean) {
     if (go) {
-      this.playBrassNote(523.25, 0.46, 0.105);
-      this.playBrassNote(659.25, 0.46, 0.095);
-      this.playBrassNote(783.99, 0.48, 0.105);
-      this.playBellNote(1046.5, 0.54, 0.115);
-      this.playNoiseBurst(0.32, 0.075, 'bandpass', 620, { freqEnd: 2600, q: 1.4, reverb: 0.35 });
-      this.playNoiseBurst(0.75, 0.045, 'bandpass', 1100, { freqEnd: 1650, q: 0.9, reverb: 0.65, delay: 0.05 });
+      this.playSample('countdown_go', 0.34, { reverb: 0.28 });
+      this.playBrassNote(523.25, 0.46, 0.095);
+      this.playBrassNote(659.25, 0.46, 0.085);
+      this.playBrassNote(783.99, 0.48, 0.095);
+      this.playBellNote(1046.5, 0.54, 0.095);
     } else {
-      this.playBellNote(440, 0.22, 0.10);
-      this.playSynthVoice(220, 0.20, 'triangle', 0.075, { cutoff: 900, attack: 0.008 });
+      const played = this.playSample('countdown', 0.32, { rate: 0.96, reverb: 0.2 });
+      if (!played) {
+        this.playBellNote(440, 0.22, 0.10);
+      }
+      this.playSynthVoice(220, 0.20, 'triangle', 0.06, { cutoff: 900, attack: 0.008 });
     }
   }
 
   public playBoost() {
-    // Punchy sub-bass thump + sweeping jet-whoosh + blowoff-valve hiss + harmonic surge
-    this.playSynthVoice(142, 0.19, 'sine', 0.155, { slideTo: 48, cutoff: 310, attack: 0.003 });
-    this.playNoiseBurst(0.42, 0.125, 'bandpass', 380, { freqEnd: 3900, q: 2.1, reverb: 0.38 });
-    this.playNoiseBurst(0.16, 0.052, 'highpass', 4600, { delay: 0.26, reverb: 0.25 });
-    this.playSynthVoice(330, 0.32, 'sawtooth', 0.072, { slideTo: 660, cutoff: 2300, attack: 0.012, reverb: 0.3 });
-    this.playSynthVoice(495, 0.32, 'triangle', 0.062, { slideTo: 990, cutoff: 2900, attack: 0.012, reverb: 0.35 });
+    // CC0 fast turbo whoosh layered with sub-bass punch & rising harmonic surge!
+    const played = this.playSample('boost', 0.36, { rateJitter: 0.06, reverb: 0.25 });
+    this.playSynthVoice(142, 0.19, 'sine', 0.145, { slideTo: 48, cutoff: 310, attack: 0.003 });
+    if (!played) {
+      this.playNoiseBurst(0.42, 0.125, 'bandpass', 380, { freqEnd: 3900, q: 2.1, reverb: 0.38 });
+    }
+    this.playSynthVoice(330, 0.30, 'sawtooth', 0.06, { slideTo: 660, cutoff: 2300, attack: 0.012, reverb: 0.25 });
+    this.playSynthVoice(495, 0.30, 'triangle', 0.052, { slideTo: 990, cutoff: 2900, attack: 0.012, reverb: 0.3 });
   }
 
   public playDriftTier(tier: number) {
@@ -778,79 +892,114 @@ export class AudioEngine {
   }
 
   public playSlipstream() {
-    this.playNoiseBurst(0.42, 0.095, 'bandpass', 500, { freqEnd: 2800, q: 2.2, reverb: 0.4 });
+    this.playSample('boost', 0.26, { rate: 1.18, reverb: 0.35 });
     this.playSynthVoice(392, 0.36, 'sine', 0.075, { slideTo: 784, cutoff: 3000, attack: 0.02, reverb: 0.45 });
   }
 
   public playSuperHorn() {
-    this.playSynthVoice(110, 0.48, 'sine', 0.18, { slideTo: 48, cutoff: 260, attack: 0.004 });
-    this.playBrassNote(261.63, 0.48, 0.13);
-    this.playBrassNote(329.63, 0.48, 0.11);
-    this.playBrassNote(392.0, 0.48, 0.11);
-    this.playNoiseBurst(0.35, 0.09, 'bandpass', 1400, { freqEnd: 420, q: 1.5, reverb: 0.5 });
+    this.playSample('horn', 0.42, { reverb: 0.35 });
+    this.playBrassNote(261.63, 0.48, 0.12);
+    this.playBrassNote(329.63, 0.48, 0.105);
+    this.playBrassNote(392.0, 0.48, 0.105);
   }
 
   public playBulletBill() {
-    this.playSynthVoice(150, 0.55, 'sine', 0.18, { slideTo: 44, cutoff: 320, attack: 0.005 });
-    this.playNoiseBurst(0.65, 0.15, 'lowpass', 2200, { freqEnd: 480, reverb: 0.45 });
-    this.playSynthVoice(190, 0.55, 'sawtooth', 0.09, { slideTo: 520, cutoff: 1600, attack: 0.02 });
+    this.playSample('horn', 0.36, { rate: 0.82, reverb: 0.32 });
+    this.playNoiseBurst(0.65, 0.13, 'lowpass', 2200, { freqEnd: 480, reverb: 0.42 });
+    this.playSynthVoice(190, 0.55, 'sawtooth', 0.085, { slideTo: 520, cutoff: 1600, attack: 0.02 });
   }
 
   public playShieldBlock() {
-    this.playBellNote(1180, 0.14, 0.10);
-    this.playSynthVoice(720, 0.12, 'triangle', 0.09, { slideTo: 340, cutoff: 2400 });
-    this.playNoiseBurst(0.08, 0.07, 'bandpass', 2600, { q: 2.5 });
+    const played = this.playSample('shield_block', 0.38, { rate: 1.12, rateJitter: 0.07, reverb: 0.25 });
+    if (!played) {
+      this.playBellNote(1180, 0.14, 0.10);
+      this.playSynthVoice(720, 0.12, 'triangle', 0.09, { slideTo: 340, cutoff: 2400 });
+      this.playNoiseBurst(0.08, 0.07, 'bandpass', 2600, { q: 2.5 });
+    }
   }
 
   public playSquish() {
-    this.playSynthVoice(190, 0.24, 'triangle', 0.15, { slideTo: 48, cutoff: 620, attack: 0.004 });
-    this.playNoiseBurst(0.14, 0.07, 'lowpass', 720, { freqEnd: 180 });
+    const played = this.playSample('squish', 0.42, { rate: 0.88, rateJitter: 0.06 });
+    this.playSynthVoice(190, 0.24, 'triangle', 0.13, { slideTo: 48, cutoff: 620, attack: 0.004 });
+    if (!played) {
+      this.playNoiseBurst(0.14, 0.07, 'lowpass', 720, { freqEnd: 180 });
+    }
   }
 
   public playHop() {
-    this.playSynthVoice(165, 0.085, 'sine', 0.11, { slideTo: 370, cutoff: 1400, attack: 0.004 });
-    this.playNoiseBurst(0.045, 0.04, 'bandpass', 1100, { freqEnd: 1900, q: 2.0 });
+    const played = this.playSample('hop', 0.32, { rate: 1.05, rateJitter: 0.08 });
+    if (!played) {
+      this.playSynthVoice(165, 0.085, 'sine', 0.11, { slideTo: 370, cutoff: 1400, attack: 0.004 });
+      this.playNoiseBurst(0.045, 0.04, 'bandpass', 1100, { freqEnd: 1900, q: 2.0 });
+    }
   }
 
   public playCoin() {
-    this.playBellNote(987.77, 0.11, 0.095, 0);
-    this.playBellNote(1318.51, 0.28, 0.105, 0.068);
+    const played = this.playSample('coin', 0.32, { rate: 1.08, rateJitter: 0.05, reverb: 0.22 });
+    // Iconic bright two-note coin sparkle layered over the real metallic coin clink!
+    this.playBellNote(987.77, 0.10, played ? 0.055 : 0.095, 0);
+    this.playBellNote(1318.51, 0.24, played ? 0.065 : 0.105, 0.065);
   }
 
   public playItemTick() {
-    const pitches = [587.33, 659.25, 783.99, 880.0, 987.77];
-    const f = pitches[Math.floor(Math.random() * pitches.length)];
-    this.playSynthVoice(f, 0.055, 'triangle', 0.06, { cutoff: 2200, attack: 0.003 });
+    const played = this.playSample('item_tick', 0.28, { rate: 0.92 + Math.random() * 0.28 });
+    if (!played) {
+      const pitches = [587.33, 659.25, 783.99, 880.0, 987.77];
+      const f = pitches[Math.floor(Math.random() * pitches.length)];
+      this.playSynthVoice(f, 0.055, 'triangle', 0.06, { cutoff: 2200, attack: 0.003 });
+    }
   }
 
   public playItemReady() {
-    this.playBellNote(659.25, 0.14, 0.085, 0);
-    this.playBellNote(987.77, 0.18, 0.09, 0.055);
-    this.playBellNote(1318.51, 0.26, 0.095, 0.11);
+    const played = this.playSample('item_ready', 0.32, { reverb: 0.22 });
+    if (!played) {
+      this.playBellNote(659.25, 0.14, 0.085, 0);
+      this.playBellNote(987.77, 0.18, 0.09, 0.055);
+      this.playBellNote(1318.51, 0.26, 0.095, 0.11);
+    }
   }
 
   public playShellThrow() {
-    this.playSynthVoice(280, 0.11, 'triangle', 0.11, { slideTo: 110, cutoff: 1200, attack: 0.003 });
-    this.playNoiseBurst(0.14, 0.085, 'bandpass', 1600, { freqEnd: 460, q: 1.8 });
+    const played = this.playSample('shell_throw', 0.36, { rateJitter: 0.08 });
+    if (!played) {
+      this.playSynthVoice(280, 0.11, 'triangle', 0.11, { slideTo: 110, cutoff: 1200, attack: 0.003 });
+      this.playNoiseBurst(0.14, 0.085, 'bandpass', 1600, { freqEnd: 460, q: 1.8 });
+    }
   }
 
   public playHit() {
-    // Layered physical impact: deep sub thump + sharp chassis crunch + debris rattle!
-    this.playSynthVoice(145, 0.34, 'sine', 0.22, { slideTo: 28, cutoff: 300, attack: 0.002 });
-    this.playNoiseBurst(0.16, 0.18, 'bandpass', 1850, { freqEnd: 380, q: 1.6, reverb: 0.35 });
-    this.playNoiseBurst(0.34, 0.14, 'lowpass', 1200, { freqEnd: 150, delay: 0.02, reverb: 0.45 });
-    this.playSynthVoice(260, 0.16, 'sawtooth', 0.09, { slideTo: 58, cutoff: 820, attack: 0.003 });
+    // CC0 cinematic slam impact layered with tight sub-punch!
+    const played = this.playSample('hit', 0.44, { rateJitter: 0.07, reverb: 0.28 });
+    this.playSynthVoice(145, 0.30, 'sine', 0.18, { slideTo: 28, cutoff: 300, attack: 0.002 });
+    if (!played) {
+      this.playNoiseBurst(0.16, 0.18, 'bandpass', 1850, { freqEnd: 380, q: 1.6, reverb: 0.35 });
+      this.playNoiseBurst(0.34, 0.14, 'lowpass', 1200, { freqEnd: 150, delay: 0.02, reverb: 0.45 });
+      this.playSynthVoice(260, 0.16, 'sawtooth', 0.09, { slideTo: 58, cutoff: 820, attack: 0.003 });
+    }
   }
 
   public playSlip() {
-    this.playSynthVoice(920, 0.28, 'sine', 0.10, { slideTo: 240, cutoff: 3000, attack: 0.006, reverb: 0.3 });
-    this.playSynthVoice(1380, 0.20, 'triangle', 0.04, { slideTo: 360, cutoff: 3000, attack: 0.006 });
+    const played = this.playSample('slip', 0.36, { rateJitter: 0.06, reverb: 0.22 });
+    if (!played) {
+      this.playSynthVoice(920, 0.28, 'sine', 0.10, { slideTo: 240, cutoff: 3000, attack: 0.006, reverb: 0.3 });
+      this.playSynthVoice(1380, 0.20, 'triangle', 0.04, { slideTo: 360, cutoff: 3000, attack: 0.006 });
+    }
+  }
+
+  public playSplash() {
+    const played = this.playSample('splash', 0.30, { rate: 1.05, rateJitter: 0.1, reverb: 0.22 });
+    if (!played) {
+      this.playNoiseBurst(0.22, 0.09, 'bandpass', 1600, { freqEnd: 3400, q: 1.2, reverb: 0.3 });
+    }
   }
 
   public playLightning() {
-    this.playNoiseBurst(0.14, 0.16, 'highpass', 2400, { reverb: 0.5 });
-    this.playSynthVoice(180, 0.52, 'sine', 0.18, { slideTo: 36, cutoff: 260, attack: 0.005 });
-    this.playNoiseBurst(0.75, 0.16, 'lowpass', 950, { freqEnd: 120, delay: 0.06, reverb: 0.65 });
+    const played = this.playSample('lightning', 0.46, { reverb: 0.4 });
+    this.playSynthVoice(180, 0.52, 'sine', 0.16, { slideTo: 36, cutoff: 260, attack: 0.005 });
+    if (!played) {
+      this.playNoiseBurst(0.14, 0.16, 'highpass', 2400, { reverb: 0.5 });
+      this.playNoiseBurst(0.75, 0.16, 'lowpass', 950, { freqEnd: 120, delay: 0.06, reverb: 0.65 });
+    }
   }
 
   public playLap(isFinal: boolean) {
@@ -866,9 +1015,12 @@ export class AudioEngine {
   }
 
   public playFinish() {
-    // Celebratory brass & bell fanfare layered over a warm stadium crowd roar swell!
-    this.playNoiseBurst(1.65, 0.07, 'bandpass', 720, { freqEnd: 1680, q: 0.75, attack: 0.22, reverb: 0.72 });
-    this.playNoiseBurst(1.5, 0.045, 'bandpass', 1400, { freqEnd: 2400, q: 1.1, attack: 0.3, reverb: 0.68, delay: 0.08 });
+    // Celebratory brass & bell fanfare layered over genuine CC0 crowd applause!
+    const played = this.playSample('finish_crowd', 0.34, { reverb: 0.35 });
+    if (!played) {
+      this.playNoiseBurst(1.65, 0.07, 'bandpass', 720, { freqEnd: 1680, q: 0.75, attack: 0.22, reverb: 0.72 });
+      this.playNoiseBurst(1.5, 0.045, 'bandpass', 1400, { freqEnd: 2400, q: 1.1, attack: 0.3, reverb: 0.68, delay: 0.08 });
+    }
 
     const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
     notes.forEach((n, idx) => {

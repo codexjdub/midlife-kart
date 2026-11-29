@@ -35,6 +35,7 @@ export class Kart {
   public trickTimer = 0;
   public landingSquashTimer = 0;
   public landingSquashAmp = 0;
+  private sprinklerCooldown = 0;
 
   // Drafting / Slipstream
   public slipstreamCharge = 0;
@@ -592,6 +593,33 @@ export class Kart {
       const dz = this.position.z - th.basePos.z;
       if (dx * dx + dz * dz < th.radius * th.radius && Math.abs(this.position.y - th.basePos.y) < 4.5) {
         this.triggerSquish(1.75);
+      }
+    }
+
+    // HOA Cul-de-Sac Rogue Patrolling Riding Lawnmower Collision!
+    for (const mw of builtTrack.mowers) {
+      const dx = this.position.x - mw.position.x;
+      const dz = this.position.z - mw.position.z;
+      const minD = mw.radius + 1.15;
+      if (dx * dx + dz * dz < minD * minD && Math.abs(this.position.y - mw.position.y) < 3.0) {
+        if (!this.isInvincible() && this.invulnTimer <= 0 && this.towTimer <= 0) {
+          this.triggerSpinout(1.05, true);
+          this.events.push('mower_hit');
+        }
+      }
+    }
+
+    // HOA Cul-de-Sac Oscillating Lawn Sprinkler Spray Splash!
+    if (this.sprinklerCooldown > 0) this.sprinklerCooldown = Math.max(0, this.sprinklerCooldown - dt);
+    if (this.sprinklerCooldown <= 0 && builtTrack.sprinklers.length > 0 && this.isGrounded) {
+      for (const sp of builtTrack.sprinklers) {
+        const dx = this.position.x - sp.sprayPos.x;
+        const dz = this.position.z - sp.sprayPos.z;
+        if (dx * dx + dz * dz < sp.sprayRadius * sp.sprayRadius && Math.abs(this.position.y - sp.basePos.y) < 3.5) {
+          this.sprinklerCooldown = 0.75;
+          this.events.push('splash');
+          break;
+        }
       }
     }
 

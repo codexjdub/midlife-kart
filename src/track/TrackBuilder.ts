@@ -47,6 +47,29 @@ export interface ThwompInstance {
   radius: number;
 }
 
+export interface MowerInstance {
+  position: THREE.Vector3;
+  basePos: THREE.Vector3;
+  rightDir: THREE.Vector3;
+  tangentYaw: number;
+  halfWidth: number;
+  speed: number;
+  range: number;
+  phase: number;
+  radius: number;
+  mesh: THREE.Group;
+  wheels: THREE.Object3D[];
+}
+
+export interface SprinklerInstance {
+  basePos: THREE.Vector3;
+  inwardDir: THREE.Vector3;
+  sprayPos: THREE.Vector3;
+  sprayRadius: number;
+  phase: number;
+  droplets: THREE.Mesh[];
+}
+
 export interface LakituRig {
   group: THREE.Group;
   lights: THREE.MeshStandardMaterial[];
@@ -59,6 +82,8 @@ export interface BuiltTrack {
   ramps: RampInstance[];
   coins: CoinInstance[];
   thwomps: ThwompInstance[];
+  mowers: MowerInstance[];
+  sprinklers: SprinklerInstance[];
   startLights: THREE.MeshStandardMaterial[];
   lakitu: LakituRig;
   spawnSpilledCoins: (origin: THREE.Vector3, groundY: number, count: number) => void;
@@ -599,6 +624,37 @@ function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
     for (let y = 40; y < 1024; y += 256) {
       ctx.fillRect(498, y, 28, 122);
     }
+  } else if (config.id === 'hoa_cul_de_sac') {
+    // Clean sunlit suburban asphalt street with double-yellow centerlines & concrete gutter edge!
+    ctx.fillStyle = '#424954';
+    ctx.fillRect(0, 0, 1024, 1024);
+
+    // Subtle concrete drainage gutter shading near sidewalk curbs
+    const gutL = ctx.createLinearGradient(0, 0, 88, 0);
+    gutL.addColorStop(0, 'rgba(203, 213, 225, 0.45)');
+    gutL.addColorStop(0.55, 'rgba(15, 23, 42, 0.22)');
+    gutL.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = gutL;
+    ctx.fillRect(0, 0, 88, 1024);
+    const gutR = ctx.createLinearGradient(936, 0, 1024, 0);
+    gutR.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    gutR.addColorStop(0.45, 'rgba(15, 23, 42, 0.22)');
+    gutR.addColorStop(1, 'rgba(203, 213, 225, 0.45)');
+    ctx.fillStyle = gutR;
+    ctx.fillRect(936, 0, 88, 1024);
+
+    for (let i = 0; i < 3600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    }
+    // Crisp white suburban bike-lane shoulder lines
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(46, 0, 16, 1024);
+    ctx.fillRect(962, 0, 16, 1024);
+    // Iconic suburban double-yellow centerline!
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(492, 0, 14, 1024);
+    ctx.fillRect(518, 0, 14, 1024);
   } else {
     // Realistic Mario Kart 8 weathered racing tarmac with aggregate grain, rubber grooves & edge AO!
     ctx.fillStyle = '#3d4550';
@@ -705,6 +761,38 @@ function createGuardRailTexture(theme: TrackConfig['id']): THREE.CanvasTexture {
     grad.addColorStop(1, '#38bdf8');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 128);
+  } else if (theme === 'hoa_cul_de_sac') {
+    // Classic crisp American White Picket Fence with horizontal rails & pointed slats!
+    ctx.clearRect(0, 0, 512, 128);
+    // Horizontal support rails
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 36, 512, 14);
+    ctx.fillRect(0, 94, 512, 14);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 48, 512, 3);
+    ctx.fillRect(0, 106, 512, 3);
+    // Pointed white vertical pickets
+    for (let x = 4; x < 512; x += 32) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(x + 11, 4);
+      ctx.lineTo(x + 22, 22);
+      ctx.lineTo(x + 22, 128);
+      ctx.lineTo(x, 128);
+      ctx.lineTo(x, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    // Sturdy corner fence posts every 256px
+    for (const px of [0, 256]) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(px, 0, 26, 128);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(px + 24, 0, 3, 128);
+    }
   } else {
     // Sleek FIA / Mario Kart 8 modern racing sponsor barrier!
     const bg = ctx.createLinearGradient(0, 0, 0, 128);
@@ -896,7 +984,7 @@ function createQBlockTexture(): THREE.CanvasTexture {
 
 function buildUndulatingTerrain(
   spline: TrackSpline,
-  theme: 'mario_circuit' | 'koopa_beach',
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac',
   disposables: { dispose: () => void }[],
 ): THREE.Mesh {
   const size = theme === 'koopa_beach' ? 680 : 1280;
@@ -909,9 +997,9 @@ function buildUndulatingTerrain(
   const tmpPt = new THREE.Vector3();
   const cCol = new THREE.Color();
 
-  // Offset terrain to surround the track center (110, 0, -10)
-  const centerX = 110;
-  const centerZ = -10;
+  // Offset terrain to surround the track center
+  const centerX = theme === 'hoa_cul_de_sac' ? 85 : 110;
+  const centerZ = theme === 'hoa_cul_de_sac' ? -45 : -10;
 
   for (let i = 0; i < pos.count; i++) {
     const wx = pos.getX(i) + centerX;
@@ -947,6 +1035,16 @@ function buildUndulatingTerrain(
       const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
       const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 260, 540) * 66;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.4, Math.max(0.5, hWave + 18 + rimRidge), hillBlend);
+      pos.setY(i, finalY);
+    } else if (theme === 'hoa_cul_de_sac') {
+      // Suburban neighborhood: flat manicured front lawns near houses, gently rolling distant green foothills!
+      const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
+      const yardBlend = THREE.MathUtils.smoothstep(dist, roadClearance + 36, roadClearance + 185);
+      const gentleRoll =
+        Math.sin(wx * 0.009 + 0.4) * Math.cos(wz * 0.009 - 0.2) * 10 +
+        Math.cos(wx * 0.018 - wz * 0.015) * 4;
+      const outerFoothill = THREE.MathUtils.smoothstep(distFromCenter, 290, 540) * 42;
+      const finalY = THREE.MathUtils.lerp(nearestY - 0.35, Math.max(0.2, gentleRoll + 6 + outerFoothill), yardBlend);
       pos.setY(i, finalY);
     } else {
       // Koopa Beach: warm sandy shoreline sloping smoothly right down into the turquoise ocean!
@@ -1236,8 +1334,8 @@ export function buildTrackScene(
   scene.fog = new THREE.Fog(config.fogColor, config.fogNear, config.fogFar);
 
   // 2. Real Sculpted 3D Undulating Terrain & GLSL Water / Lava!
-  if (config.id === 'mario_circuit') {
-    const terrain = buildUndulatingTerrain(spline, 'mario_circuit', disposables);
+  if (config.id === 'mario_circuit' || config.id === 'hoa_cul_de_sac') {
+    const terrain = buildUndulatingTerrain(spline, config.id, disposables);
     if (terrain.userData.shaderMat) shaderMaterials.push(terrain.userData.shaderMat);
     group.add(terrain);
   } else if (config.id === 'koopa_beach') {
@@ -1354,7 +1452,7 @@ export function buildTrackScene(
   rc.receiveShadow = true;
   group.add(lc, rc);
 
-  // 6. Continuous Sleek 3D Racing Guardrails (with open coastal posts + rope on Koopa Beach so the ocean shines!)
+  // 6. Continuous Sleek 3D Racing Guardrails (coastal posts on Koopa Beach, white picket fence on HOA Cul-de-Sac!)
   const railOffset = (hw: number) =>
     hw + (config.id === 'rainbow_road' ? 1.85 : config.id === 'bowsers_castle' ? 4.2 : config.offroadWidth * 0.54);
   if (config.id === 'koopa_beach') {
@@ -1384,20 +1482,22 @@ export function buildTrackScene(
   } else {
     const railTex = createGuardRailTexture(config.id);
     const isRainbow = config.id === 'rainbow_road';
+    const isPicket = config.id === 'hoa_cul_de_sac';
     const railMat = new THREE.MeshStandardMaterial({
       map: railTex,
-      roughness: isRainbow ? 0.15 : 0.35,
-      metalness: isRainbow ? 0.35 : 0.2,
+      roughness: isRainbow ? 0.15 : isPicket ? 0.55 : 0.35,
+      metalness: isRainbow ? 0.35 : isPicket ? 0.04 : 0.2,
       emissive: isRainbow ? 0x38bdf8 : 0x000000,
       emissiveMap: isRainbow ? railTex : null,
       emissiveIntensity: isRainbow ? 0.85 : 0,
       transparent: isRainbow,
+      alphaTest: isPicket ? 0.35 : 0,
       opacity: isRainbow ? 0.68 : 1.0,
       depthWrite: !isRainbow,
       side: THREE.DoubleSide,
     });
-    const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : 1.7;
-    const railRepeats = Math.round(spline.totalLength / 26);
+    const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : isPicket ? 1.65 : 1.7;
+    const railRepeats = Math.round(spline.totalLength / (isPicket ? 12 : 26));
     const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false);
     const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true);
     disposables.push(railTex, railMat, leftRailGeo, rightRailGeo);
@@ -1774,6 +1874,172 @@ export function buildTrackScene(
     }
   }
 
+  // 10b. HOA Cul-de-Sac Rogue Patrolling Riding Lawnmowers!
+  const mowers: MowerInstance[] = [];
+  if (config.mowers && config.mowers.length > 0) {
+    const tireGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.42, 12);
+    tireGeo.rotateZ(Math.PI / 2);
+    const frontTireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.34, 12);
+    frontTireGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.45, 10);
+    hubGeo.rotateZ(Math.PI / 2);
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.4 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.55 });
+    const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const warnMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const hoodGeo = new THREE.BoxGeometry(1.55, 0.95, 1.85);
+    const bodyGeo = new THREE.BoxGeometry(1.65, 0.55, 2.7);
+    const deckGeo = new THREE.BoxGeometry(2.35, 0.32, 1.55);
+    const seatBaseGeo = new THREE.BoxGeometry(1.1, 0.25, 0.95);
+    const seatBackGeo = new THREE.BoxGeometry(1.1, 0.95, 0.22);
+    const stemGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.0, 8);
+    const wheelRingGeo = new THREE.TorusGeometry(0.32, 0.06, 8, 14);
+    const lampGeo = new THREE.SphereGeometry(0.16, 8, 8);
+    const flagPoleGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6);
+    const flagGeo = new THREE.BoxGeometry(0.05, 0.55, 0.85);
+    disposables.push(
+      tireGeo, frontTireGeo, hubGeo, tireMat, hubMat, seatMat, deckMat, headLightMat, warnMat,
+      hoodGeo, bodyGeo, deckGeo, seatBaseGeo, seatBackGeo, stemGeo, wheelRingGeo, lampGeo, flagPoleGeo, flagGeo,
+    );
+
+    for (const md of config.mowers) {
+      const frame = spline.getFrameAtT(md.t);
+      const paintMat = new THREE.MeshPhongMaterial({
+        color: md.color,
+        specular: 0xffffff,
+        shininess: 110,
+        envMap: envMap ?? null,
+        reflectivity: 0.22,
+        combine: THREE.AddOperation,
+      });
+      disposables.push(paintMat);
+
+      const mGroup = new THREE.Group();
+      const chassis = new THREE.Mesh(bodyGeo, paintMat);
+      chassis.position.set(0, 0.72, 0);
+      chassis.castShadow = true;
+
+      const hood = new THREE.Mesh(hoodGeo, paintMat);
+      hood.position.set(0, 1.32, 0.72);
+      hood.castShadow = true;
+
+      const bladeDeck = new THREE.Mesh(deckGeo, deckMat);
+      bladeDeck.position.set(0, 0.36, 0.05);
+
+      const seatBase = new THREE.Mesh(seatBaseGeo, seatMat);
+      seatBase.position.set(0, 1.28, -0.78);
+      const seatBack = new THREE.Mesh(seatBackGeo, seatMat);
+      seatBack.position.set(0, 1.72, -1.2);
+      seatBack.rotation.x = -0.15;
+
+      const stem = new THREE.Mesh(stemGeo, seatMat);
+      stem.position.set(0, 1.55, -0.05);
+      stem.rotation.x = -0.35;
+      const steerWheel = new THREE.Mesh(wheelRingGeo, seatMat);
+      steerWheel.position.set(0, 1.98, -0.22);
+      steerWheel.rotation.x = Math.PI / 2 - 0.35;
+
+      // Dual bright headlights + tall red safety pennant flag so racers spot it easily!
+      const hlL = new THREE.Mesh(lampGeo, headLightMat);
+      hlL.position.set(-0.46, 1.42, 1.66);
+      const hlR = new THREE.Mesh(lampGeo, headLightMat);
+      hlR.position.set(0.46, 1.42, 1.66);
+      const fPole = new THREE.Mesh(flagPoleGeo, hubMat);
+      fPole.position.set(-0.68, 2.2, -1.25);
+      const flag = new THREE.Mesh(flagGeo, warnMat);
+      flag.position.set(-0.68, 3.05, -1.62);
+
+      mGroup.add(chassis, hood, bladeDeck, seatBase, seatBack, stem, steerWheel, hlL, hlR, fPole, flag);
+
+      const wheels: THREE.Object3D[] = [];
+      for (const [wx, wy, wz, rear] of [
+        [-1.02, 0.56, -0.92, true],
+        [1.02, 0.56, -0.92, true],
+        [-0.92, 0.4, 0.96, false],
+        [0.92, 0.4, 0.96, false],
+      ] as [number, number, number, boolean][]) {
+        const wPivot = new THREE.Group();
+        wPivot.position.set(wx, wy, wz);
+        const tMesh = new THREE.Mesh(rear ? tireGeo : frontTireGeo, tireMat);
+        const hMesh = new THREE.Mesh(hubGeo, hubMat);
+        wPivot.add(tMesh, hMesh);
+        mGroup.add(wPivot);
+        wheels.push(wPivot);
+      }
+
+      const initPos = frame.position.clone();
+      mGroup.position.copy(initPos);
+      mGroup.scale.setScalar(1.22);
+      group.add(mGroup);
+
+      mowers.push({
+        position: initPos.clone(),
+        basePos: frame.position.clone(),
+        rightDir: frame.right.clone(),
+        tangentYaw: Math.atan2(frame.tangent.x, frame.tangent.z),
+        halfWidth: frame.halfWidth,
+        speed: md.speed,
+        range: md.range,
+        phase: md.phase,
+        radius: 2.85,
+        mesh: mGroup,
+        wheels,
+      });
+    }
+  }
+
+  // 10c. HOA Cul-de-Sac Animated Oscillating Lawn Sprinklers spraying arching water fans!
+  const sprinklers: SprinklerInstance[] = [];
+  if (config.sprinklers && config.sprinklers.length > 0) {
+    const spBaseGeo = new THREE.BoxGeometry(1.15, 0.24, 0.72);
+    const spPipeGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.05, 8);
+    spPipeGeo.rotateZ(Math.PI / 2);
+    const spBaseMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 });
+    const spBrassMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.7 });
+    const dropGeo = new THREE.SphereGeometry(0.26, 8, 6);
+    const dropMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.85,
+    });
+    disposables.push(spBaseGeo, spPipeGeo, spBaseMat, spBrassMat, dropGeo, dropMat);
+
+    for (const sd of config.sprinklers) {
+      const frame = spline.getFrameAtT(sd.t);
+      const basePos = frame.position.clone().addScaledVector(frame.right, sd.side * (frame.halfWidth + 2.3));
+      const inwardDir = frame.right.clone().multiplyScalar(-sd.side);
+
+      const spGroup = new THREE.Group();
+      spGroup.position.set(basePos.x, basePos.y + 0.14, basePos.z);
+      spGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+      const base = new THREE.Mesh(spBaseGeo, spBaseMat);
+      const pipe = new THREE.Mesh(spPipeGeo, spBrassMat);
+      pipe.position.y = 0.24;
+      spGroup.add(base, pipe);
+      group.add(spGroup);
+
+      // 14 shimmering animated water beads forming 2 arching jet streams sweeping across the lane!
+      const droplets: THREE.Mesh[] = [];
+      for (let d = 0; d < 14; d++) {
+        const drop = new THREE.Mesh(dropGeo, dropMat);
+        drop.position.copy(basePos);
+        group.add(drop);
+        droplets.push(drop);
+      }
+
+      sprinklers.push({
+        basePos,
+        inwardDir,
+        sprayPos: basePos.clone().addScaledVector(inwardDir, 6.5),
+        sprayRadius: 4.2,
+        phase: sd.phase,
+        droplets,
+      });
+    }
+  }
+
   // 11. Embossed Mirror-Gleaming Gold Mario Coins (raised rim + vertical slot + CubeTexture sheen!)
   const coins: CoinInstance[] = [];
   const coinFaceCanvas = document.createElement('canvas');
@@ -1887,6 +2153,8 @@ export function buildTrackScene(
     ramps,
     coins,
     thwomps,
+    mowers,
+    sprinklers,
     startLights,
     lakitu,
     spawnSpilledCoins,
@@ -1985,6 +2253,47 @@ export function buildTrackScene(
         }
         th.currentY = th.basePos.y + heightOffset;
         th.mesh.position.set(th.basePos.x + shakeX, th.currentY, th.basePos.z);
+      }
+
+      // Rogue Patrolling Riding Lawnmowers (HOA Cul-de-Sac)
+      for (const mw of mowers) {
+        const arg = time * mw.speed + mw.phase;
+        const lat = Math.sin(arg) * mw.range * mw.halfWidth;
+        const velSign = Math.cos(arg) >= 0 ? 1 : -1;
+        mw.position.copy(mw.basePos).addScaledVector(mw.rightDir, lat);
+        mw.mesh.position.set(mw.position.x, mw.position.y + Math.abs(Math.sin(time * 24 + mw.phase)) * 0.06, mw.position.z);
+        // Face across the road in the current patrol direction
+        const dirX = mw.rightDir.x * velSign;
+        const dirZ = mw.rightDir.z * velSign;
+        mw.mesh.rotation.y = Math.atan2(dirX, dirZ);
+        for (const w of mw.wheels) {
+          w.rotation.x += dt * 7.5;
+        }
+      }
+
+      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac)
+      for (const sp of sprinklers) {
+        // Oscillating spray reach sweeps smoothly between 3.5 and 11.5 units across the asphalt!
+        const sweep = 0.5 + 0.5 * Math.sin(time * 1.9 + sp.phase);
+        const reach = 4.0 + sweep * 7.5;
+        const apexH = 3.2 + (1 - sweep * 0.35) * 2.2;
+        sp.sprayPos.copy(sp.basePos).addScaledVector(sp.inwardDir, reach);
+        const count = sp.droplets.length;
+        for (let i = 0; i < count; i++) {
+          const jetIdx = i % 2; // two slightly offset streams for a fan look
+          const u = ((i / count) + time * 1.65 + sp.phase * 0.13) % 1;
+          const dist = u * reach;
+          const yArc = 0.45 + Math.sin(u * Math.PI) * apexH;
+          const sideFan = (jetIdx === 0 ? -0.9 : 0.9) * u;
+          const drop = sp.droplets[i];
+          drop.position.set(
+            sp.basePos.x + sp.inwardDir.x * dist - sp.inwardDir.z * sideFan,
+            sp.basePos.y + yArc,
+            sp.basePos.z + sp.inwardDir.z * dist + sp.inwardDir.x * sideFan,
+          );
+          const sc = 0.72 + Math.sin(u * Math.PI) * 0.65;
+          drop.scale.setScalar(sc);
+        }
       }
 
       for (const p of animatedProps) p.rotation.z += dt * 0.55;
@@ -2980,6 +3289,393 @@ function buildTrackScenery(
       }
       group.add(star);
       animatedProps.push(star);
+    }
+  } else if (theme === 'hoa_cul_de_sac') {
+    // 1. Iconic Cul-de-Sac Landscaped Monument Island ("SHADY PINES HOA • EST. 1984")!
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0xa64432, roughness: 0.82 });
+    const stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+    const hedgeMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+    const flowerMatA = new THREE.MeshLambertMaterial({ color: 0xf43f5e });
+    const flowerMatB = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+    const lampGlobeMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.35 });
+    const flamingoLegMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.6 });
+    disposables.push(
+      brickMat, stoneTrimMat, hedgeMat, flowerMatA, flowerMatB,
+      lampPostMat, lampGlobeMat, pinkMat, flamingoLegMat,
+    );
+
+    const makeHoaSignTex = (topLine: string, mainLine: string, accent: string) => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#fefce8';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(12, 12, 488, 232);
+      ctx.fillStyle = accent;
+      ctx.fillRect(22, 22, 468, 66);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 34px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(topLine, 256, 56, 440);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 50px system-ui, sans-serif';
+      ctx.fillText(mainLine, 256, 162, 446);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const makeFlamingo = () => {
+      const fg = new THREE.Group();
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.05, 6), flamingoLegMat);
+      leg.position.y = 0.52;
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), pinkMat);
+      body.scale.set(0.85, 0.72, 1.35);
+      body.position.set(0, 1.05, 0);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.72, 8), pinkMat);
+      neck.position.set(0, 1.45, 0.34);
+      neck.rotation.x = 0.25;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), pinkMat);
+      head.position.set(0, 1.8, 0.44);
+      fg.add(leg, body, neck, head);
+      return fg;
+    };
+
+    // Cul-de-Sac Center Monument Island inside the north turnaround loop
+    const island = new THREE.Group();
+    island.position.set(44, 2.2, -226);
+    const planter = new THREE.Mesh(new THREE.CylinderGeometry(20, 21.5, 1.8, 24), brickMat);
+    planter.position.y = 0.9;
+    const planterCap = new THREE.Mesh(new THREE.TorusGeometry(20.4, 0.55, 8, 28), stoneTrimMat);
+    planterCap.rotation.x = Math.PI / 2;
+    planterCap.position.y = 1.85;
+    const islandTurf = new THREE.Mesh(new THREE.CylinderGeometry(19.5, 19.5, 0.4, 24), hedgeMat);
+    islandTurf.position.y = 1.75;
+    island.add(planter, planterCap, islandTurf);
+
+    // Brick Monument Wall + "SHADY PINES HOA" plaque facing oncoming racers
+    const monWall = new THREE.Mesh(new THREE.BoxGeometry(15.5, 5.4, 2.2), brickMat);
+    monWall.position.set(0, 4.4, 0);
+    const monCap = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.65, 2.8), stoneTrimMat);
+    monCap.position.set(0, 7.3, 0);
+    const monTex = makeHoaSignTex('SHADY PINES HOA • EST. 1984', 'WELCOME NEIGHBORS!', '#15803d');
+    const monMat = new THREE.MeshStandardMaterial({ map: monTex, roughness: 0.35 });
+    const monPlaqueGeo = new THREE.PlaneGeometry(13.6, 4.1);
+    disposables.push(monTex, monMat, monPlaqueGeo);
+    const monFront = new THREE.Mesh(monPlaqueGeo, monMat);
+    monFront.position.set(0, 4.6, 1.15);
+    const monBack = new THREE.Mesh(monPlaqueGeo, monMat);
+    monBack.position.set(0, 4.6, -1.15);
+    monBack.rotation.y = Math.PI;
+    island.add(monWall, monCap, monFront, monBack);
+
+    // Ornamental bushes, flowerbeds, colonial lamp & lawn flamingos on the island
+    const bushGeo = new THREE.SphereGeometry(2.1, 10, 8);
+    const flowerGeo = new THREE.SphereGeometry(0.75, 8, 6);
+    disposables.push(bushGeo, flowerGeo);
+    for (let b = 0; b < 8; b++) {
+      const a = (b / 8) * Math.PI * 2;
+      const bush = new THREE.Mesh(bushGeo, hedgeMat);
+      bush.position.set(Math.cos(a) * 14.2, 2.7, Math.sin(a) * 14.2);
+      bush.scale.set(1.1, 0.85, 1.1);
+      island.add(bush);
+      const fl = new THREE.Mesh(flowerGeo, b % 2 === 0 ? flowerMatA : flowerMatB);
+      fl.position.set(Math.cos(a + 0.3) * 16.4, 2.3, Math.sin(a + 0.3) * 16.4);
+      island.add(fl);
+    }
+    for (const [fx, fz, rot] of [[-7.2, 8.5, 0.4], [6.8, 7.2, -0.6], [0.5, -10.5, 2.4]]) {
+      const flm = makeFlamingo();
+      flm.position.set(fx, 1.9, fz);
+      flm.rotation.y = rot;
+      flm.scale.setScalar(1.45);
+      island.add(flm);
+    }
+    group.add(island);
+
+    // 2. Comedic HOA Bylaw Signs right along visible corners & straightaways!
+    const bylawDefs: { t: number; side: -1 | 1; top: string; msg: string; accent: string }[] = [
+      { t: 0.065, side: -1, top: '⚠ HOA BYLAW #42', msg: 'GRASS MAX 3 INCHES!', accent: '#dc2626' },
+      { t: 0.22, side: 1, top: '🏡 SHADY PINES HOA', msg: 'HOA SPEED LIMIT 15', accent: '#1d4ed8' },
+      { t: 0.48, side: -1, top: '⚠ NOISE ORDINANCE', msg: 'NO SHELLS AFTER 9 PM', accent: '#b45309' },
+      { t: 0.80, side: 1, top: '🗑 REMINDER', msg: 'BINS IN BY 6:00 PM!', accent: '#15803d' },
+    ];
+    const bylawBoardGeo = new THREE.BoxGeometry(8.8, 4.4, 0.45);
+    const bylawPostGeo = new THREE.BoxGeometry(0.42, 6.2, 0.42);
+    const whiteWoodMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    disposables.push(bylawBoardGeo, bylawPostGeo, whiteWoodMat);
+
+    const bylawPositions: THREE.Vector3[] = [];
+    for (const bd of bylawDefs) {
+      const f = spline.getFrameAtT(bd.t);
+      const pos = f.position.clone().addScaledVector(f.right, bd.side * (f.halfWidth + 7.2));
+      bylawPositions.push(pos);
+      const tex = makeHoaSignTex(bd.top, bd.msg, bd.accent);
+      const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 });
+      disposables.push(tex, faceMat);
+      const signMats = [whiteWoodMat, whiteWoodMat, whiteWoodMat, whiteWoodMat, faceMat, faceMat];
+      const sg = new THREE.Group();
+      sg.position.set(pos.x, pos.y, pos.z);
+      sg.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + (bd.side > 0 ? -0.35 : 0.35);
+      const board = new THREE.Mesh(bylawBoardGeo, signMats);
+      board.position.y = 5.0;
+      const pL = new THREE.Mesh(bylawPostGeo, whiteWoodMat);
+      pL.position.set(-3.2, 3.0, 0);
+      const pR = new THREE.Mesh(bylawPostGeo, whiteWoodMat);
+      pR.position.set(3.2, 3.0, 0);
+      sg.add(board, pL, pR);
+      group.add(sg);
+    }
+
+    // 3. Charming 2-Story Suburban Houses, Mailboxes, Streetlamps, Flamingos & Maple Yard Trees!
+    // Crisp 4-pane colonial window texture with navy shutters & white cross mullions
+    const winCanvas = document.createElement('canvas');
+    winCanvas.width = 128;
+    winCanvas.height = 128;
+    const wctx = winCanvas.getContext('2d')!;
+    wctx.fillStyle = '#1e3a5f'; // colonial dark shutters on sides
+    wctx.fillRect(0, 0, 128, 128);
+    wctx.fillStyle = '#f8fafc'; // white window frame
+    wctx.fillRect(20, 8, 88, 112);
+    const glassGrad = wctx.createLinearGradient(26, 14, 102, 114);
+    glassGrad.addColorStop(0, '#1e40af');
+    glassGrad.addColorStop(0.55, '#38bdf8');
+    glassGrad.addColorStop(1, '#bae6fd');
+    wctx.fillStyle = glassGrad;
+    wctx.fillRect(26, 14, 76, 100);
+    // White cross-mullions + sill
+    wctx.fillStyle = '#ffffff';
+    wctx.fillRect(61, 14, 6, 100);
+    wctx.fillRect(26, 61, 76, 6);
+    wctx.fillRect(16, 114, 96, 10);
+    const winTex = new THREE.CanvasTexture(winCanvas);
+    winTex.colorSpace = THREE.SRGBColorSpace;
+
+    // Paneled suburban garage door texture with top transom windows!
+    const garCanvas = document.createElement('canvas');
+    garCanvas.width = 256;
+    garCanvas.height = 192;
+    const gctx = garCanvas.getContext('2d')!;
+    gctx.fillStyle = '#f1f5f9';
+    gctx.fillRect(0, 0, 256, 192);
+    gctx.strokeStyle = '#94a3b8';
+    gctx.lineWidth = 4;
+    for (let row = 0; row < 4; row++) {
+      const y = row * 48;
+      gctx.strokeRect(4, y + 4, 248, 40);
+      for (let col = 0; col < 4; col++) {
+        if (row === 0) {
+          gctx.fillStyle = '#334155';
+          gctx.fillRect(16 + col * 58, 12, 46, 22);
+        } else {
+          gctx.strokeStyle = '#cbd5e1';
+          gctx.strokeRect(16 + col * 58, y + 10, 46, 26);
+        }
+      }
+      gctx.strokeStyle = '#94a3b8';
+    }
+    const garTex = new THREE.CanvasTexture(garCanvas);
+    garTex.colorSpace = THREE.SRGBColorSpace;
+
+    const houseColors = [0xfef08a, 0xbfdbfe, 0xbbf7d0, 0xfde68a, 0xfecaca, 0xf1f5f9, 0xe9d5ff];
+    const roofColors = [0x334155, 0x7c2d12, 0x475569, 0x57534e];
+    const doorColors = [0xdc2626, 0x1d4ed8, 0x15803d, 0x92400e, 0x7c3aed];
+    const houseMats = houseColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 }));
+    const roofMats = roofColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
+    const doorMats = doorColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.48 }));
+    const winMat = new THREE.MeshStandardMaterial({ map: winTex, roughness: 0.28, metalness: 0.1 });
+    const garageMat = new THREE.MeshStandardMaterial({ map: garTex, roughness: 0.55 });
+    const drivewayMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+
+    const houseBaseGeo = new THREE.BoxGeometry(16, 9.6, 12.5);
+    const roofGeo = new THREE.ConeGeometry(12.2, 5.4, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    const chimneyGeo = new THREE.BoxGeometry(1.7, 4.2, 1.7);
+    const doorGeo = new THREE.BoxGeometry(2.1, 3.8, 0.25);
+    const winGeo = new THREE.BoxGeometry(3.1, 2.35, 0.24);
+    const garageGeo = new THREE.BoxGeometry(5.2, 3.8, 0.25);
+    const porchRoofGeo = new THREE.BoxGeometry(6.2, 0.42, 2.8);
+    const porchColGeo = new THREE.CylinderGeometry(0.18, 0.18, 3.8, 8);
+    const driveGeo = new THREE.BoxGeometry(5.8, 0.12, 11.5);
+
+    const mbPostGeo = new THREE.BoxGeometry(0.24, 2.1, 0.24);
+    const mbBoxGeo = new THREE.BoxGeometry(0.55, 0.52, 1.05);
+    const mbFlagGeo = new THREE.BoxGeometry(0.08, 0.42, 0.24);
+    const mbBoxMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.55 });
+    const mbRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const woodPostMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+
+    const barkTex = createBarkTexture(false);
+    const foliageTex = createFoliageTexture();
+    const treeTrunkGeo = new THREE.CylinderGeometry(0.52, 0.88, 5.2, 8);
+    const treeTrunkMat = new THREE.MeshLambertMaterial({ map: barkTex });
+    const canopyGeo = new THREE.SphereGeometry(3.8, 12, 10);
+    const treeMats = [
+      new THREE.MeshLambertMaterial({ map: foliageTex, color: 0x4ade80 }),
+      new THREE.MeshLambertMaterial({ map: foliageTex, color: 0x86efac }),
+      new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xfbbf24 }), // golden autumn maple!
+    ];
+
+    const lampPoleGeo = new THREE.CylinderGeometry(0.14, 0.22, 6.4, 8);
+    const lampGlobeGeo = new THREE.SphereGeometry(0.62, 10, 8);
+
+    disposables.push(
+      winTex, garTex,
+      ...houseMats, ...roofMats, ...doorMats, winMat, garageMat, drivewayMat,
+      houseBaseGeo, roofGeo, chimneyGeo, doorGeo, winGeo, garageGeo, porchRoofGeo, porchColGeo, driveGeo,
+      mbPostGeo, mbBoxGeo, mbFlagGeo, mbBoxMat, mbRedMat, woodPostMat,
+      barkTex, foliageTex, treeTrunkGeo, treeTrunkMat, canopyGeo, ...treeMats,
+      lampPoleGeo, lampGlobeGeo,
+    );
+
+    let houseCount = 0;
+    for (let i = 6; i < frames.length; i += 14) {
+      const f = frames[i];
+      for (const side of [-1, 1]) {
+        const houseDist = f.halfWidth + 27.5;
+        const hPos = f.position.clone().addScaledVector(f.right, side * houseDist);
+        const proj = spline.project(hPos);
+        // Never overlap any road segment or the cul-de-sac island!
+        if (Math.abs(proj.lateral) < proj.frame.halfWidth + 16) continue;
+        if (Math.hypot(hPos.x - 44, hPos.z + 226) < 34) continue;
+
+        const hGroup = new THREE.Group();
+        hGroup.position.set(hPos.x, hPos.y - 0.35, hPos.z);
+        // Face the front of the house cleanly toward the street!
+        const faceDir = f.right.clone().multiplyScalar(-side);
+        hGroup.rotation.y = Math.atan2(faceDir.x, faceDir.z);
+
+        const body = new THREE.Mesh(houseBaseGeo, houseMats[houseCount % houseMats.length]);
+        body.position.y = 4.8;
+        const roof = new THREE.Mesh(roofGeo, roofMats[houseCount % roofMats.length]);
+        roof.position.y = 12.2;
+        roof.scale.set(1.06, 1.0, 0.88);
+        const chimney = new THREE.Mesh(chimneyGeo, brickMat);
+        chimney.position.set(4.5, 13.0, -2.0);
+
+        const door = new THREE.Mesh(doorGeo, doorMats[houseCount % doorMats.length]);
+        door.position.set(-2.4, 2.0, 6.32);
+        const porchRoof = new THREE.Mesh(porchRoofGeo, whiteWoodMat);
+        porchRoof.position.set(-2.4, 4.3, 7.5);
+        const pc1 = new THREE.Mesh(porchColGeo, whiteWoodMat);
+        pc1.position.set(-5.0, 2.2, 8.6);
+        const pc2 = new THREE.Mesh(porchColGeo, whiteWoodMat);
+        pc2.position.set(0.2, 2.2, 8.6);
+        const porchGlow = makeGlowSprite(0xfef08a, 3.2, 0.65);
+        porchGlow.position.set(-2.4, 3.7, 7.1);
+
+        const garage = new THREE.Mesh(garageGeo, garageMat);
+        garage.position.set(4.1, 2.0, 6.32);
+        const driveway = new THREE.Mesh(driveGeo, drivewayMat);
+        driveway.position.set(4.1, 0.08, 12.0);
+
+        hGroup.add(body, roof, chimney, door, porchRoof, pc1, pc2, porchGlow, garage, driveway);
+
+        // Upstairs & downstairs shuttered 4-pane windows
+        for (const [wx, wy] of [[-4.8, 7.2], [0, 7.2], [4.8, 7.2], [-5.2, 2.8]]) {
+          const w = new THREE.Mesh(winGeo, winMat);
+          w.position.set(wx, wy, 6.32);
+          hGroup.add(w);
+        }
+
+        // Mailbox at curb edge of driveway
+        const mb = new THREE.Group();
+        mb.position.set(1.0, 0, 14.5);
+        const mp = new THREE.Mesh(mbPostGeo, woodPostMat);
+        mp.position.y = 1.05;
+        const mbox = new THREE.Mesh(mbBoxGeo, mbBoxMat);
+        mbox.position.y = 2.15;
+        const mflag = new THREE.Mesh(mbFlagGeo, mbRedMat);
+        mflag.position.set(0.32, 2.38, 0.1);
+        mb.add(mp, mbox, mflag);
+        hGroup.add(mb);
+
+        // Occasional front-yard pink flamingo!
+        if (houseCount % 2 === 0) {
+          const flm = makeFlamingo();
+          flm.position.set(-5.2, 0.1, 11.2);
+          flm.rotation.y = (houseCount % 5) * 0.7;
+          hGroup.add(flm);
+        }
+
+        group.add(hGroup);
+        houseCount++;
+      }
+    }
+
+    // Suburban Streetlamps (keeping clear of HOA bylaw signs!) + Leafy Maple/Oak Shade Trees between houses
+    for (let i = 10; i < frames.length; i += 16) {
+      const f = frames[i];
+      const side = (i / 16) % 2 === 0 ? 1 : -1;
+      const lpPos = f.position.clone().addScaledVector(f.right, side * (f.halfWidth + 4.4));
+      const nearBylaw = bylawPositions.some((bp) => bp.distanceTo(lpPos) < 18);
+      if (!nearBylaw) {
+        const lp = new THREE.Group();
+        lp.position.set(lpPos.x, lpPos.y, lpPos.z);
+        const pole = new THREE.Mesh(lampPoleGeo, lampPostMat);
+        pole.position.y = 3.2;
+        const globe = new THREE.Mesh(lampGlobeGeo, lampGlobeMat);
+        globe.position.y = 6.7;
+        const halo = makeGlowSprite(0xfef3c7, 5.2, 0.45);
+        halo.position.y = 6.7;
+        lp.add(pole, globe, halo);
+        group.add(lp);
+      }
+
+      // Shade tree on the opposite yard
+      const trPos = f.position.clone().addScaledVector(f.right, -side * (f.halfWidth + 16.5));
+      const proj = spline.project(trPos);
+      if (Math.abs(proj.lateral) >= proj.frame.halfWidth + 10) {
+        const tree = new THREE.Group();
+        tree.position.set(trPos.x, trPos.y - 0.3, trPos.z);
+        const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
+        trunk.position.y = 2.6;
+        const tMat = treeMats[(i / 16) % treeMats.length | 0];
+        const c1 = new THREE.Mesh(canopyGeo, tMat);
+        c1.position.set(0, 7.2, 0);
+        const c2 = new THREE.Mesh(canopyGeo, tMat);
+        c2.position.set(2.0, 5.8, 1.2);
+        c2.scale.setScalar(0.72);
+        const c3 = new THREE.Mesh(canopyGeo, tMat);
+        c3.position.set(-1.9, 6.0, -1.1);
+        c3.scale.setScalar(0.75);
+        tree.add(trunk, c1, c2, c3);
+        group.add(tree);
+      }
+    }
+
+    // Floating Neighborhood Party Balloons drifting over the cul-de-sac sky!
+    const balGeo = new THREE.SphereGeometry(2.8, 12, 10);
+    const balColors = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899, 0x22c55e];
+    disposables.push(balGeo);
+    for (let b = 0; b < 4; b++) {
+      const bGroup = new THREE.Group();
+      for (let k = 0; k < 3; k++) {
+        const bm = new THREE.MeshStandardMaterial({ color: balColors[(b + k) % balColors.length], roughness: 0.22 });
+        disposables.push(bm);
+        const sp = new THREE.Mesh(balGeo, bm);
+        sp.scale.set(0.88, 1.15, 0.88);
+        sp.position.set((k - 1) * 2.4, (k % 2) * 1.4, (k - 1) * 1.1);
+        bGroup.add(sp);
+      }
+      group.add(bGroup);
+      orbiters.push({
+        obj: bGroup,
+        cx: 65,
+        cz: -120,
+        rx: 120 + b * 24,
+        rz: 110 + b * 20,
+        baseY: 46 + b * 8,
+        speed: 0.14 + b * 0.03,
+        phase: b * 1.6,
+        bobAmp: 4.5,
+        faceTangent: false,
+      });
     }
   }
 }

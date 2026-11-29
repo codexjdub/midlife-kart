@@ -476,8 +476,8 @@ export class GameEngine {
     // Sync 3-point lighting per track theme with natural realistic ground bounce
     this.hemiLight.color.setHex(track.ambientLight);
     this.hemiLight.groundColor.setHex(
-      track.id === 'mario_circuit'
-        ? 0x627864
+      track.id === 'mario_circuit' || track.id === 'hoa_cul_de_sac'
+        ? 0x5c7f5a
         : track.id === 'koopa_beach'
           ? 0xcbb892
           : track.id === 'bowsers_castle'
@@ -626,9 +626,12 @@ export class GameEngine {
         1.8,
         0.0,
       );
-    } else if (theme === 'mario_circuit') {
-      // Drifting sunlit cherry blossom petals & golden pollen
-      const col = Math.random() > 0.45 ? 0xfbcfe8 : 0xfef9c3;
+    } else if (theme === 'mario_circuit' || theme === 'hoa_cul_de_sac') {
+      // Drifting sunlit cherry blossom petals / backyard dandelion seeds & golden pollen
+      const col =
+        theme === 'hoa_cul_de_sac'
+          ? (Math.random() > 0.35 ? 0xffffff : 0xfef08a)
+          : (Math.random() > 0.45 ? 0xfbcfe8 : 0xfef9c3);
       this.particles.emit(
         spawn,
         new THREE.Vector3(1.8 + Math.random() * 2, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 2),
@@ -695,7 +698,7 @@ export class GameEngine {
       return;
     }
 
-    if (theme === 'mario_circuit') {
+    if (theme === 'mario_circuit' || theme === 'hoa_cul_de_sac') {
       if (isOffroad && Math.random() < 0.65) {
         const col = Math.random() < 0.5 ? 0x4ade80 : 0x16a34a;
         this.particles.emit(
@@ -1022,6 +1025,9 @@ export class GameEngine {
     this.lastCountdownText = '';
 
     const hazards = this.itemManager.getHazardPositions();
+    for (const mw of this.builtTrack.mowers) {
+      hazards.push(mw.position);
+    }
     this.skidTick++;
 
     for (const kart of this.karts) {
@@ -1090,6 +1096,12 @@ export class GameEngine {
               this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
               this.chaseCam.addShake(0.85, 0.35);
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.05);
+            } else if (ev === 'mower_hit') {
+              this.showAnnouncement('CLIPPED BY ROGUE MOWER!', 1.45);
+              this.particles.burst(kart.position, 0x4ade80, 14, 11, 0.95);
+            } else if (ev === 'splash') {
+              this.audio.playSplash();
+              this.particles.burst(kart.position, 0x7dd3fc, 14, 10, 0.85);
             } else if (ev === 'squish') {
               this.audio.playSquish();
               this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
@@ -1492,6 +1504,9 @@ export class GameEngine {
       raceTime: this.raceTime,
       portraits3DLoaded: getLoaded3DPortraitCount(),
       trackPreviewsLoaded: getLoadedTrackPreviewCount(),
+      loadedSfxCount: this.audio.getLoadedSfxCount(),
+      mowerCount: this.builtTrack?.mowers.length ?? 0,
+      sprinklerCount: this.builtTrack?.sprinklers.length ?? 0,
       spotlightActive: this.spotlight.isActive(),
       spotlightYaw: this.spotlight.getYaw(),
       player: this.playerKart

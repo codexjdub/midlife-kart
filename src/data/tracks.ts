@@ -1,4 +1,9 @@
-export type TrackTheme = 'mario_circuit' | 'koopa_beach' | 'bowsers_castle' | 'rainbow_road';
+export type TrackTheme =
+  | 'mario_circuit'
+  | 'koopa_beach'
+  | 'bowsers_castle'
+  | 'rainbow_road'
+  | 'hoa_cul_de_sac';
 
 export interface ControlPoint {
   x: number;
@@ -22,6 +27,20 @@ export interface RampDef {
 export interface ThwompDef {
   t: number;
   lateral: number;
+  phase: number;
+}
+
+export interface RidingMowerDef {
+  t: number;            // spline progress along the road
+  speed: number;        // oscillation angular speed (rad/s)
+  range: number;        // lateral patrol fraction of halfWidth (0..0.85)
+  phase: number;
+  color: number;
+}
+
+export interface SprinklerDef {
+  t: number;            // spline progress
+  side: -1 | 1;         // left or right curb
   phase: number;
 }
 
@@ -50,6 +69,8 @@ export interface TrackConfig {
   boostPads: BoostPadDef[];
   ramps: RampDef[];
   thwomps?: ThwompDef[];
+  mowers?: RidingMowerDef[];
+  sprinklers?: SprinklerDef[];
   itemBoxProgress: number[];
   coinLines: { tStart: number; count: number; lateral: number }[];
   accentColor: string;
@@ -280,6 +301,74 @@ export const TRACKS: TrackConfig[] = [
       { tStart: 0.30, count: 5, lateral: 0 },
       { tStart: 0.52, count: 5, lateral: 0 },
       { tStart: 0.72, count: 5, lateral: 0 },
+    ],
+  },
+  {
+    id: 'hoa_cul_de_sac',
+    cupName: 'Mushroom Cup',
+    name: 'HOA Cul-de-Sac',
+    subtitle: 'Rogue Riding Mowers, Lawn Sprinklers & Aggressive Bylaw Signs',
+    difficulty: '★★☆ Medium',
+    laps: 3,
+    defaultHalfWidth: 12.6,
+    offroadWidth: 26,
+    skyTop: '#2482e0',
+    skyBottom: '#dff4ff',
+    fogColor: 0xd4efff,
+    fogNear: 270,
+    fogFar: 940,
+    groundColor: 0x3fa335,
+    roadColor: '#434a54',
+    curbA: '#e2e8f0',
+    curbB: '#cbd5e1',
+    ambientLight: 0xedf9ff,
+    sunColor: 0xfff8df,
+    sunIntensity: 1.45,
+    accentColor: '#16a34a',
+    controlPoints: [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -125 },
+      { x: -68, y: 2, z: -210 },
+      { x: -15, y: 4, z: -295 },
+      { x: 102, y: 4, z: -298 },
+      { x: 158, y: 2, z: -210 },
+      { x: 118, y: 1, z: -112 },
+      { x: 202, y: 3, z: -38 },
+      { x: 232, y: 4, z: 72 },
+      { x: 172, y: 2, z: 178 },
+      { x: 66, y: 0.5, z: 198 },
+      { x: 0, y: 0, z: 118 },
+    ],
+    boostPads: [
+      { t: 0.08, lateral: 0 },
+      { t: 0.34, lateral: -0.25 },
+      { t: 0.62, lateral: 0.25 },
+      { t: 0.89, lateral: 0 },
+    ],
+    ramps: [
+      { t: 0.26, lateral: 0 },
+      { t: 0.75, lateral: 0 },
+    ],
+    mowers: [
+      { t: 0.16, speed: 1.35, range: 0.72, phase: 0.2, color: 0x15803d },
+      { t: 0.44, speed: 1.55, range: 0.76, phase: 2.0, color: 0xdc2626 },
+      { t: 0.68, speed: 1.4, range: 0.74, phase: 4.1, color: 0x16a34a },
+      { t: 0.83, speed: 1.65, range: 0.70, phase: 1.1, color: 0xea580c },
+    ],
+    sprinklers: [
+      { t: 0.05, side: 1, phase: 0.0 },
+      { t: 0.12, side: -1, phase: 1.4 },
+      { t: 0.31, side: 1, phase: 2.3 },
+      { t: 0.54, side: -1, phase: 0.7 },
+      { t: 0.71, side: 1, phase: 3.1 },
+      { t: 0.92, side: -1, phase: 1.9 },
+    ],
+    itemBoxProgress: [0.11, 0.38, 0.60, 0.85],
+    coinLines: [
+      { tStart: 0.04, count: 5, lateral: -0.3 },
+      { tStart: 0.29, count: 5, lateral: 0.3 },
+      { tStart: 0.52, count: 5, lateral: 0.0 },
+      { tStart: 0.78, count: 5, lateral: -0.25 },
     ],
   },
 ];

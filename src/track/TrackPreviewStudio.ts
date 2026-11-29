@@ -51,6 +51,13 @@ const CAMERA_SPECS: Record<TrackConfig['id'], TrackCameraSpec> = {
     fov: 58,
     simTime: 2.5,
   },
+  // Frames Maple Drive suburban houses, white picket fences, HOA bylaw sign, lawn sprinkler & rogue riding mower!
+  hoa_cul_de_sac: {
+    camPos: (s) => s.getWorldPoint(0.025, 6.5, 9.5),
+    lookAt: (s) => s.getWorldPoint(0.155, -2.0, 3.2),
+    fov: 56,
+    simTime: 1.4,
+  },
 };
 
 let scratchCanvas: HTMLCanvasElement | null = null;
@@ -71,8 +78,8 @@ function renderRealTrackThumbnail(renderer: THREE.WebGLRenderer, track: TrackCon
 
   const hemi = new THREE.HemisphereLight(
     track.ambientLight,
-    track.id === 'mario_circuit'
-      ? 0x627864
+    track.id === 'mario_circuit' || track.id === 'hoa_cul_de_sac'
+      ? 0x5c7f5a
       : track.id === 'koopa_beach'
         ? 0xcbb892
         : track.id === 'bowsers_castle'

@@ -59,6 +59,7 @@ const TRACK_EMBLEMS: Record<string, string> = {
   koopa_beach: '🐢',
   bowsers_castle: '🔥',
   rainbow_road: '🌈',
+  hoa_cul_de_sac: '🏡',
 };
 
 export class Menus {
@@ -300,7 +301,7 @@ export class Menus {
 
     const modeTitle =
       this.mode === 'grand_prix'
-        ? 'Mushroom Cup Grand Prix (4 Tracks)'
+        ? `Mushroom Cup Grand Prix (${TRACKS.length} Tracks)`
         : this.mode === 'time_trial'
           ? 'Time Trials (3 Starting Mushrooms)'
           : 'VS Race';
@@ -608,7 +609,8 @@ export class Menus {
     const top3 = standings.slice(0, 3);
     const playerIdx = standings.findIndex((s) => s.isPlayer);
     const playerPts = standings[playerIdx]?.points ?? 0;
-    const stars = playerPts >= 60 ? '★★★' : playerPts >= 54 ? '★★' : playerIdx === 0 ? '★' : '';
+    const maxGpPts = TRACKS.length * 15;
+    const stars = playerPts >= maxGpPts ? '★★★' : playerPts >= maxGpPts - 6 ? '★★' : playerIdx === 0 ? '★' : '';
     const trophyText =
       playerIdx === 0
         ? `🏆 MUSHROOM CUP CHAMPION! ${stars}`

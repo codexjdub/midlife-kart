@@ -1,0 +1,31 @@
+CC0 1.0 Universal (Public Domain Dedication) — Midlife Kart SFX Pack
+
+The 16 WAV sound effect files in this directory are derived (trimmed and
+resampled to 22050 Hz mono 16-bit PCM) from the Wyzowl SFX Kit:
+https://github.com/wyzowl/sfx-kit
+
+Original license: Creative Commons Zero v1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, the authors have waived all copyright and
+related or neighboring rights to these sound effects. You may copy, modify,
+distribute, and perform the work, even for commercial purposes, all without
+asking permission.
+
+Included samples:
+- coin.wav          <- sounds/money/money-coin-drop.wav
+- boost.wav         <- sounds/whooshes/whoosh-fast-hard.wav
+- hit.wav           <- sounds/cinematic-hits/cinematic-slam-big.wav
+- squish.wav        <- sounds/impacts/impact-heavy-hard.wav
+- shield_block.wav  <- sounds/cinematic-hits/cinematic-metal-big.wav
+- hop.wav           <- sounds/pops/pop-medium-out.wav
+- shell_throw.wav   <- sounds/swishes-and-zips/swish-hard.wav
+- slip.wav          <- sounds/bounce-spin-zoom/move-spin.wav
+- item_tick.wav     <- sounds/data/data-tick.wav
+- item_ready.wav    <- sounds/notifications/notification-success-ding-ding.wav
+- countdown.wav     <- sounds/tones/tone-ding-mid.wav
+- countdown_go.wav  <- sounds/notifications/notification-success-fanfare.wav
+- finish_crowd.wav  <- sounds/celebration/celebration-applause-small.wav
+- lightning.wav     <- sounds/cinematic-hits/cinematic-thunder-big.wav
+- horn.wav          <- sounds/booms-and-bass/boom-hit-strong.wav
+- splash.wav        <- sounds/everyday-props/props-splash.wav
