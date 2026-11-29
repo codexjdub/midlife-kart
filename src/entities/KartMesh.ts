@@ -53,6 +53,7 @@ export interface KartVisualRig {
     slopePitch: number;
     hitFlash: number;
     isBraking?: boolean;
+    landingSquash?: number;
   }) => void;
 }
 
@@ -1249,29 +1250,42 @@ export function buildKartMesh(
         squishTimer: p.squishTimer,
       });
 
-      const targetXZ = p.shrinkTimer > 0 ? 0.54 : p.squishTimer > 0 ? 1.3 : 1.0;
-      const targetY = p.squishTimer > 0 ? 0.28 : p.shrinkTimer > 0 ? 0.54 : 1.0;
-      root.scale.x = THREE.MathUtils.lerp(root.scale.x, targetXZ, 0.2);
-      root.scale.z = THREE.MathUtils.lerp(root.scale.z, targetXZ, 0.2);
-      root.scale.y = THREE.MathUtils.lerp(root.scale.y, targetY, 0.24);
+      let targetXZ = p.shrinkTimer > 0 ? 0.54 : p.squishTimer > 0 ? 1.3 : 1.0;
+      let targetY = p.squishTimer > 0 ? 0.28 : p.shrinkTimer > 0 ? 0.54 : 1.0;
+      if (p.landingSquash && p.landingSquash > 0.001 && p.squishTimer <= 0 && p.shrinkTimer <= 0) {
+        // Elastic squash-and-stretch curve on ramp & hop landings!
+        const s = p.landingSquash;
+        targetY *= 1 - s * 0.28;
+        targetXZ *= 1 + s * 0.18;
+      }
+      root.scale.x = THREE.MathUtils.lerp(root.scale.x, targetXZ, 0.28);
+      root.scale.z = THREE.MathUtils.lerp(root.scale.z, targetXZ, 0.28);
+      root.scale.y = THREE.MathUtils.lerp(root.scale.y, targetY, 0.32);
 
       if (p.driftTier > 0 && p.isGrounded) {
+        // High-contrast Mario Kart 8 mini-turbo spark palette readable from chase camera!
         const sparkColor =
           p.driftTier === 1 ? 0x38bdf8 :
-          p.driftTier === 2 ? 0xf97316 : 0xe879f9;
+          p.driftTier === 2 ? 0xfb923c : 0xf0abfc;
         (sparkLeft.material as THREE.MeshBasicMaterial).color.setHex(sparkColor);
         (sparkRight.material as THREE.MeshBasicMaterial).color.setHex(sparkColor);
         const slGlow = sparkLeft.children[0] as THREE.Sprite | undefined;
         const srGlow = sparkRight.children[0] as THREE.Sprite | undefined;
-        if (slGlow) slGlow.material.color.setHex(sparkColor);
-        if (srGlow) srGlow.material.color.setHex(sparkColor);
+        if (slGlow) {
+          slGlow.material.color.setHex(sparkColor);
+          slGlow.scale.setScalar(1.7 + p.driftTier * 0.55);
+        }
+        if (srGlow) {
+          srGlow.material.color.setHex(sparkColor);
+          srGlow.scale.setScalar(1.7 + p.driftTier * 0.55);
+        }
         sparkLeft.visible = true;
         sparkRight.visible = true;
-        const sc = 0.8 + p.driftTier * 0.32 + Math.sin(p.time * 42) * 0.22;
+        const sc = 0.95 + p.driftTier * 0.42 + Math.sin(p.time * 48) * 0.26;
         sparkLeft.scale.setScalar(sc);
         sparkRight.scale.setScalar(sc);
-        sparkLeft.rotation.y += p.dt * 14;
-        sparkRight.rotation.y -= p.dt * 14;
+        sparkLeft.rotation.y += p.dt * 16;
+        sparkRight.rotation.y -= p.dt * 16;
       } else {
         sparkLeft.visible = false;
         sparkRight.visible = false;
@@ -1287,11 +1301,11 @@ export function buildKartMesh(
 
       // Reactive rear LED brake/drift flare & incandescent exhaust heat glow!
       const brakeFlare = Boolean(p.isBraking || p.driftDir !== 0);
-      tailLightMat.emissiveIntensity = brakeFlare ? 3.8 : 1.7;
-      const gScale = brakeFlare ? 1.28 : 0.72;
+      tailLightMat.emissiveIntensity = p.isBraking ? 4.8 : brakeFlare ? 3.5 : 1.7;
+      const gScale = p.isBraking ? 1.62 : brakeFlare ? 1.24 : 0.72;
       for (const tg of tailGlows) {
         tg.scale.setScalar(gScale);
-        tg.material.opacity = brakeFlare ? 0.86 : 0.48;
+        tg.material.opacity = p.isBraking ? 0.95 : brakeFlare ? 0.82 : 0.48;
       }
       if (p.starTimer <= 0 && p.hitFlash <= 0) {
         heatTipMat.emissive.setHex(p.isBoosting ? 0xff5500 : 0x000000);

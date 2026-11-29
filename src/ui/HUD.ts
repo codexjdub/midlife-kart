@@ -23,6 +23,7 @@ export interface HudCallbacks {
   onToggleMute: () => boolean;
   onRestartRace: () => void;
   onQuitToMenu: () => void;
+  onOpenSettings?: () => void;
   onTouchInput?: (partial: {
     steer?: number;
     accelerate?: boolean;
@@ -40,12 +41,14 @@ export class HUD {
   private readonly itemUsesEl: HTMLElement;
   private readonly countdownEl: HTMLElement;
   private readonly announceEl: HTMLElement;
+  private readonly firstBannerEl: HTMLElement;
   private readonly warningEl: HTMLElement;
   private readonly threatEl: HTMLElement;
   private readonly speedLinesEl: HTMLElement;
   private readonly lapEl: HTMLElement;
   private readonly timerEl: HTMLElement;
   private readonly coinsEl: HTMLElement;
+  private readonly coinPillEl: HTMLElement;
   private readonly coinPopEl: HTMLElement;
   private readonly lapToastEl: HTMLElement;
   private readonly rankNumEl: HTMLElement;
@@ -75,6 +78,7 @@ export class HUD {
   private lastLapStartTime = 0;
   private coinPopTimer = 0;
   private lapToastTimer = 0;
+  private lastFirstBurst = false;
   private touchAutoGas = true;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -108,6 +112,7 @@ export class HUD {
 
       <div class="hud-center-banners">
         <div class="countdown-banner hidden" id="hud-countdown">3</div>
+        <div class="first-place-banner hidden" id="hud-first-banner">🏆 1ST PLACE!</div>
         <div class="announce-banner hidden" id="hud-announce">ROCKET START!</div>
         <div class="warning-banner hidden" id="hud-warning">WRONG WAY!</div>
         <div class="lap-split-toast hidden" id="hud-lap-toast">LAP 1 • 00:34.12</div>
@@ -119,7 +124,7 @@ export class HUD {
         <div class="hud-stat-group">
           <div class="hud-pill"><span class="pill-k">LAP</span><span class="pill-v" id="hud-lap">1/3</span></div>
           <div class="hud-pill"><span class="pill-k">TIME</span><span class="pill-v mono" id="hud-timer">00:00.00</span></div>
-          <div class="hud-pill coin-pill">
+          <div class="hud-pill coin-pill" id="hud-coin-pill">
             <span class="pill-k">🪙</span>
             <span class="pill-v" id="hud-coins">0</span>
             <span class="coin-pop hidden" id="hud-coin-pop">+1</span>
@@ -184,9 +189,10 @@ export class HUD {
             Pro Tips: Hold <strong>Space</strong> to drift (Blue → Orange → Purple Ultra Mini-Turbo), tap <strong>Space</strong> on jump ramps for a <strong>Trick Boost</strong>, and hold <strong>E</strong> to trail a Shell or Banana behind you as a shield!
           </p>
           <div class="pause-actions">
-            <button id="btn-pause-resume" class="btn-primary">Resume Race</button>
-            <button id="btn-pause-restart" class="btn-secondary">Restart Track</button>
-            <button id="btn-pause-quit" class="btn-danger">Quit to Menu</button>
+            <button id="btn-pause-resume" class="btn-primary" tabindex="-1">Resume Race</button>
+            <button id="btn-pause-settings" class="btn-secondary" tabindex="-1">⚙ Settings</button>
+            <button id="btn-pause-restart" class="btn-secondary" tabindex="-1">Restart Track</button>
+            <button id="btn-pause-quit" class="btn-danger" tabindex="-1">Quit to Menu</button>
           </div>
         </div>
       </div>
@@ -199,12 +205,14 @@ export class HUD {
     this.itemUsesEl = this.root.querySelector('#hud-item-uses')!;
     this.countdownEl = this.root.querySelector('#hud-countdown')!;
     this.announceEl = this.root.querySelector('#hud-announce')!;
+    this.firstBannerEl = this.root.querySelector('#hud-first-banner')!;
     this.warningEl = this.root.querySelector('#hud-warning')!;
     this.threatEl = this.root.querySelector('#hud-threat')!;
     this.speedLinesEl = this.root.querySelector('#hud-speedlines')!;
     this.lapEl = this.root.querySelector('#hud-lap')!;
     this.timerEl = this.root.querySelector('#hud-timer')!;
     this.coinsEl = this.root.querySelector('#hud-coins')!;
+    this.coinPillEl = this.root.querySelector('#hud-coin-pill')!;
     this.coinPopEl = this.root.querySelector('#hud-coin-pop')!;
     this.lapToastEl = this.root.querySelector('#hud-lap-toast')!;
     this.rankNumEl = this.root.querySelector('#hud-rank-num')!;
@@ -230,6 +238,10 @@ export class HUD {
     };
     this.root.querySelector('#btn-hud-pause')!.addEventListener('click', blurClick(callbacks.onTogglePause));
     this.root.querySelector('#btn-pause-resume')!.addEventListener('click', blurClick(callbacks.onTogglePause));
+    this.root.querySelector('#btn-pause-settings')!.addEventListener(
+      'click',
+      blurClick(() => callbacks.onOpenSettings?.()),
+    );
     this.root.querySelector('#btn-pause-restart')!.addEventListener('click', blurClick(callbacks.onRestartRace));
     this.root.querySelector('#btn-pause-quit')!.addEventListener('click', blurClick(callbacks.onQuitToMenu));
     this.muteBtnEl.addEventListener('click', (e) => {
@@ -335,14 +347,33 @@ export class HUD {
     }
   }
 
+  private spawnCoinMagnetArc() {
+    const coin = document.createElement('div');
+    coin.className = 'hud-coin-fly';
+    coin.textContent = '🪙';
+    const pillRect = this.coinPillEl.getBoundingClientRect();
+    const startX = window.innerWidth * 0.5;
+    const startY = window.innerHeight * 0.66;
+    const dx = (pillRect.left + pillRect.width * 0.45) - startX;
+    const dy = (pillRect.top + pillRect.height * 0.5) - startY;
+    coin.style.left = `${startX}px`;
+    coin.style.top = `${startY}px`;
+    coin.style.setProperty('--dx', `${Math.round(dx)}px`);
+    coin.style.setProperty('--dy', `${Math.round(dy)}px`);
+    this.root.appendChild(coin);
+    window.setTimeout(() => coin.remove(), 520);
+  }
+
   public update(snap: RaceSnapshot) {
     const p = snap.player;
-    this.trackBadgeEl.textContent = snap.timeTrial ? `${snap.track.name} • TT` : snap.track.name;
+    this.trackBadgeEl.textContent = snap.timeTrial
+      ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}`
+      : snap.track.name;
     if (this.playerAvatarEl.getAttribute('src') !== p.racer.portrait) {
       this.playerAvatarEl.src = p.racer.portrait;
     }
 
-    // Lap, Timer, Coins + juicy +1 COIN and Lap-Split popups!
+    // Lap, Timer, Coins + juicy +1 COIN magnet arc and Lap-Split popups!
     const displayLap = Math.min(p.lap, snap.track.laps);
     this.lapEl.textContent = `${displayLap}/${snap.track.laps}`;
     this.timerEl.textContent = formatTime(snap.phase === 'COUNTDOWN' ? 0 : snap.raceTime);
@@ -353,6 +384,7 @@ export class HUD {
       this.coinPopEl.classList.remove('hidden', 'pop-anim');
       void this.coinPopEl.offsetWidth;
       this.coinPopEl.classList.add('pop-anim');
+      this.spawnCoinMagnetArc();
     }
     this.lastCoins = p.coins;
     if (this.coinPopTimer > 0) {
@@ -374,6 +406,18 @@ export class HUD {
       this.lapToastTimer -= 1 / 60;
       if (this.lapToastTimer <= 0) this.lapToastEl.classList.add('hidden');
     }
+
+    // Big animated "1ST PLACE!" overtake banner!
+    if (snap.firstPlaceBurst) {
+      if (!this.lastFirstBurst) {
+        this.firstBannerEl.classList.remove('hidden', 'first-pop');
+        void this.firstBannerEl.offsetWidth;
+        this.firstBannerEl.classList.add('first-pop');
+      }
+    } else {
+      this.firstBannerEl.classList.add('hidden');
+    }
+    this.lastFirstBurst = snap.firstPlaceBurst;
 
     // Rank badge with pop animation on rank change (hide rank in Time Trials)
     if (snap.timeTrial) {

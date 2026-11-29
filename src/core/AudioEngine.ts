@@ -104,13 +104,18 @@ const TRACK_MELODIES: Record<TrackTheme, TrackMusicDef> = {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private muted = false;
+  private musicVol = 0.85;
+  private sfxVol = 0.9;
 
-  // Multi-harmonic 2-cylinder kart engine + turbo whine + tire drift squeal
+  // 3-oscillator detuned kart engine + gear-shift state + turbo whine + tier-escalating tire squeal
   private engSubOsc: OscillatorNode | null = null;
   private engMidOsc: OscillatorNode | null = null;
+  private engTopOsc: OscillatorNode | null = null;
   private engLfo: OscillatorNode | null = null;
   private engFilter: BiquadFilterNode | null = null;
   private engGain: GainNode | null = null;
@@ -118,6 +123,8 @@ export class AudioEngine {
   private turboGain: GainNode | null = null;
   private screechFilter: BiquadFilterNode | null = null;
   private screechGain: GainNode | null = null;
+  private lastGear = 1;
+  private shiftDipUntil = 0;
 
   private bgmTimer: number | null = null;
   private bgmStep = 0;
@@ -145,6 +152,20 @@ export class AudioEngine {
     return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
+  public setMusicVolume(vol: number) {
+    this.musicVol = Math.max(0, Math.min(1, vol));
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(this.musicVol, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  public setSfxVolume(vol: number) {
+    this.sfxVol = Math.max(0, Math.min(1, vol));
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(this.sfxVol, this.ctx.currentTime, 0.04);
+    }
+  }
+
   private setupMasterBus() {
     if (!this.ctx) return;
 
@@ -157,10 +178,20 @@ export class AudioEngine {
     comp.release.value = 0.14;
 
     const master = this.ctx.createGain();
-    master.gain.value = 0.88;
+    master.gain.value = this.muted ? 0 : 0.9;
     master.connect(comp);
     comp.connect(this.ctx.destination);
     this.masterGain = master;
+
+    const musicBus = this.ctx.createGain();
+    musicBus.gain.value = this.musicVol;
+    musicBus.connect(master);
+    this.musicGain = musicBus;
+
+    const sfxBus = this.ctx.createGain();
+    sfxBus.gain.value = this.sfxVol;
+    sfxBus.connect(master);
+    this.sfxGain = sfxBus;
 
     // Subtle stereo room reverb impulse response for glossy arcade space!
     const irLen = Math.floor(this.ctx.sampleRate * 0.34);
@@ -194,7 +225,7 @@ export class AudioEngine {
   public setMuted(m: boolean) {
     this.muted = m;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.88, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.03);
     }
   }
 
@@ -203,9 +234,9 @@ export class AudioEngine {
   }
 
   private setupEngineSynth() {
-    if (!this.ctx || !this.masterGain || !this.noiseBuf) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuf) return;
 
-    // Warm 2-cylinder kart engine: fundamental triangle + filtered throaty sawtooth + exhaust pulse LFO!
+    // 3-oscillator detuned kart engine: warm triangle sub + dual detuned sawtooths + exhaust pulse LFO!
     const subOsc = this.ctx.createOscillator();
     subOsc.type = 'triangle';
     subOsc.frequency.value = 54;
@@ -213,16 +244,24 @@ export class AudioEngine {
     const midOsc = this.ctx.createOscillator();
     midOsc.type = 'sawtooth';
     midOsc.frequency.value = 108;
+    midOsc.detune.value = -7;
+
+    const topOsc = this.ctx.createOscillator();
+    topOsc.type = 'sawtooth';
+    topOsc.frequency.value = 108;
+    topOsc.detune.value = 8;
 
     const subMix = this.ctx.createGain();
-    subMix.gain.value = 0.72;
+    subMix.gain.value = 0.7;
     const midMix = this.ctx.createGain();
-    midMix.gain.value = 0.38;
+    midMix.gain.value = 0.26;
+    const topMix = this.ctx.createGain();
+    topMix.gain.value = 0.22;
 
     const engFilter = this.ctx.createBiquadFilter();
     engFilter.type = 'lowpass';
     engFilter.frequency.value = 240;
-    engFilter.Q.value = 2.4;
+    engFilter.Q.value = 2.8;
 
     const pulseGain = this.ctx.createGain();
     pulseGain.gain.value = 0.85;
@@ -239,18 +278,22 @@ export class AudioEngine {
 
     subOsc.connect(subMix);
     midOsc.connect(midMix);
+    topOsc.connect(topMix);
     subMix.connect(engFilter);
     midMix.connect(engFilter);
+    topMix.connect(engFilter);
     engFilter.connect(pulseGain);
     pulseGain.connect(engGain);
-    engGain.connect(this.masterGain);
+    engGain.connect(this.sfxGain);
 
     subOsc.start();
     midOsc.start();
+    topOsc.start();
     lfo.start();
 
     this.engSubOsc = subOsc;
     this.engMidOsc = midOsc;
+    this.engTopOsc = topOsc;
     this.engLfo = lfo;
     this.engFilter = engFilter;
     this.engGain = engGain;
@@ -262,35 +305,41 @@ export class AudioEngine {
     const turboGain = this.ctx.createGain();
     turboGain.gain.value = 0;
     turboOsc.connect(turboGain);
-    turboGain.connect(this.masterGain);
+    turboGain.connect(this.sfxGain);
     turboOsc.start();
     this.turboOsc = turboOsc;
     this.turboGain = turboGain;
 
-    // Realistic rubber tire drift screech (warm dual-band filtered noise)
+    // Band-passed rubber tire drift squeal that rises in pitch & bite with drift tier!
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuf;
     noise.loop = true;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1480;
-    bp.Q.value = 4.2;
+    bp.frequency.value = 1320;
+    bp.Q.value = 4.6;
 
     const sGain = this.ctx.createGain();
     sGain.gain.value = 0;
 
     noise.connect(bp);
     bp.connect(sGain);
-    sGain.connect(this.masterGain);
+    sGain.connect(this.sfxGain);
     noise.start();
     this.screechFilter = bp;
     this.screechGain = sGain;
   }
 
-  public updateEngine(speedRatio: number, isDrifting: boolean, isBoosting: boolean, active: boolean) {
+  public updateEngine(
+    speedRatio: number,
+    isDrifting: boolean,
+    isBoosting: boolean,
+    active: boolean,
+    driftTier = 0,
+  ) {
     if (
-      !this.ctx || !this.engSubOsc || !this.engMidOsc || !this.engLfo ||
+      !this.ctx || !this.engSubOsc || !this.engMidOsc || !this.engTopOsc || !this.engLfo ||
       !this.engFilter || !this.engGain || !this.turboOsc || !this.turboGain ||
       !this.screechFilter || !this.screechGain
     ) return;
@@ -300,27 +349,53 @@ export class AudioEngine {
       this.engGain.gain.setTargetAtTime(0, now, 0.08);
       this.turboGain.gain.setTargetAtTime(0, now, 0.06);
       this.screechGain.gain.setTargetAtTime(0, now, 0.05);
+      this.lastGear = 1;
       return;
     }
 
     const clamped = Math.max(0, Math.min(1.8, speedRatio));
-    // Smooth simulated 3-gear automatic shift pitch curve so engine purrs rather than shrieks
-    const gearMod = clamped < 0.55 ? clamped * 1.15 : clamped < 1.0 ? 0.45 + (clamped - 0.55) * 1.05 : 0.82 + (clamped - 1.0) * 0.52;
-    const baseFreq = 46 + gearMod * 76 + (isBoosting ? 24 : 0);
+    const gear = clamped < 0.48 ? 1 : clamped < 0.86 ? 2 : 3;
+    if (gear > this.lastGear && now > this.shiftDipUntil + 0.25) {
+      // Simulated automatic upshift: brief RPM dip + crisp exhaust pop!
+      this.shiftDipUntil = now + 0.085;
+      this.playNoiseBurst(0.055, 0.036, 'bandpass', 420, { freqEnd: 160, q: 1.8 });
+    }
+    this.lastGear = gear;
 
-    this.engSubOsc.frequency.setTargetAtTime(baseFreq, now, 0.055);
-    this.engMidOsc.frequency.setTargetAtTime(baseFreq * 1.995, now, 0.055);
-    this.engLfo.frequency.setTargetAtTime(16 + clamped * 22, now, 0.07);
-    this.engFilter.frequency.setTargetAtTime(190 + clamped * 440 + (isBoosting ? 360 : 0), now, 0.06);
-    this.engGain.gain.setTargetAtTime(0.052 + clamped * 0.032, now, 0.06);
+    const shiftDip = now < this.shiftDipUntil ? 0.84 : 1.0;
+    const gearMod =
+      gear === 1
+        ? clamped * 1.45
+        : gear === 2
+          ? 0.42 + (clamped - 0.48) * 1.48
+          : 0.62 + (clamped - 0.86) * 0.78;
+    const baseFreq = (48 + gearMod * 78 + (isBoosting ? 26 : 0)) * shiftDip;
+
+    this.engSubOsc.frequency.setTargetAtTime(baseFreq, now, 0.048);
+    this.engMidOsc.frequency.setTargetAtTime(baseFreq * 1.994, now, 0.048);
+    this.engTopOsc.frequency.setTargetAtTime(baseFreq * 2.008, now, 0.048);
+    this.engLfo.frequency.setTargetAtTime(17 + clamped * 24, now, 0.07);
+    this.engFilter.frequency.setTargetAtTime(
+      (195 + gearMod * 490 + (isBoosting ? 420 : 0)) * shiftDip,
+      now,
+      0.05,
+    );
+    this.engGain.gain.setTargetAtTime((0.056 + clamped * 0.034) * (now < this.shiftDipUntil ? 0.72 : 1.0), now, 0.05);
 
     // Subtle glossy turbo whine on boost
-    this.turboOsc.frequency.setTargetAtTime(540 + clamped * 320, now, 0.07);
-    this.turboGain.gain.setTargetAtTime(isBoosting ? 0.022 : 0, now, 0.06);
+    this.turboOsc.frequency.setTargetAtTime(560 + clamped * 340, now, 0.06);
+    this.turboGain.gain.setTargetAtTime(isBoosting ? 0.026 : 0, now, 0.05);
 
-    // Tire screech swept by speed
-    this.screechFilter.frequency.setTargetAtTime(1280 + clamped * 520, now, 0.05);
-    this.screechGain.gain.setTargetAtTime(isDrifting && clamped > 0.35 ? 0.038 : 0, now, 0.045);
+    // Band-passed tire drift squeal rising clearly with drift tier (0 -> 1 -> 2 -> 3)
+    const tierPitch = driftTier * 260;
+    const tierQ = 4.2 + driftTier * 1.4;
+    this.screechFilter.frequency.setTargetAtTime(1220 + clamped * 380 + tierPitch, now, 0.045);
+    this.screechFilter.Q.setTargetAtTime(tierQ, now, 0.06);
+    this.screechGain.gain.setTargetAtTime(
+      isDrifting && clamped > 0.32 ? 0.036 + driftTier * 0.01 : 0,
+      now,
+      0.04,
+    );
   }
 
   // ==================== LOW-LEVEL STUDIO SYNTH BUILDING BLOCKS ====================
@@ -330,9 +405,18 @@ export class AudioEngine {
     dur: number,
     type: OscillatorType,
     vol: number,
-    opts?: { slideTo?: number; cutoff?: number; attack?: number; reverb?: number; detune?: number; delay?: number },
+    opts?: {
+      slideTo?: number;
+      cutoff?: number;
+      attack?: number;
+      reverb?: number;
+      detune?: number;
+      delay?: number;
+      bus?: 'music' | 'sfx';
+    },
   ) {
     if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+    const targetBus = (opts?.bus === 'music' ? this.musicGain : this.sfxGain) ?? this.masterGain;
     const start = this.ctx.currentTime + (opts?.delay ?? 0);
     const attack = opts?.attack ?? 0.008;
 
@@ -356,11 +440,11 @@ export class AudioEngine {
 
     osc.connect(filter);
     filter.connect(g);
-    g.connect(this.masterGain);
+    g.connect(targetBus);
     let send: GainNode | null = null;
     if (opts?.reverb && this.reverbSend) {
       send = this.ctx.createGain();
-      send.gain.value = opts.reverb;
+      send.gain.value = opts.reverb * (opts?.bus === 'music' ? this.musicVol : this.sfxVol);
       g.connect(send);
       send.connect(this.reverbSend);
     }
@@ -380,9 +464,17 @@ export class AudioEngine {
     vol: number,
     filterType: BiquadFilterType,
     freqStart: number,
-    opts?: { freqEnd?: number; q?: number; attack?: number; reverb?: number; delay?: number },
+    opts?: {
+      freqEnd?: number;
+      q?: number;
+      attack?: number;
+      reverb?: number;
+      delay?: number;
+      bus?: 'music' | 'sfx';
+    },
   ) {
     if (!this.ctx || !this.masterGain || !this.noiseBuf || this.muted || this.ctx.state !== 'running') return;
+    const targetBus = (opts?.bus === 'music' ? this.musicGain : this.sfxGain) ?? this.masterGain;
     const start = this.ctx.currentTime + (opts?.delay ?? 0);
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
@@ -403,11 +495,11 @@ export class AudioEngine {
 
     src.connect(filt);
     filt.connect(g);
-    g.connect(this.masterGain);
+    g.connect(targetBus);
     let send: GainNode | null = null;
     if (opts?.reverb && this.reverbSend) {
       send = this.ctx.createGain();
-      send.gain.value = opts.reverb;
+      send.gain.value = opts.reverb * (opts?.bus === 'music' ? this.musicVol : this.sfxVol);
       g.connect(send);
       send.connect(this.reverbSend);
     }
@@ -422,18 +514,86 @@ export class AudioEngine {
     src.stop(start + dur + 0.03);
   }
 
-  private playBellNote(freq: number, dur: number, vol: number, delay = 0) {
-    // Pure crystalline metallic chime (fundamental + shimmering 2x & 3x bell overtones)
-    this.playSynthVoice(freq, dur, 'sine', vol, { cutoff: 6500, attack: 0.004, reverb: 0.55, delay });
-    this.playSynthVoice(freq * 2.0, dur * 0.65, 'triangle', vol * 0.35, { cutoff: 7000, attack: 0.003, reverb: 0.45, delay });
-    this.playSynthVoice(freq * 3.01, dur * 0.32, 'sine', vol * 0.14, { cutoff: 8000, attack: 0.002, delay });
+  private playBellNote(freq: number, dur: number, vol: number, delay = 0, bus: 'music' | 'sfx' = 'sfx') {
+    this.playSynthVoice(freq, dur, 'sine', vol, { cutoff: 6500, attack: 0.004, reverb: 0.55, delay, bus });
+    this.playSynthVoice(freq * 2.0, dur * 0.65, 'triangle', vol * 0.35, { cutoff: 7000, attack: 0.003, reverb: 0.45, delay, bus });
+    this.playSynthVoice(freq * 3.01, dur * 0.32, 'sine', vol * 0.14, { cutoff: 8000, attack: 0.002, delay, bus });
   }
 
-  private playBrassNote(freq: number, dur: number, vol: number, delay = 0) {
-    // Warm detuned Nintendo-style stereo synth brass
-    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 1900, attack: 0.018, detune: -6, reverb: 0.4, delay });
-    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 2100, attack: 0.018, detune: 6, reverb: 0.4, delay });
-    this.playSynthVoice(freq * 0.5, dur, 'triangle', vol * 0.4, { cutoff: 1200, attack: 0.012, delay });
+  private playBrassNote(freq: number, dur: number, vol: number, delay = 0, bus: 'music' | 'sfx' = 'sfx') {
+    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 1900, attack: 0.018, detune: -6, reverb: 0.4, delay, bus });
+    this.playSynthVoice(freq, dur, 'sawtooth', vol * 0.55, { cutoff: 2100, attack: 0.018, detune: 6, reverb: 0.4, delay, bus });
+    this.playSynthVoice(freq * 0.5, dur, 'triangle', vol * 0.4, { cutoff: 1200, attack: 0.012, delay, bus });
+  }
+
+  private playFormantSyllable(
+    baseFreq: number,
+    slideFreq: number,
+    dur: number,
+    f1Start: number,
+    f1End: number,
+    f2Start: number,
+    f2End: number,
+    vol: number,
+    delay = 0,
+  ) {
+    if (!this.ctx || !this.sfxGain || this.muted || this.ctx.state !== 'running') return;
+    const start = this.ctx.currentTime + delay;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(Math.max(60, baseFreq), start);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(60, slideFreq), start + dur);
+
+    const f1 = this.ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.Q.value = 5.5;
+    f1.frequency.setValueAtTime(f1Start, start);
+    f1.frequency.exponentialRampToValueAtTime(f1End, start + dur);
+
+    const f2 = this.ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.Q.value = 6.5;
+    f2.frequency.setValueAtTime(f2Start, start);
+    f2.frequency.exponentialRampToValueAtTime(f2End, start + dur);
+
+    const g1 = this.ctx.createGain();
+    g1.gain.value = 0.72;
+    const g2 = this.ctx.createGain();
+    g2.gain.value = 0.52;
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(vol, start + 0.015);
+    env.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+    osc.connect(f1);
+    osc.connect(f2);
+    f1.connect(g1);
+    f2.connect(g2);
+    g1.connect(env);
+    g2.connect(env);
+    env.connect(this.sfxGain);
+
+    let send: GainNode | null = null;
+    if (this.reverbSend) {
+      send = this.ctx.createGain();
+      send.gain.value = 0.3 * this.sfxVol;
+      env.connect(send);
+      send.connect(this.reverbSend);
+    }
+
+    osc.onended = () => {
+      osc.disconnect();
+      f1.disconnect();
+      f2.disconnect();
+      g1.disconnect();
+      g2.disconnect();
+      env.disconnect();
+      send?.disconnect();
+    };
+    osc.start(start);
+    osc.stop(start + dur + 0.03);
   }
 
   // ==================== SAMPLE-ACCURATE POLYPHONIC ARCADE BAND MUSIC ====================
@@ -500,67 +660,78 @@ export class AudioEngine {
     // 1. Expressive theme-specific lead instrument
     if (leadFreq > 0) {
       if (this.starMode) {
-        this.playBellNote(leadFreq, 0.14, 0.048, delay);
+        this.playBellNote(leadFreq, 0.14, 0.048, delay, 'music');
       } else if (this.bgmTheme === 'mario_circuit') {
-        // Punchy Mario Kart big-band synth brass lead!
-        this.playBrassNote(leadFreq, themeData.decay * 1.05, 0.036, delay);
+        this.playBrassNote(leadFreq, themeData.decay * 1.05, 0.036, delay, 'music');
       } else if (this.bgmTheme === 'koopa_beach') {
-        // Bright tropical steel-pan marimba lead!
-        this.playBellNote(leadFreq, 0.16, 0.044, delay);
+        this.playBellNote(leadFreq, 0.16, 0.044, delay, 'music');
       } else if (this.bgmTheme === 'bowsers_castle') {
-        // Heavy gothic cathedral organ + power-fifth distortion!
-        this.playSynthVoice(leadFreq, themeData.decay * 1.15, 'sawtooth', 0.032, { cutoff: 1450, attack: 0.01, reverb: 0.45, delay });
-        this.playSynthVoice(leadFreq * 1.498, themeData.decay * 0.9, 'sawtooth', 0.018, { cutoff: 1200, attack: 0.012, reverb: 0.4, delay });
+        this.playSynthVoice(leadFreq, themeData.decay * 1.15, 'sawtooth', 0.032, { cutoff: 1450, attack: 0.01, reverb: 0.45, delay, bus: 'music' });
+        this.playSynthVoice(leadFreq * 1.498, themeData.decay * 0.9, 'sawtooth', 0.018, { cutoff: 1200, attack: 0.012, reverb: 0.4, delay, bus: 'music' });
       } else {
-        // Shimmering Rainbow Road eurobeat starlight synth + octave sparkle!
-        this.playSynthVoice(leadFreq, themeData.decay, 'sawtooth', 0.034, { cutoff: 2900, attack: 0.008, detune: -5, reverb: 0.45, delay });
-        this.playBellNote(leadFreq * 2, 0.11, 0.014, delay);
+        this.playSynthVoice(leadFreq, themeData.decay, 'sawtooth', 0.034, { cutoff: 2900, attack: 0.008, detune: -5, reverb: 0.45, delay, bus: 'music' });
+        this.playBellNote(leadFreq * 2, 0.11, 0.014, delay, 'music');
       }
     }
 
     // 2. Rhythmic Rhodes / chord stabs on off-beat accents
     if (!this.starMode && harmFreq > 0 && step % 2 === 0) {
-      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1650, attack: 0.014, reverb: 0.3, delay });
-      this.playSynthVoice(harmFreq * 1.25, 0.18, 'sine', 0.014, { cutoff: 1800, attack: 0.016, reverb: 0.25, delay });
+      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1650, attack: 0.014, reverb: 0.3, delay, bus: 'music' });
+      this.playSynthVoice(harmFreq * 1.25, 0.18, 'sine', 0.014, { cutoff: 1800, attack: 0.016, reverb: 0.25, delay, bus: 'music' });
     }
 
-    // 3. Funky slap-bassline (root on downbeat + playful octave pop on offbeat)
+    // 3. Funky slap-bassline
     if (step % 2 === 0) {
-      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.072, { cutoff: 540, attack: 0.005, delay });
-      this.playSynthVoice(bassFreq * 2, 0.09, 'sawtooth', 0.018, { cutoff: 950, attack: 0.004, delay });
+      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.072, { cutoff: 540, attack: 0.005, delay, bus: 'music' });
+      this.playSynthVoice(bassFreq * 2, 0.09, 'sawtooth', 0.018, { cutoff: 950, attack: 0.004, delay, bus: 'music' });
     } else if (step % 4 === 3) {
-      this.playSynthVoice(bassFreq * 2, 0.08, 'triangle', 0.028, { cutoff: 820, attack: 0.004, delay });
+      this.playSynthVoice(bassFreq * 2, 0.08, 'triangle', 0.028, { cutoff: 820, attack: 0.004, delay, bus: 'music' });
     }
 
-    // 4. Tight studio drum kit with snare body & bar-end open hi-hat fill!
+    // 4. Tight studio drum kit
     const beat = step % 8;
     const barEnd = step % 32 >= 28;
     if (beat === 0 || beat === 4) {
-      this.playSynthVoice(130, 0.09, 'sine', 0.082, { slideTo: 42, cutoff: 260, attack: 0.003, delay });
+      this.playSynthVoice(130, 0.09, 'sine', 0.082, { slideTo: 42, cutoff: 260, attack: 0.003, delay, bus: 'music' });
     } else if (beat === 2 || beat === 6 || (barEnd && beat === 7)) {
-      this.playSynthVoice(185, 0.05, 'triangle', 0.036, { slideTo: 95, cutoff: 650, attack: 0.002, delay });
-      this.playNoiseBurst(0.072, 0.032, 'bandpass', 2100, { q: 1.3, reverb: 0.18, delay });
+      this.playSynthVoice(185, 0.05, 'triangle', 0.036, { slideTo: 95, cutoff: 650, attack: 0.002, delay, bus: 'music' });
+      this.playNoiseBurst(0.072, 0.032, 'bandpass', 2100, { q: 1.3, reverb: 0.18, delay, bus: 'music' });
     } else {
       const openHat = beat === 7;
-      this.playNoiseBurst(openHat ? 0.075 : 0.026, openHat ? 0.016 : 0.012, 'highpass', 6800, { delay });
+      this.playNoiseBurst(openHat ? 0.075 : 0.026, openHat ? 0.016 : 0.012, 'highpass', 6800, { delay, bus: 'music' });
     }
   }
 
   // ==================== PUNCHY, ICONIC MARIO KART SOUND EFFECTS ====================
 
-  public playCharacterCheer(pitchScale = 1.0) {
-    // Playful stylized "Woo-hoo!" two-syllable vocal-formant celebration chirp!
+  public playCharacterBark(pitchScale = 1.0, mood: 'cheer' | 'hit' | 'overtake' | 'win' = 'cheer') {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
-    const f1 = 440 * pitchScale;
-    const f2 = 660 * pitchScale;
-    this.playSynthVoice(f1, 0.12, 'triangle', 0.065, { slideTo: f1 * 1.28, cutoff: 1900, attack: 0.012, reverb: 0.35 });
-    this.playSynthVoice(f2, 0.24, 'triangle', 0.075, { slideTo: f2 * 1.32, cutoff: 2400, attack: 0.015, reverb: 0.42, delay: 0.09 });
-    this.playBellNote(f2 * 1.5, 0.2, 0.04, 0.09);
+    const base = 195 * pitchScale;
+    if (mood === 'hit') {
+      // Short comical "Oof / Agh!" descending formant bark
+      this.playFormantSyllable(base * 1.15, base * 0.65, 0.19, 680, 380, 1220, 760, 0.14);
+    } else if (mood === 'overtake') {
+      // Energetic "Ha-ha! / Yeah!" rising formant bark
+      this.playFormantSyllable(base * 1.05, base * 1.48, 0.13, 520, 740, 1450, 2100, 0.13);
+      this.playFormantSyllable(base * 1.35, base * 1.62, 0.18, 720, 440, 1180, 1950, 0.14, 0.095);
+    } else if (mood === 'win') {
+      // Triumphant three-beat "Woo-hoo-hoo!" celebration bark
+      this.playFormantSyllable(base * 1.1, base * 1.42, 0.13, 380, 520, 880, 1260, 0.14);
+      this.playFormantSyllable(base * 1.38, base * 1.72, 0.24, 340, 680, 920, 1780, 0.15, 0.11);
+      this.playBellNote(587.33 * pitchScale, 0.22, 0.045, 0.12);
+    } else {
+      // Playful "Woo-hoo!" two-syllable vocal-formant cheer
+      this.playFormantSyllable(base * 1.05, base * 1.34, 0.12, 360, 540, 860, 1280, 0.13);
+      this.playFormantSyllable(base * 1.34, base * 1.64, 0.22, 320, 620, 900, 1680, 0.14, 0.09);
+    }
+  }
+
+  public playCharacterCheer(pitchScale = 1.0) {
+    this.playCharacterBark(pitchScale, 'cheer');
   }
 
   public playCountdown(go: boolean) {
     if (go) {
-      // Triumphant GO! bright major chord fanfare + stadium crowd roar + turbo launch whoosh!
       this.playBrassNote(523.25, 0.46, 0.105);
       this.playBrassNote(659.25, 0.46, 0.095);
       this.playBrassNote(783.99, 0.48, 0.105);
@@ -568,55 +739,50 @@ export class AudioEngine {
       this.playNoiseBurst(0.32, 0.075, 'bandpass', 620, { freqEnd: 2600, q: 1.4, reverb: 0.35 });
       this.playNoiseBurst(0.75, 0.045, 'bandpass', 1100, { freqEnd: 1650, q: 0.9, reverb: 0.65, delay: 0.05 });
     } else {
-      // Clean warm resonant starting-light chime (3.. 2.. 1..)
       this.playBellNote(440, 0.22, 0.10);
       this.playSynthVoice(220, 0.20, 'triangle', 0.075, { cutoff: 900, attack: 0.008 });
     }
   }
 
   public playBoost() {
-    // Punchy sub-bass thump + sweeping turbo jet whoosh + blowoff-valve hiss + rising power chord!
-    this.playSynthVoice(135, 0.18, 'sine', 0.145, { slideTo: 52, cutoff: 300, attack: 0.004 });
-    this.playNoiseBurst(0.38, 0.11, 'bandpass', 420, { freqEnd: 3600, q: 1.8, reverb: 0.35 });
-    this.playNoiseBurst(0.14, 0.045, 'highpass', 4800, { delay: 0.28, reverb: 0.25 });
-    this.playSynthVoice(330, 0.32, 'sawtooth', 0.075, { slideTo: 660, cutoff: 2300, attack: 0.012, reverb: 0.3 });
-    this.playSynthVoice(495, 0.32, 'triangle', 0.065, { slideTo: 990, cutoff: 2900, attack: 0.012, reverb: 0.35 });
+    // Punchy sub-bass thump + sweeping jet-whoosh + blowoff-valve hiss + harmonic surge
+    this.playSynthVoice(142, 0.19, 'sine', 0.155, { slideTo: 48, cutoff: 310, attack: 0.003 });
+    this.playNoiseBurst(0.42, 0.125, 'bandpass', 380, { freqEnd: 3900, q: 2.1, reverb: 0.38 });
+    this.playNoiseBurst(0.16, 0.052, 'highpass', 4600, { delay: 0.26, reverb: 0.25 });
+    this.playSynthVoice(330, 0.32, 'sawtooth', 0.072, { slideTo: 660, cutoff: 2300, attack: 0.012, reverb: 0.3 });
+    this.playSynthVoice(495, 0.32, 'triangle', 0.062, { slideTo: 990, cutoff: 2900, attack: 0.012, reverb: 0.35 });
   }
 
   public playDriftTier(tier: number) {
-    // Shimmering escalating mini-turbo spark chimes (Blue -> Orange -> Purple Ultra!)
     if (tier === 1) {
       this.playBellNote(659.25, 0.14, 0.08);
       this.playBellNote(880.0, 0.18, 0.09, 0.045);
     } else if (tier === 2) {
       this.playBellNote(783.99, 0.14, 0.085);
       this.playBellNote(1046.5, 0.20, 0.095, 0.045);
-      this.playNoiseBurst(0.12, 0.042, 'highpass', 3400);
+      this.playNoiseBurst(0.12, 0.045, 'highpass', 3400);
     } else {
       this.playBellNote(880.0, 0.14, 0.09);
       this.playBellNote(1174.66, 0.16, 0.095, 0.04);
       this.playBellNote(1567.98, 0.24, 0.105, 0.085);
-      this.playNoiseBurst(0.16, 0.055, 'bandpass', 2800, { freqEnd: 5600 });
+      this.playNoiseBurst(0.18, 0.06, 'bandpass', 2800, { freqEnd: 5600 });
     }
   }
 
-  public playTrick() {
-    // Cheerful Mario Kart ramp trick flip chime + playful character cheer!
+  public playTrick(pitchScale = 1.05) {
     this.playBellNote(587.33, 0.11, 0.085, 0);
     this.playBellNote(739.99, 0.11, 0.085, 0.05);
     this.playBellNote(880.0, 0.14, 0.09, 0.10);
     this.playBellNote(1174.66, 0.24, 0.10, 0.15);
-    this.playCharacterCheer(1.08);
+    this.playCharacterBark(pitchScale, 'cheer');
   }
 
   public playSlipstream() {
-    // Airy wind-tunnel draft lock-in whoosh + shimmering harmonic lift!
     this.playNoiseBurst(0.42, 0.095, 'bandpass', 500, { freqEnd: 2800, q: 2.2, reverb: 0.4 });
     this.playSynthVoice(392, 0.36, 'sine', 0.075, { slideTo: 784, cutoff: 3000, attack: 0.02, reverb: 0.45 });
   }
 
   public playSuperHorn() {
-    // Massive resonant Mario Kart stadium shockwave horn blast + bass boom!
     this.playSynthVoice(110, 0.48, 'sine', 0.18, { slideTo: 48, cutoff: 260, attack: 0.004 });
     this.playBrassNote(261.63, 0.48, 0.13);
     this.playBrassNote(329.63, 0.48, 0.11);
@@ -625,72 +791,63 @@ export class AudioEngine {
   }
 
   public playBulletBill() {
-    // Deep jet-turbine sonic boom ignition!
     this.playSynthVoice(150, 0.55, 'sine', 0.18, { slideTo: 44, cutoff: 320, attack: 0.005 });
     this.playNoiseBurst(0.65, 0.15, 'lowpass', 2200, { freqEnd: 480, reverb: 0.45 });
     this.playSynthVoice(190, 0.55, 'sawtooth', 0.09, { slideTo: 520, cutoff: 1600, attack: 0.02 });
   }
 
   public playShieldBlock() {
-    // Crisp metallic shell-ricochet clank!
     this.playBellNote(1180, 0.14, 0.10);
     this.playSynthVoice(720, 0.12, 'triangle', 0.09, { slideTo: 340, cutoff: 2400 });
     this.playNoiseBurst(0.08, 0.07, 'bandpass', 2600, { q: 2.5 });
   }
 
   public playSquish() {
-    // Comedic bassy rubber squish thump!
     this.playSynthVoice(190, 0.24, 'triangle', 0.15, { slideTo: 48, cutoff: 620, attack: 0.004 });
     this.playNoiseBurst(0.14, 0.07, 'lowpass', 720, { freqEnd: 180 });
   }
 
   public playHop() {
-    // Tight springy pneumatic hop pop (feels super tactile!)
     this.playSynthVoice(165, 0.085, 'sine', 0.11, { slideTo: 370, cutoff: 1400, attack: 0.004 });
     this.playNoiseBurst(0.045, 0.04, 'bandpass', 1100, { freqEnd: 1900, q: 2.0 });
   }
 
   public playCoin() {
-    // Iconic crystalline bright Mario Kart gold coin ding (B5 -> E6 bell shimmer!)
     this.playBellNote(987.77, 0.11, 0.095, 0);
     this.playBellNote(1318.51, 0.28, 0.105, 0.068);
   }
 
   public playItemTick() {
-    // Clean woody marimba/roulette tick (snappy, zero harsh buzz!)
     const pitches = [587.33, 659.25, 783.99, 880.0, 987.77];
     const f = pitches[Math.floor(Math.random() * pitches.length)];
     this.playSynthVoice(f, 0.055, 'triangle', 0.06, { cutoff: 2200, attack: 0.003 });
   }
 
   public playItemReady() {
-    // Joyful sparkling item lock-in chord!
     this.playBellNote(659.25, 0.14, 0.085, 0);
     this.playBellNote(987.77, 0.18, 0.09, 0.055);
     this.playBellNote(1318.51, 0.26, 0.095, 0.11);
   }
 
   public playShellThrow() {
-    // Crisp percussive shell launch punch + aerodynamic whip!
     this.playSynthVoice(280, 0.11, 'triangle', 0.11, { slideTo: 110, cutoff: 1200, attack: 0.003 });
     this.playNoiseBurst(0.14, 0.085, 'bandpass', 1600, { freqEnd: 460, q: 1.8 });
   }
 
   public playHit() {
-    // Cinematic impact boom + debris crunch!
-    this.playSynthVoice(135, 0.34, 'sine', 0.20, { slideTo: 30, cutoff: 320, attack: 0.003 });
-    this.playNoiseBurst(0.36, 0.16, 'lowpass', 1350, { freqEnd: 160, reverb: 0.45 });
-    this.playSynthVoice(240, 0.18, 'sawtooth', 0.08, { slideTo: 65, cutoff: 800, attack: 0.004 });
+    // Layered physical impact: deep sub thump + sharp chassis crunch + debris rattle!
+    this.playSynthVoice(145, 0.34, 'sine', 0.22, { slideTo: 28, cutoff: 300, attack: 0.002 });
+    this.playNoiseBurst(0.16, 0.18, 'bandpass', 1850, { freqEnd: 380, q: 1.6, reverb: 0.35 });
+    this.playNoiseBurst(0.34, 0.14, 'lowpass', 1200, { freqEnd: 150, delay: 0.02, reverb: 0.45 });
+    this.playSynthVoice(260, 0.16, 'sawtooth', 0.09, { slideTo: 58, cutoff: 820, attack: 0.003 });
   }
 
   public playSlip() {
-    // Classic playful downward banana slip whistle!
     this.playSynthVoice(920, 0.28, 'sine', 0.10, { slideTo: 240, cutoff: 3000, attack: 0.006, reverb: 0.3 });
     this.playSynthVoice(1380, 0.20, 'triangle', 0.04, { slideTo: 360, cutoff: 3000, attack: 0.006 });
   }
 
   public playLightning() {
-    // Authentic electric crackle snap + rolling deep thunderclap!
     this.playNoiseBurst(0.14, 0.16, 'highpass', 2400, { reverb: 0.5 });
     this.playSynthVoice(180, 0.52, 'sine', 0.18, { slideTo: 36, cutoff: 260, attack: 0.005 });
     this.playNoiseBurst(0.75, 0.16, 'lowpass', 950, { freqEnd: 120, delay: 0.06, reverb: 0.65 });
@@ -709,6 +866,10 @@ export class AudioEngine {
   }
 
   public playFinish() {
+    // Celebratory brass & bell fanfare layered over a warm stadium crowd roar swell!
+    this.playNoiseBurst(1.65, 0.07, 'bandpass', 720, { freqEnd: 1680, q: 0.75, attack: 0.22, reverb: 0.72 });
+    this.playNoiseBurst(1.5, 0.045, 'bandpass', 1400, { freqEnd: 2400, q: 1.1, attack: 0.3, reverb: 0.68, delay: 0.08 });
+
     const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
     notes.forEach((n, idx) => {
       const delay = idx * 0.11;

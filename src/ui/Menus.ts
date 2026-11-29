@@ -2,6 +2,7 @@ import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { TRACKS, TrackConfig } from '../data/tracks';
 import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
+import { GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
 import { formatTime, ordinalSuffix } from './HUD';
 
 export type GameMode = 'grand_prix' | 'vs_race' | 'time_trial';
@@ -49,6 +50,8 @@ export interface MenuCallbacks {
   onSetSpotlightDragging?: (dragging: boolean) => void;
   onSpinPreview?: (deltaYaw: number) => void;
   onGetTrackPreviews?: (onReady?: (trackId: string, dataUrl: string) => void) => Map<string, string>;
+  onGetSettings?: () => GameSettings;
+  onUpdateSettings?: (settings: GameSettings) => void;
 }
 
 const TRACK_EMBLEMS: Record<string, string> = {
@@ -60,6 +63,7 @@ const TRACK_EMBLEMS: Record<string, string> = {
 
 export class Menus {
   private readonly root: HTMLElement;
+  private readonly settingsLayer: HTMLElement;
   private readonly callbacks: MenuCallbacks;
 
   private mode: GameMode = 'grand_prix';
@@ -73,7 +77,114 @@ export class Menus {
     this.root.id = 'menus-layer';
     this.root.className = 'menus-layer';
     container.appendChild(this.root);
+
+    this.settingsLayer = document.createElement('div');
+    this.settingsLayer.id = 'settings-modal-layer';
+    this.settingsLayer.className = 'settings-modal-layer hidden';
+    container.appendChild(this.settingsLayer);
+
     this.showTitle();
+  }
+
+  public openSettingsModal() {
+    const current = this.callbacks.onGetSettings?.() ?? loadSettings();
+    let draft: GameSettings = { ...current };
+
+    const render = () => {
+      this.settingsLayer.classList.remove('hidden');
+      this.settingsLayer.innerHTML = `
+        <div class="settings-card" role="dialog" aria-label="Game Settings">
+          <div class="settings-header">
+            <h3>⚙ SETTINGS</h3>
+            <button id="btn-settings-close" class="btn-ghost" tabindex="-1">✕ Close</button>
+          </div>
+
+          <div class="settings-group">
+            <label class="settings-label">Graphics Quality</label>
+            <div class="settings-pills">
+              ${(['high', 'medium', 'low'] as GraphicsQuality[])
+                .map(
+                  (q) => `<button class="settings-pill ${draft.graphics === q ? 'active' : ''}" data-gfx="${q}" tabindex="-1">${
+                    q === 'high' ? 'High (Shadows + HD)' : q === 'medium' ? 'Medium (Balanced)' : 'Low (Max FPS)'
+                  }</button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <label class="settings-label">Music Volume <span id="val-music-vol">${Math.round(draft.musicVolume * 100)}%</span></label>
+            <input id="inp-music-vol" type="range" min="0" max="100" value="${Math.round(draft.musicVolume * 100)}" class="settings-slider" />
+          </div>
+
+          <div class="settings-group">
+            <label class="settings-label">Sound Effects Volume <span id="val-sfx-vol">${Math.round(draft.sfxVolume * 100)}%</span></label>
+            <input id="inp-sfx-vol" type="range" min="0" max="100" value="${Math.round(draft.sfxVolume * 100)}" class="settings-slider" />
+          </div>
+
+          <div class="settings-group settings-toggle-row">
+            <div>
+              <div class="settings-label">Dynamic Resolution Scaling</div>
+              <small class="settings-hint">Automatically adjusts resolution if FPS drops below 50</small>
+            </div>
+            <input id="inp-dyn-res" type="checkbox" ${draft.dynamicResolution ? 'checked' : ''} class="settings-check" />
+          </div>
+
+          <div class="settings-footer">
+            <button id="btn-settings-done" class="btn-primary full-w" tabindex="-1">Save &amp; Close</button>
+          </div>
+        </div>
+      `;
+
+      const applyDraft = () => {
+        saveSettings(draft);
+        this.callbacks.onUpdateSettings?.({ ...draft });
+      };
+
+      this.settingsLayer.querySelectorAll('[data-gfx]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          (e.currentTarget as HTMLElement | null)?.blur();
+          draft = { ...draft, graphics: (btn as HTMLElement).dataset.gfx as GraphicsQuality };
+          applyDraft();
+          render();
+        });
+      });
+
+      const musicSlider = this.settingsLayer.querySelector('#inp-music-vol') as HTMLInputElement;
+      const musicLabel = this.settingsLayer.querySelector('#val-music-vol')!;
+      musicSlider.addEventListener('input', () => {
+        const pct = Number(musicSlider.value);
+        musicLabel.textContent = `${pct}%`;
+        draft = { ...draft, musicVolume: pct / 100 };
+        applyDraft();
+      });
+
+      const sfxSlider = this.settingsLayer.querySelector('#inp-sfx-vol') as HTMLInputElement;
+      const sfxLabel = this.settingsLayer.querySelector('#val-sfx-vol')!;
+      sfxSlider.addEventListener('input', () => {
+        const pct = Number(sfxSlider.value);
+        sfxLabel.textContent = `${pct}%`;
+        draft = { ...draft, sfxVolume: pct / 100 };
+        applyDraft();
+      });
+
+      const dynCheck = this.settingsLayer.querySelector('#inp-dyn-res') as HTMLInputElement;
+      dynCheck.addEventListener('change', () => {
+        draft = { ...draft, dynamicResolution: dynCheck.checked };
+        applyDraft();
+      });
+
+      const closeModal = () => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        this.settingsLayer.classList.add('hidden');
+        this.settingsLayer.innerHTML = '';
+      };
+
+      this.settingsLayer.querySelector('#btn-settings-close')!.addEventListener('click', closeModal);
+      this.settingsLayer.querySelector('#btn-settings-done')!.addEventListener('click', closeModal);
+    };
+
+    render();
   }
 
   public refreshRacerPortrait(racer: RacerConfig) {
@@ -140,6 +251,7 @@ export class Menus {
             <span><strong>WASD/Arrows</strong> Drive • <strong>Space</strong> Drift &amp; Trick • <strong>E/Shift</strong> Item (Hold = Shield) • <strong>R</strong> Rear View</span>
             <div class="title-footer-right">
               <span class="version-meta">${APP_VERSION} • ${APP_BUILD_LABEL}</span>
+              <button id="btn-title-settings" class="btn-ghost">⚙ Settings</button>
               <button id="btn-title-mute" class="btn-ghost">🔊 Sound</button>
             </div>
           </div>
@@ -167,6 +279,10 @@ export class Menus {
     this.root.querySelector('#btn-mode-tt')!.addEventListener('click', () => {
       this.mode = 'time_trial';
       this.showCharacterSelect(false);
+    });
+
+    this.root.querySelector('#btn-title-settings')!.addEventListener('click', () => {
+      this.openSettingsModal();
     });
 
     const muteBtn = this.root.querySelector('#btn-title-mute')!;
@@ -402,6 +518,11 @@ export class Menus {
     const playerRes = params.results.find((r) => r.isPlayer)!;
     const isFinalGpRace = params.mode === 'grand_prix' && params.gpRaceIndex + 1 >= params.gpTotalRaces;
 
+    const playerQuote =
+      params.mode === 'time_trial' || playerRes.rank <= 3
+        ? playerRes.racer.winQuote
+        : playerRes.racer.loseQuote;
+
     this.root.innerHTML = `
       <div class="screen results-screen">
         <div class="panel-shell results-shell">
@@ -423,6 +544,14 @@ export class Menus {
                 }
                 • Best Lap: ${formatTime(params.bestLap)}
               </p>
+            </div>
+          </div>
+
+          <div class="racer-quote-bubble" style="--accent:${playerRes.racer.color}">
+            <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
+            <div>
+              <strong>${playerRes.racer.name} (“${playerRes.racer.nickname}”) says:</strong>
+              <p>“${playerQuote}”</p>
             </div>
           </div>
 
@@ -494,6 +623,7 @@ export class Menus {
         <div class="podium-top-banner">
           <div class="checkered-ribbon">🍄 MUSHROOM CUP • ${cc}CC LIVE AWARD CEREMONY</div>
           <h2 class="podium-headline-live">${trophyText}</h2>
+          <p class="podium-quote-live">“${top3[0].racer.winQuote}” — <strong>${top3[0].racer.name}</strong></p>
         </div>
 
         <div class="panel-shell podium-bottom-bar">

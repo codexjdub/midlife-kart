@@ -1730,5 +1730,213 @@ button:active {
   touch-action: none;
 }
 
+/* v3.2 Flying Coin Magnet Arc into HUD Counter */
+.hud-coin-fly {
+  position: fixed;
+  z-index: 16;
+  font-size: 26px;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+  animation: coinMagnetArc 0.5s cubic-bezier(0.2, 0.85, 0.35, 1) forwards;
+}
+
+@keyframes coinMagnetArc {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.25);
+  }
+  55% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.52), calc(var(--dy) * 0.52 - 58px)) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.55);
+  }
+}
+
+/* v3.2 Big Animated 1ST PLACE! Overtake Banner */
+.first-place-banner {
+  font-family: 'Fredoka', 'Outfit', system-ui, sans-serif;
+  font-size: clamp(32px, 5vw, 52px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fef08a;
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.95), rgba(234, 88, 12, 0.95));
+  border: 4px solid #ffffff;
+  border-radius: 999px;
+  padding: 10px 30px;
+  text-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 32px rgba(234, 179, 8, 0.55);
+}
+
+.first-place-banner.first-pop {
+  animation: firstPlacePop 0.55s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+
+@keyframes firstPlacePop {
+  0% { opacity: 0; transform: scale(0.45) rotate(-5deg); }
+  55% { opacity: 1; transform: scale(1.14) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+/* v3.2 Racer Personality Quote Bubbles (Results & Podium) */
+.racer-quote-bubble {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(135deg, #ffffff, #f8fafc);
+  border: 3px solid var(--accent, #eab308);
+  border-radius: 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.08);
+}
+
+.racer-quote-bubble img {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 3px solid var(--accent, #eab308);
+  flex-shrink: 0;
+}
+
+.racer-quote-bubble strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--accent, #0f172a);
+  margin-bottom: 2px;
+}
+
+.racer-quote-bubble p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.podium-quote-live {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  opacity: 0.95;
+}
+
+/* v3.2 Settings Modal Overlay */
+.settings-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.settings-modal-layer.hidden {
+  display: none;
+}
+
+.settings-card {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border: 4px solid #ffffff;
+  border-radius: 24px;
+  padding: 22px 24px;
+  box-shadow: 0 24px 55px rgba(15, 23, 42, 0.45);
+  color: #0f172a;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.settings-header h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.settings-group {
+  margin-bottom: 16px;
+}
+
+.settings-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.settings-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.settings-pill {
+  border: 2px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 12px;
+  padding: 8px 6px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.settings-pill.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.settings-slider {
+  width: 100%;
+  accent-color: #ef4444;
+  cursor: pointer;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f8fafc;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid #e2e8f0;
+}
+
+.settings-hint {
+  display: block;
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.settings-check {
+  width: 22px;
+  height: 22px;
+  accent-color: #16a34a;
+  cursor: pointer;
+}
+
+.settings-footer {
+  margin-top: 18px;
+}
+
+
 
 

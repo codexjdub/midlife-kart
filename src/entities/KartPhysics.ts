@@ -33,6 +33,8 @@ export class Kart {
   private wasOnRamp = false;
   public trickDone = false;
   public trickTimer = 0;
+  public landingSquashTimer = 0;
+  public landingSquashAmp = 0;
 
   // Drafting / Slipstream
   public slipstreamCharge = 0;
@@ -257,6 +259,7 @@ export class Kart {
     if (this.blooperTimer > 0) this.blooperTimer = Math.max(0, this.blooperTimer - dt);
     if (this.stallTimer > 0) this.stallTimer = Math.max(0, this.stallTimer - dt);
     if (this.trickTimer > 0) this.trickTimer = Math.max(0, this.trickTimer - dt);
+    if (this.landingSquashTimer > 0) this.landingSquashTimer = Math.max(0, this.landingSquashTimer - dt);
 
     // Lakitu tow recovery (when fallen off Rainbow Road)
     if (this.towTimer > 0) {
@@ -340,7 +343,7 @@ export class Kart {
     const shrinkMult = this.shrinkTimer > 0 ? 0.72 : 1.0;
     const squishMult = this.squishTimer > 0 ? 0.52 : 1.0;
     const starMult = isStar ? 1.28 : 1.0;
-    const offRoadMult = isOffRoad && !isBoosting ? 0.56 : 1.0;
+    const offRoadMult = isOffRoad && !isBoosting ? 0.62 : 1.0;
 
     let effectiveMax =
       this.tuning.maxSpeed * coinMult * shrinkMult * squishMult * starMult * offRoadMult * speedMultiplier;
@@ -362,13 +365,13 @@ export class Kart {
         if (this.speed < effectiveMax) {
           this.speed = Math.min(effectiveMax, this.speed + this.tuning.accel * dt);
         } else {
-          const drag = isOffRoad ? 34 : 18;
+          const drag = isOffRoad ? 30 : 18;
           this.speed = Math.max(effectiveMax, this.speed - drag * dt);
         }
       } else if (input.brake) {
         this.speed = Math.max(-14, this.speed - 44 * dt);
       } else {
-        const fric = isOffRoad ? 28 : 16;
+        const fric = isOffRoad ? 26 : 16;
         if (Math.abs(this.speed) < fric * dt) this.speed = 0;
         else this.speed -= Math.sign(this.speed) * fric * dt;
       }
@@ -382,10 +385,10 @@ export class Kart {
 
     if (canDrive && driftJustPressed) {
       if (this.isGrounded) {
-        this.verticalVel = 7.4;
+        this.verticalVel = 7.9;
         this.isGrounded = false;
         this.events.push('hop');
-        if (this.speed > 18 && Math.abs(input.steer) > 0.15) {
+        if (this.speed > 17 && Math.abs(input.steer) > 0.14) {
           this.driftDir = input.steer > 0 ? 1 : -1;
           this.driftCharge = 0;
           this.driftTier = 0;
@@ -394,7 +397,7 @@ export class Kart {
         // Authentic Mario Kart Ramp Trick Boost!
         this.trickDone = true;
         this.trickTimer = 0.55;
-        this.verticalVel = Math.max(this.verticalVel, 5.5);
+        this.verticalVel = Math.max(this.verticalVel, 5.8);
         this.events.push('trick');
       }
     }
@@ -404,8 +407,8 @@ export class Kart {
       canDrive &&
       input.drift &&
       this.driftDir === 0 &&
-      this.speed > 20 &&
-      Math.abs(input.steer) > 0.25 &&
+      this.speed > 18 &&
+      Math.abs(input.steer) > 0.22 &&
       this.isGrounded
     ) {
       this.driftDir = input.steer > 0 ? 1 : -1;
@@ -420,26 +423,26 @@ export class Kart {
 
     if (this.driftDir !== 0) {
       if (!input.drift || this.speed < 12 || !canDrive) {
-        if (this.driftTier === 1) this.triggerBoost(0.75, 1.25);
-        else if (this.driftTier === 2) this.triggerBoost(1.3, 1.35);
-        else if (this.driftTier === 3) this.triggerBoost(1.95, 1.46);
+        if (this.driftTier === 1) this.triggerBoost(0.78, 1.26);
+        else if (this.driftTier === 2) this.triggerBoost(1.35, 1.36);
+        else if (this.driftTier === 3) this.triggerBoost(2.0, 1.48);
         this.driftDir = 0;
         this.driftCharge = 0;
         this.driftTier = 0;
       } else {
-        const align = input.steer * this.driftDir; // -1 (wide) to +1 (sharp carve)
+        const align = input.steer * this.driftDir; // -1 (counter-steer wide) to +1 (sharp apex carve)
         const brakeTighten = input.brake ? 1.28 : 1.0;
         const driftTurn =
-          this.driftDir * (0.72 + align * 0.6) * (this.tuning.handling + this.tuning.driftTurnBonus) * brakeTighten;
+          this.driftDir * (0.68 + align * 0.64) * (this.tuning.handling + this.tuning.driftTurnBonus) * brakeTighten;
         turnRate = driftTurn * speedFactor;
 
         if (this.isGrounded) {
-          const chargeSpeed = 0.9 + Math.max(0, align) * 0.92;
+          const chargeSpeed = 0.96 + Math.max(0, align) * 0.94;
           this.driftCharge += dt * chargeSpeed;
           const prevTier = this.driftTier;
-          if (this.driftCharge >= 2.75) this.driftTier = 3;
-          else if (this.driftCharge >= 1.6) this.driftTier = 2;
-          else if (this.driftCharge >= 0.7) this.driftTier = 1;
+          if (this.driftCharge >= 2.55) this.driftTier = 3;
+          else if (this.driftCharge >= 1.45) this.driftTier = 2;
+          else if (this.driftCharge >= 0.62) this.driftTier = 1;
           if (this.driftTier > prevTier) {
             this.events.push(`drift_tier_${this.driftTier}`);
           }
@@ -491,16 +494,22 @@ export class Kart {
     const targetGroundY = newProj.groundY;
 
     if (!this.isGrounded || this.position.y > targetGroundY + 0.08) {
-      this.verticalVel -= 26 * dt;
+      this.verticalVel -= 27 * dt;
       this.position.y += this.verticalVel * dt;
       if (!newProj.frame.openEdge || Math.abs(newProj.lateral) <= newProj.frame.halfWidth + 1.2) {
         if (this.position.y <= targetGroundY) {
+          const impactSpeed = Math.abs(this.verticalVel);
           this.position.y = targetGroundY;
+          if (impactSpeed > 4.5) {
+            // Trigger juicy elastic landing squash-and-stretch (stronger on big ramp drops!)
+            this.landingSquashTimer = 0.24;
+            this.landingSquashAmp = THREE.MathUtils.clamp((impactSpeed - 4.0) / 14.0, 0.3, 1.0);
+          }
           if (this.wasOnRamp) {
             this.wasOnRamp = false;
             if (this.trickDone) {
               this.trickDone = false;
-              this.triggerBoost(1.2, 1.44);
+              this.triggerBoost(1.25, 1.46);
             } else {
               this.triggerBoost(0.75, 1.26);
             }
@@ -568,7 +577,7 @@ export class Kart {
       const dx = this.position.x - r.position.x;
       const dz = this.position.z - r.position.z;
       if (dx * dx + dz * dz < r.radius * r.radius && this.isGrounded && this.speed > 18) {
-        this.verticalVel = 16.2;
+        this.verticalVel = 16.5;
         this.isGrounded = false;
         this.wasOnRamp = true;
         this.trickDone = false;
@@ -617,6 +626,10 @@ export class Kart {
     const slopeSin = THREE.MathUtils.clamp(newProj.frame.tangent.y * (dotFwd >= 0 ? 1 : -1), -0.4, 0.4);
     const slopePitch = this.isGrounded ? -Math.asin(slopeSin) : THREE.MathUtils.clamp(-this.verticalVel * 0.025, -0.35, 0.35);
 
+    const squashNorm = this.landingSquashTimer > 0
+      ? Math.sin((this.landingSquashTimer / 0.24) * Math.PI) * this.landingSquashAmp
+      : 0;
+
     this.syncMesh();
     this.rig.updateAnimation({
       dt,
@@ -636,6 +649,7 @@ export class Kart {
       slopePitch,
       hitFlash: this.invulnTimer > 0 && this.spinoutTimer <= 0 && this.squishTimer <= 0 ? this.invulnTimer : 0,
       isBraking: input.brake,
+      landingSquash: squashNorm,
     });
 
     return newProj;

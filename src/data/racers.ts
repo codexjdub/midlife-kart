@@ -41,6 +41,9 @@ export interface RacerConfig {
   nickname: string;
   age: number;
   tagline: string;
+  winQuote: string;
+  loseQuote: string;
+  voicePitch: number;
   weightClass: WeightClass;
   portrait: string;
   kartPreview: string;
@@ -58,6 +61,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'The Perm',
     age: 54,
     tagline: 'HOA President. Zero chill. Maximum hairspray.',
+    winQuote: 'That trophy is going straight on the HOA newsletter cover!',
+    loseQuote: 'Whoever threw that red shell is getting a bylaw citation.',
+    voicePitch: 1.24,
     weightClass: 'Light',
     portrait: '',
     kartPreview: '',
@@ -81,6 +87,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Lawn King',
     age: 52,
     tagline: 'Freshly mowed turf & aerodynamic comb-over.',
+    winQuote: 'Cleanest racing lines since I striped the front lawn at 6 AM!',
+    loseQuote: 'Knees weren’t warmed up—next race I’m lacing the good New Balances.',
+    voicePitch: 0.92,
     weightClass: 'Medium',
     portrait: '',
     kartPreview: '',
@@ -103,6 +112,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Curled & Caffeinated',
     age: 50,
     tagline: '64oz iced coffee in hand. Bathrobe on. Outta my way!',
+    winQuote: 'And I didn’t even spill a drop of my 64oz iced caramel macchiato!',
+    loseQuote: 'Give me one more espresso shot and nobody on this track is safe.',
+    voicePitch: 1.16,
     weightClass: 'Medium',
     portrait: '',
     kartPreview: '',
@@ -126,6 +138,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'BBQ Boss',
     age: 56,
     tagline: 'Propane-powered torque & championship tongs.',
+    winQuote: 'Low and slow? Nah—high heat and full throttle, baby!',
+    loseQuote: 'Clicked the tongs twice and still got shelled. Total travesty!',
+    voicePitch: 0.74,
     weightClass: 'Heavy',
     portrait: '',
     kartPreview: '',
@@ -149,6 +164,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Coupon Queen',
     age: 51,
     tagline: 'Double-clipped discounts & triple-clipped apexes.',
+    winQuote: 'Saved 40% on lap time AND still have double coupons left!',
+    loseQuote: 'I’d like to speak to the race director about that blue shell.',
+    voicePitch: 1.19,
     weightClass: 'Light',
     portrait: '',
     kartPreview: '',
@@ -173,6 +191,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Midlife Crisis',
     age: 58,
     tagline: 'Bought a turbo kart instead of a sports car.',
+    winQuote: 'Who needs a red convertible when you’ve got twin-pipe turbo?!',
+    loseQuote: 'Lower back’s a little tight—give me five minutes and a heating pad.',
+    voicePitch: 0.78,
     weightClass: 'Heavy',
     portrait: '',
     kartPreview: '',
@@ -196,6 +217,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Zumba Fury',
     age: 49,
     tagline: '190 BPM cardio energy. Never lifts off the gas.',
+    winQuote: '190 BPM!! Feel the burn and don’t forget to hydrate, people!',
+    loseQuote: 'Great cardio warmup—now let’s take it from the top!',
+    voicePitch: 1.28,
     weightClass: 'Medium',
     portrait: '',
     kartPreview: '',
@@ -219,6 +243,9 @@ export const RACERS: RacerConfig[] = [
     nickname: 'Spreadsheet',
     age: 55,
     tagline: 'Calculated the optimal drift angle to 4 decimals.',
+    winQuote: 'Apex efficiency: 99.4%. Updating the championship pivot table now.',
+    loseQuote: 'Statistically improbable banana placement. Logging an outlier.',
+    voicePitch: 1.04,
     weightClass: 'Light',
     portrait: '',
     kartPreview: '',

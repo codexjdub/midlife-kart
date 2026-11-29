@@ -191,7 +191,11 @@ export function request3DTrackPreviews(
     }),
   ).then((results) => {
     const missing = results.filter((t): t is TrackConfig => t !== null);
-    pendingQueue.push(...missing);
+    if (missing.length > 0) {
+      window.setTimeout(() => {
+        pendingQueue.push(...missing);
+      }, 140);
+    }
   });
 
   return previewCache;
@@ -216,6 +220,6 @@ export function stepPendingTrackPreview(renderer: THREE.WebGLRenderer): boolean 
   previewCache.set(track.id, url);
   void setCachedPreview('track', track.id, url);
   readyListeners.forEach((fn) => fn(track.id, url));
-  cooldownFrames = 0;
+  cooldownFrames = 2;
   return true;
 }

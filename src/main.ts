@@ -51,6 +51,9 @@ const hud = new HUD(appRoot, {
     engine.startDemoScene();
     menus.showTitle();
   },
+  onOpenSettings: () => {
+    menus.openSettingsModal();
+  },
   onTouchInput: (partial) => {
     engine.input.setTouchState(partial);
   },
@@ -131,6 +134,8 @@ const menus = new Menus(appRoot, {
     engine.spinPreview(deltaYaw);
   },
   onGetTrackPreviews: (onReady) => engine.getTrackPreviews(onReady),
+  onGetSettings: () => engine.getSettings(),
+  onUpdateSettings: (settings) => engine.applySettings(settings),
 });
 menusRef = menus;
 
@@ -201,16 +206,22 @@ if (enableDebugHooks) {
       engine.startPodiumScene(chosen);
       menus.showPodium(standings, currentCC);
     },
-    startRace: (trackId: TrackTheme = 'mario_circuit', racerId = 'barb', cc: EngineClass = 100, skipCountdown = true) => {
+    startRace: (
+      trackId: TrackTheme = 'mario_circuit',
+      racerId = 'barb',
+      cc: EngineClass = 100,
+      skipCountdown = true,
+      timeTrial = false,
+    ) => {
       const track = TRACKS.find((t) => t.id === trackId) ?? TRACKS[0];
       const racer = RACERS.find((r) => r.id === racerId) ?? RACERS[0];
       currentTrack = track;
       currentRacer = racer;
       currentCC = cc;
-      currentMode = 'vs_race';
+      currentMode = timeTrial ? 'time_trial' : 'vs_race';
       menus.hide();
       hud.show();
-      engine.startRace(track, racer, cc, false);
+      engine.startRace(track, racer, cc, timeTrial);
       if (skipCountdown) engine.debugSkipCountdown();
     },
     skipCountdown: () => engine.debugSkipCountdown(),

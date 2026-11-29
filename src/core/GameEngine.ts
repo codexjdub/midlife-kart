@@ -28,6 +28,8 @@ import { createEnvCubeTexture } from '../effects/WorldShaders';
 import { ChaseCamera } from '../effects/ChaseCamera';
 import { InputManager, ControlInput } from './InputManager';
 import { AudioEngine } from './AudioEngine';
+import { GameSettings, loadSettings } from './Settings';
+import { GhostRecorder, GhostPlayer, loadGhost, saveGhostIfFaster } from './GhostRecorder';
 
 export type RacePhase = 'DEMO' | 'COUNTDOWN' | 'RACING' | 'FINISHED' | 'PODIUM';
 
@@ -51,6 +53,8 @@ export interface RaceSnapshot {
   karts: Kart[];
   lightningFlash: number;
   incomingThreat: 'blue' | 'red' | null;
+  firstPlaceBurst: boolean;
+  hasGhost: boolean;
 }
 
 const GP_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -81,6 +85,20 @@ export class GameEngine {
   private podiumRigs: KartVisualRig[] = [];
   private podiumCenter = new THREE.Vector3();
 
+  // Time Trial Ghost Replay state
+  private ghostRecorder = new GhostRecorder();
+  private ghostPlayer: GhostPlayer | null = null;
+  private ghostRig: KartVisualRig | null = null;
+  private ghostPosTmp = new THREE.Vector3();
+
+  // Game Settings & Dynamic Resolution Scaling
+  private settings: GameSettings = loadSettings();
+  private currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+  private maxDprCap = Math.min(window.devicePixelRatio || 1, 2);
+  private smoothedFps = 60;
+  private lowFpsAccum = 0;
+  private highFpsAccum = 0;
+
   private phase: RacePhase = 'DEMO';
   private isTimeTrial = false;
   private raceTime = 0;
@@ -91,6 +109,9 @@ export class GameEngine {
   private announcement = '';
   private announcementTimer = 0;
   private finishDelayTimer = 0;
+  private hitStopTimer = 0;
+  private firstPlaceBurstTimer = 0;
+  private prevPlayerRank = 8;
   private paused = false;
   private skidTick = 0;
   private lastPreviewedRacerId = '';
@@ -130,6 +151,7 @@ export class GameEngine {
     this.spotlight = new SpotlightStudio();
     this.input = new InputManager();
     this.audio = new AudioEngine();
+    this.applySettings(this.settings);
 
     // 3-Point Nintendo-style Lighting: Sky/Ground Hemisphere + Crisp Shadow Sun + Cool Rim Backlight!
     this.hemiLight = new THREE.HemisphereLight(0xe0f5ff, 0x3b6e22, 0.95);
@@ -231,20 +253,42 @@ export class GameEngine {
     return this.phase;
   }
 
+  public applySettings(next: GameSettings) {
+    this.settings = { ...next };
+    const nativeDpr = window.devicePixelRatio || 1;
+    this.maxDprCap =
+      next.graphics === 'low'
+        ? Math.min(nativeDpr, 1.0)
+        : next.graphics === 'medium'
+          ? Math.min(nativeDpr, 1.5)
+          : Math.min(nativeDpr, 2.0);
+    this.currentDpr = this.maxDprCap;
+    this.renderer.setPixelRatio(this.currentDpr);
+    this.renderer.shadowMap.enabled = next.graphics !== 'low';
+    this.audio.setMusicVolume(next.musicVolume);
+    this.audio.setSfxVolume(next.sfxVolume);
+  }
+
+  public getSettings(): GameSettings {
+    return { ...this.settings };
+  }
+
   public previewRacer(racer: RacerConfig, playCheer = false) {
     const changed = this.lastPreviewedRacerId !== racer.id;
     this.lastPreviewedRacerId = racer.id;
     this.spotlight.setRacer(racer, false);
+    if (playCheer && changed) {
+      this.spotlight.triggerCheer();
+      if (this.audio.isUnlocked()) {
+        this.audio.playCharacterBark(racer.voicePitch, 'cheer');
+      }
+    }
     if (this.phase !== 'DEMO') return;
     const found = this.karts.find((k) => k.racer.id === racer.id);
     if (found) {
       this.playerKart = found;
       if (playCheer && changed) {
         found.trickTimer = 0.85;
-        this.spotlight.triggerCheer();
-        if (this.audio.isUnlocked()) {
-          this.audio.playCharacterCheer(0.96 + (found.id % 5) * 0.05);
-        }
       }
     }
   }
@@ -275,6 +319,11 @@ export class GameEngine {
       this.podiumGroup = null;
     }
     this.podiumRigs = [];
+    if (this.ghostRig) {
+      this.kartGroup.remove(this.ghostRig.root);
+      this.ghostRig = null;
+    }
+    this.ghostPlayer = null;
     while (this.kartGroup.children.length > 0) {
       this.kartGroup.remove(this.kartGroup.children[0]);
     }
@@ -455,6 +504,11 @@ export class GameEngine {
     this.particles = new ParticleSystem(this.scene);
     this.skidMarks = new SkidMarkSystem(this.scene, track.id === 'rainbow_road');
 
+    this.ghostRecorder.reset();
+    this.prevPlayerRank = timeTrial ? 1 : 7;
+    this.firstPlaceBurstTimer = 0;
+    this.hitStopTimer = 0;
+
     if (timeTrial) {
       const rig = buildKartMesh(playerRacer, false, 1, envCube);
       this.kartGroup.add(rig.root);
@@ -464,6 +518,34 @@ export class GameEngine {
       this.karts.push(kart);
       this.playerKart = kart;
       this.aiControllers.set(kart.id, new AIController(0));
+
+      // Spawn translucent cyan Hologram Ghost Kart of personal best Time Trial run!
+      const savedGhost = loadGhost(track.id);
+      if (savedGhost) {
+        const ghostRacer = RACERS.find((r) => r.id === savedGhost.racerId) ?? playerRacer;
+        const gRig = buildKartMesh(ghostRacer, false, 0, envCube);
+        gRig.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh && mesh.material) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            mats.forEach((m) => {
+              const std = m as THREE.MeshStandardMaterial;
+              std.transparent = true;
+              std.opacity = 0.42;
+              std.depthWrite = false;
+              if ('emissive' in std && std.emissive) {
+                std.emissive.setHex(0x38bdf8);
+                std.emissiveIntensity = 0.45;
+              }
+            });
+          }
+        });
+        gRig.root.position.copy(kart.position);
+        gRig.root.rotation.y = kart.heading;
+        this.kartGroup.add(gRig.root);
+        this.ghostRig = gRig;
+        this.ghostPlayer = new GhostPlayer(savedGhost);
+      }
     } else {
       const others = RACERS.filter((r) => r.id !== playerRacer.id);
       const lineup: RacerConfig[] = [...others.slice(0, 6), playerRacer, others[6]];
@@ -686,14 +768,41 @@ export class GameEngine {
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
+    // Dynamic Resolution Scaling during active races when FPS dips below 48
+    if (this.phase === 'RACING' && !this.paused && this.settings.dynamicResolution) {
+      const instFps = 1 / Math.max(0.004, rawDt);
+      this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
+      if (this.smoothedFps < 48) {
+        this.lowFpsAccum += rawDt;
+        this.highFpsAccum = 0;
+        if (this.lowFpsAccum > 1.5 && this.currentDpr > 0.75) {
+          this.lowFpsAccum = 0;
+          this.currentDpr = Math.max(0.75, Math.round((this.currentDpr - 0.15) * 100) / 100);
+          this.renderer.setPixelRatio(this.currentDpr);
+        }
+      } else if (this.smoothedFps > 57) {
+        this.highFpsAccum += rawDt;
+        this.lowFpsAccum = 0;
+        if (this.highFpsAccum > 3.0 && this.currentDpr < this.maxDprCap) {
+          this.highFpsAccum = 0;
+          this.currentDpr = Math.min(this.maxDprCap, Math.round((this.currentDpr + 0.15) * 100) / 100);
+          this.renderer.setPixelRatio(this.currentDpr);
+        }
+      }
+    }
+
     if (!this.paused) {
-      const fixedDt = 1 / 60;
-      this.accum += rawDt;
-      let steps = 0;
-      while (this.accum >= fixedDt && steps < 4) {
-        this.stepSimulation(fixedDt);
-        this.accum -= fixedDt;
-        steps++;
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      } else {
+        const fixedDt = 1 / 60;
+        this.accum += rawDt;
+        let steps = 0;
+        while (this.accum >= fixedDt && steps < 4) {
+          this.stepSimulation(fixedDt);
+          this.accum -= fixedDt;
+          steps++;
+        }
       }
       if (this.phase !== 'DEMO' && this.phase !== 'PODIUM') {
         this.emitHudSnapshot(this.lastCountdownText);
@@ -762,16 +871,16 @@ export class GameEngine {
 
     this.raceTime += dt;
 
-    // Live 3D Grand Prix Award Ceremony!
+    // Live 3D Grand Prix Award Ceremony with distinct 1st/2nd/3rd celebration poses!
     if (this.phase === 'PODIUM') {
       this.builtTrack.updateVisuals(this.raceTime, dt);
       this.podiumRigs.forEach((rig, idx) => {
-        const wave = Math.sin(this.raceTime * 3.4 + idx * 1.4);
+        const wave = Math.sin(this.raceTime * (idx === 0 ? 4.4 : 2.8) + idx * 1.4);
         rig.updateAnimation({
           dt,
           time: this.raceTime,
-          speed: 8,
-          steer: wave * 0.45,
+          speed: idx === 0 ? 12 : 5,
+          steer: wave * (idx === 0 ? 0.55 : 0.28),
           driftDir: 0,
           driftTier: 0,
           isBoosting: idx === 0,
@@ -781,11 +890,19 @@ export class GameEngine {
           spinoutTimer: 0,
           squishTimer: 0,
           bulletTimer: 0,
-          trickTimer: 0.5 + Math.abs(wave) * 0.5,
+          trickTimer: 0,
           slopePitch: 0,
           hitFlash: 0,
           isBraking: false,
+          landingSquash: idx === 0 ? Math.max(0, Math.sin(this.raceTime * 6)) * 0.14 : 0,
         });
+        // Celebratory arm-pump & joyful head bob while facing the podium camera!
+        if (idx === 0) {
+          rig.leftArm.rotation.x = -2.25 + Math.sin(this.raceTime * 8) * 0.38;
+          rig.rightArm.rotation.x = -2.25 - Math.sin(this.raceTime * 8) * 0.38;
+        } else if (idx === 1) {
+          rig.rightArm.rotation.x = -2.1 + Math.sin(this.raceTime * 6) * 0.32;
+        }
       });
 
       // Continuous festive confetti shower over the podium!
@@ -949,7 +1066,7 @@ export class GameEngine {
             } else if (ev === 'hop') {
               this.audio.playHop();
             } else if (ev === 'trick') {
-              this.audio.playTrick();
+              this.audio.playTrick(kart.racer.voicePitch);
               this.particles.burst(kart.position, 0xfacc15, 14, 12, 1.0);
               this.showAnnouncement('TRICK BOOST!!', 1.1);
             } else if (ev === 'slipstream') {
@@ -963,17 +1080,21 @@ export class GameEngine {
               this.showAnnouncement('SUPER MINI-TURBO!', 0.95);
             } else if (ev === 'drift_tier_3') {
               this.audio.playDriftTier(3);
-              this.audio.playCharacterCheer(1.16);
+              this.audio.playCharacterBark(kart.racer.voicePitch, 'cheer');
               this.showAnnouncement('ULTRA MINI-TURBO!!', 1.15);
             } else if (ev === 'coin') {
               this.audio.playCoin();
               this.particles.burst(kart.position, 0xfacc15, 6, 8, 0.7);
             } else if (ev === 'hit') {
               this.audio.playHit();
+              this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
               this.chaseCam.addShake(0.85, 0.35);
+              this.hitStopTimer = Math.max(this.hitStopTimer, 0.05);
             } else if (ev === 'squish') {
               this.audio.playSquish();
+              this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
               this.chaseCam.addShake(1.1, 0.45);
+              this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
               this.showAnnouncement('SQUISHED BY THWOMP!', 1.3);
             } else if (ev === 'lap') {
               this.audio.playLap(false);
@@ -984,10 +1105,24 @@ export class GameEngine {
               this.showAnnouncement('FINAL LAP!!', 2.2);
             } else if (ev === 'finish') {
               this.audio.playFinish();
+              if (kart.rank === 1 || this.isTimeTrial) {
+                this.audio.playCharacterBark(kart.racer.voicePitch, 'win');
+              }
               this.audio.stopMusic();
               this.phase = 'FINISHED';
               this.finishDelayTimer = 2.6;
-              this.showAnnouncement(this.isTimeTrial ? 'TIME TRIAL FINISH!' : `FINISH! #${kart.rank}`, 3.0);
+              if (this.isTimeTrial) {
+                const totalSec = kart.finishTime || this.raceTime;
+                const beatGhost = saveGhostIfFaster(
+                  this.spline.config.id,
+                  kart.racer.id,
+                  totalSec,
+                  this.ghostRecorder.getSamples(),
+                );
+                this.showAnnouncement(beatGhost ? 'NEW GHOST RECORD!!' : 'TIME TRIAL FINISH!', 3.0);
+              } else {
+                this.showAnnouncement(`FINISH! #${kart.rank}`, 3.0);
+              }
             } else if (ev === 'fall') {
               this.audio.playSlip();
               this.showAnnouncement('LAKITU RESCUE!', 1.3);
@@ -1006,16 +1141,16 @@ export class GameEngine {
           1.25,
           0.38,
         );
-      } else if (kart.driftTier > 0 && kart.isGrounded && Math.random() < 0.55) {
-        const col = kart.driftTier === 1 ? 0x38bdf8 : kart.driftTier === 2 ? 0xf97316 : 0xe879f9;
+      } else if (kart.driftTier > 0 && kart.isGrounded && Math.random() < 0.65) {
+        const col = kart.driftTier === 1 ? 0x38bdf8 : kart.driftTier === 2 ? 0xfb923c : 0xf0abfc;
         const backX = kart.position.x - Math.sin(kart.heading) * 1.6;
         const backZ = kart.position.z - Math.cos(kart.heading) * 1.6;
         this.particles.emit(
-          new THREE.Vector3(backX, kart.position.y + 0.35, backZ),
-          new THREE.Vector3((Math.random() - 0.5) * 6, 3 + Math.random() * 3, (Math.random() - 0.5) * 6),
+          new THREE.Vector3(backX, kart.position.y + 0.38, backZ),
+          new THREE.Vector3((Math.random() - 0.5) * 6.5, 3.2 + Math.random() * 3.2, (Math.random() - 0.5) * 6.5),
           col,
-          0.7,
-          0.3,
+          0.8 + kart.driftTier * 0.14,
+          0.32,
         );
       } else if (kart.isDrafting && Math.random() < 0.45) {
         this.particles.emit(
@@ -1025,6 +1160,36 @@ export class GameEngine {
           0.42,
           0.22,
         );
+      }
+    }
+
+    // Record & replay Time Trial Ghost Kart
+    if (this.isTimeTrial && this.phase === 'RACING' && this.playerKart) {
+      this.ghostRecorder.record(this.raceTime, this.playerKart.position, this.playerKart.heading);
+      if (this.ghostPlayer && this.ghostRig) {
+        const gSample = this.ghostPlayer.sampleAt(this.raceTime, this.ghostPosTmp);
+        this.ghostRig.root.visible = !gSample.done;
+        this.ghostRig.root.position.copy(this.ghostPosTmp);
+        this.ghostRig.root.rotation.y = gSample.heading;
+        this.ghostRig.updateAnimation({
+          dt,
+          time: this.raceTime,
+          speed: 35,
+          steer: 0,
+          driftDir: 0,
+          driftTier: 0,
+          isBoosting: false,
+          isGrounded: true,
+          starTimer: 0,
+          shrinkTimer: 0,
+          spinoutTimer: 0,
+          squishTimer: 0,
+          bulletTimer: 0,
+          trickTimer: 0,
+          slopePitch: 0,
+          hitFlash: 0,
+          isBraking: false,
+        });
       }
     }
 
@@ -1054,10 +1219,16 @@ export class GameEngine {
 
           if (a.isInvincible() && !b.isInvincible()) {
             b.triggerSpinout(1.25, true);
-            if (a.isPlayer || b.isPlayer) this.audio.playHit();
+            if (a.isPlayer || b.isPlayer) {
+              this.audio.playHit();
+              this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+            }
           } else if (b.isInvincible() && !a.isInvincible()) {
             a.triggerSpinout(1.25, true);
-            if (a.isPlayer || b.isPlayer) this.audio.playHit();
+            if (a.isPlayer || b.isPlayer) {
+              this.audio.playHit();
+              this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+            }
           }
         }
       }
@@ -1069,6 +1240,19 @@ export class GameEngine {
     }
 
     this.updateRankings();
+
+    // Big animated "1ST!" banner + celebratory bark on taking the lead!
+    if (this.firstPlaceBurstTimer > 0) {
+      this.firstPlaceBurstTimer = Math.max(0, this.firstPlaceBurstTimer - dt);
+    }
+    if (this.phase === 'RACING' && !this.isTimeTrial && this.playerKart) {
+      if (this.prevPlayerRank > 1 && this.playerKart.rank === 1 && this.raceTime > 2.5) {
+        this.firstPlaceBurstTimer = 1.65;
+        this.audio.playCharacterBark(this.playerKart.racer.voicePitch, 'overtake');
+      }
+      this.prevPlayerRank = this.playerKart.rank;
+    }
+
     this.updateLakitu(0, false);
     this.updateDynamicLights();
     this.builtTrack.updateVisuals(this.raceTime, dt);
@@ -1081,10 +1265,11 @@ export class GameEngine {
         this.playerKart.driftDir !== 0,
         this.playerKart.boostTimer > 0 || this.playerKart.isInvincible(),
         true,
+        this.playerKart.driftTier,
       );
       this.audio.setStarMusic(this.playerKart.starTimer > 0);
     } else {
-      this.audio.updateEngine(0, false, false, false);
+      this.audio.updateEngine(0, false, false, false, 0);
     }
 
     this.chaseCam.update(
@@ -1130,6 +1315,7 @@ export class GameEngine {
         if (ev.isPlayer) {
           this.audio.playHit();
           this.chaseCam.addShake(0.95, 0.35);
+          this.hitStopTimer = Math.max(this.hitStopTimer, 0.052);
         }
       } else if (ev.type === 'slip') {
         if (ev.position) this.particles.burst(ev.position, 0xfacc15, 12, 10, 1.0);
@@ -1145,11 +1331,15 @@ export class GameEngine {
         if (ev.position) this.particles.burst(ev.position, 0x3b82f6, 36, 22, 1.9);
         this.audio.playHit();
         this.chaseCam.addShake(1.5, 0.55);
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.058);
         this.showAnnouncement('💥 BLUE SHELL BLAST! 💥', 1.8);
       } else if (ev.type === 'bomb_explosion') {
         if (ev.position) this.particles.burst(ev.position, 0xf97316, 28, 18, 1.6);
         this.audio.playHit();
-        if (ev.isPlayer) this.chaseCam.addShake(1.15, 0.45);
+        if (ev.isPlayer) {
+          this.chaseCam.addShake(1.15, 0.45);
+          this.hitStopTimer = Math.max(this.hitStopTimer, 0.052);
+        }
       } else if (ev.type === 'super_horn') {
         if (ev.position) this.particles.burst(ev.position, 0xfacc15, 22, 16, 1.3);
         if (ev.isPlayer) {
@@ -1213,6 +1403,8 @@ export class GameEngine {
       karts: this.karts,
       lightningFlash: this.itemManager?.lightningFlash ?? 0,
       incomingThreat,
+      firstPlaceBurst: this.firstPlaceBurstTimer > 0,
+      hasGhost: Boolean(this.ghostPlayer),
     });
   }
 
