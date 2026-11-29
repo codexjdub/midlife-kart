@@ -60,6 +60,7 @@ export interface MenuCallbacks {
   onDetachSpotlight?: () => void;
   onSetSpotlightDragging?: (dragging: boolean) => void;
   onSpinPreview?: (deltaYaw: number) => void;
+  onSetResultsSidebarOpen?: (open: boolean) => void;
   onGetTrackPreviews?: (onReady?: (trackId: string, dataUrl: string) => void) => Map<string, string>;
   onGetSettings?: () => GameSettings;
   onUpdateSettings?: (settings: GameSettings) => void;
@@ -243,14 +244,16 @@ export class Menus {
 
   public hide() {
     this.callbacks.onDetachSpotlight?.();
+    this.callbacks.onSetResultsSidebarOpen?.(false);
     this.root.classList.add('hidden');
+    this.root.classList.remove('podium-mode', 'results-split-mode', 'results-watching');
     this.root.innerHTML = '';
   }
 
   public showTitle() {
     this.callbacks.onDetachSpotlight?.();
-    this.root.classList.remove('hidden');
-    this.root.classList.remove('podium-mode');
+    this.callbacks.onSetResultsSidebarOpen?.(false);
+    this.root.classList.remove('hidden', 'podium-mode', 'results-split-mode', 'results-watching');
     const records = loadRecords();
     const isMuted = this.callbacks.onIsMuted?.() ?? false;
     const trophyBadge = (cc: EngineClass) => {
@@ -706,8 +709,10 @@ export class Menus {
     polaroid?: PolaroidPhotoData | null;
   }) {
     this.callbacks.onDetachSpotlight?.();
-    this.root.classList.remove('hidden');
-    this.root.classList.remove('podium-mode');
+    this.root.classList.remove('hidden', 'podium-mode', 'results-watching');
+    this.root.classList.add('results-split-mode');
+    this.callbacks.onSetResultsSidebarOpen?.(true);
+
     const playerRes = params.results.find((r) => r.isPlayer)!;
     const isFinalGpRace = params.mode === 'grand_prix' && params.gpRaceIndex + 1 >= params.gpTotalRaces;
 
@@ -717,89 +722,128 @@ export class Menus {
         : playerRes.racer.loseQuote;
 
     this.root.innerHTML = `
-      <div class="screen results-screen">
-        <div class="panel-shell results-shell ${params.polaroid ? 'has-polaroid' : ''}">
-          <div class="results-banner">
-            <div class="results-place">${
-              params.mode === 'time_trial'
-                ? '⏱ TIME TRIAL'
-                : `#${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()} PLACE!`
-            }</div>
-            <div>
-              <h2>${params.track.name} — Finish</h2>
-              <p class="panel-sub">
-                ${
-                  params.mode === 'grand_prix'
-                    ? `${params.cupName ?? 'Grand Prix'} Race ${params.gpRaceIndex + 1} of ${params.gpTotalRaces}`
-                    : params.mode === 'chaos_cup'
-                      ? '🎲 Chaos Cup'
-                      : params.mode === 'time_trial'
-                        ? `Total Time: ${formatTime(params.totalTime)}`
-                        : 'VS Race'
-                }
-                • Best Lap: ${formatTime(params.bestLap)}
-              </p>
-            </div>
-          </div>
+      <div class="results-orbit-stage" id="results-orbit-stage" title="Drag left or right to orbit the 3D victory-lap camera!"></div>
 
-          <div class="results-body-grid">
-            <div class="results-main-col">
-              <div class="racer-quote-bubble" style="--accent:${playerRes.racer.color}">
-                <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
-                <div>
-                  <strong>${playerRes.racer.name}${playerRes.coPilot ? ` &amp; ${playerRes.coPilot.name}` : ''} (“${playerRes.racer.nickname}”) says:</strong>
-                  <p>“${playerQuote}”</p>
-                </div>
-              </div>
+      <div class="results-float-controls">
+        <button id="btn-toggle-results-view" class="results-watch-btn" tabindex="-1">👁 Watch Victory Lap</button>
+        <span class="results-orbit-hint">⟳ Drag left side to orbit camera</span>
+      </div>
 
-              <div class="results-table">
-                ${params.results
-                  .map((entry) => {
-                    const totalPts = params.gpScores.get(entry.racer.id) ?? entry.pointsAwarded;
-                    return `
-                      <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
-                        <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
-                        <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
-                        <span class="res-name">${entry.racer.name}${entry.coPilot ? ` &amp; ${entry.coPilot.name.split(' ')[0]}` : ''} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
-                        <span class="res-time mono">${formatTime(entry.finishTime)}</span>
-                        ${
-                          params.mode === 'grand_prix'
-                            ? `<span class="res-pts">+${entry.pointsAwarded} <strong>(${totalPts} pts)</strong></span>`
-                            : ''
-                        }
-                      </div>
-                    `;
-                  })
-                  .join('')}
-              </div>
-            </div>
-
-            ${
-              params.polaroid
-                ? `
-              <div class="polaroid-card" id="results-polaroid-card">
-                <div class="polaroid-tape"></div>
-                <img src="${params.polaroid.dataUrl}" alt="Race Finish Snapshot" class="polaroid-img" />
-                <div class="polaroid-caption">${params.polaroid.caption}</div>
-                <button id="btn-save-polaroid" class="btn-secondary polaroid-save-btn">📸 Save Polaroid PNG</button>
-              </div>`
-                : ''
-            }
-          </div>
-
-          <div class="results-actions">
-            ${
-              params.mode === 'grand_prix'
-                ? `<button id="btn-res-next" class="btn-primary btn-lg">${
-                    isFinalGpRace ? '🏆 View Grand Prix Podium →' : '🏁 Next Course →'
-                  }</button>`
-                : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 Race Again</button>`
-            }
-            <button id="btn-res-menu" class="btn-secondary">Main Menu</button>
+      <aside class="panel-shell results-drawer" id="results-drawer">
+        <div class="results-drawer-header">
+          <div class="results-place results-place-compact">${
+            params.mode === 'time_trial'
+              ? '⏱ TIME TRIAL'
+              : `#${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()}`
+          }</div>
+          <div class="results-header-copy">
+            <h2>${params.track.name}</h2>
+            <p class="panel-sub">
+              ${
+                params.mode === 'grand_prix'
+                  ? `${params.cupName ?? 'Grand Prix'} • Race ${params.gpRaceIndex + 1}/${params.gpTotalRaces}`
+                  : params.mode === 'chaos_cup'
+                    ? '🎲 Chaos Cup'
+                    : params.mode === 'time_trial'
+                      ? `Total: ${formatTime(params.totalTime)}`
+                      : 'VS Race'
+              }
+              • Best: ${formatTime(params.bestLap)}
+            </p>
           </div>
         </div>
-      </div>
+
+        <div class="racer-quote-bubble results-quote-compact" style="--accent:${playerRes.racer.color}">
+          <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
+          <div>
+            <strong>${playerRes.racer.name}${playerRes.coPilot ? ` &amp; ${playerRes.coPilot.name}` : ''}</strong>
+            <p>“${playerQuote}”</p>
+          </div>
+        </div>
+
+        <div class="results-table results-table-compact">
+          ${params.results
+            .map((entry) => {
+              const totalPts = params.gpScores.get(entry.racer.id) ?? entry.pointsAwarded;
+              return `
+                <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
+                  <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
+                  <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
+                  <span class="res-name">${entry.racer.name}${entry.coPilot ? ` &amp; ${entry.coPilot.name}` : ''} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
+                  <span class="res-time mono">${formatTime(entry.finishTime)}</span>
+                  ${
+                    params.mode === 'grand_prix'
+                      ? `<span class="res-pts">+${entry.pointsAwarded} <strong>(${totalPts})</strong></span>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+
+        ${
+          params.polaroid
+            ? `
+          <div class="polaroid-strip" id="results-polaroid-card">
+            <img src="${params.polaroid.dataUrl}" alt="Race Finish Snapshot" class="polaroid-strip-img" />
+            <div class="polaroid-strip-meta">
+              <div class="polaroid-strip-caption">${params.polaroid.caption}</div>
+              <button id="btn-save-polaroid" class="btn-secondary polaroid-save-btn">📸 Save Polaroid PNG</button>
+            </div>
+          </div>`
+            : ''
+        }
+
+        <div class="results-actions results-drawer-actions">
+          ${
+            params.mode === 'grand_prix'
+              ? `<button id="btn-res-next" class="btn-primary btn-lg">${
+                  isFinalGpRace ? '🏆 View Podium →' : '🏁 Next Course →'
+                }</button>`
+              : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 Race Again</button>`
+          }
+          <button id="btn-res-menu" class="btn-secondary">Main Menu</button>
+        </div>
+      </aside>
     `;
+
+    // Drag anywhere on the open 3D viewport to orbit the victory-lap camera!
+    const orbitStage = this.root.querySelector('#results-orbit-stage') as HTMLElement;
+    let dragging = false;
+    let lastX = 0;
+    orbitStage.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      orbitStage.classList.add('grabbing');
+      orbitStage.setPointerCapture?.(e.pointerId);
+    });
+    orbitStage.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      this.callbacks.onSpinPreview?.(dx * 0.015);
+    });
+    const endDrag = () => {
+      dragging = false;
+      orbitStage.classList.remove('grabbing');
+    };
+    orbitStage.addEventListener('pointerup', endDrag);
+    orbitStage.addEventListener('pointercancel', endDrag);
+
+    // 1-click toggle: hide/show scoreboard for unobstructed fullscreen victory-lap viewing!
+    let sidebarOpen = true;
+    const toggleBtn = this.root.querySelector('#btn-toggle-results-view') as HTMLButtonElement;
+    const hintEl = this.root.querySelector('.results-orbit-hint') as HTMLElement;
+    toggleBtn.addEventListener('click', () => {
+      toggleBtn.blur();
+      this.callbacks.onUiClick?.();
+      sidebarOpen = !sidebarOpen;
+      this.root.classList.toggle('results-watching', !sidebarOpen);
+      this.callbacks.onSetResultsSidebarOpen?.(sidebarOpen);
+      toggleBtn.textContent = sidebarOpen ? '👁 Watch Victory Lap' : '📋 Show Scoreboard';
+      hintEl.textContent = sidebarOpen ? '⟳ Drag left side to orbit camera' : '⟳ Drag anywhere to orbit camera';
+    });
 
     this.root.querySelector('#btn-save-polaroid')?.addEventListener('click', () => {
       if (!params.polaroid) return;
@@ -833,7 +877,8 @@ export class Menus {
     totalRaces = TRACKS.length,
   ) {
     this.callbacks.onDetachSpotlight?.();
-    this.root.classList.remove('hidden');
+    this.callbacks.onSetResultsSidebarOpen?.(false);
+    this.root.classList.remove('hidden', 'results-split-mode', 'results-watching');
     this.root.classList.add('podium-mode');
     const top3 = standings.slice(0, 3);
     const playerIdx = standings.findIndex((s) => s.isPlayer);

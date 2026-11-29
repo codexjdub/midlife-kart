@@ -16,6 +16,7 @@ export class ChaseCamera {
   private shakeIntensity = 0;
   private initialized = false;
   private previewSpinOffset = 0;
+  private smoothOrbitOffset = 0;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
@@ -65,6 +66,7 @@ export class ChaseCamera {
     this.smoothHeading = kart.heading;
     this.smoothBank = 0;
     this.smoothDriftOffset = 0;
+    this.smoothOrbitOffset = 0;
     this.shakeTimer = 0;
     const fwdX = Math.sin(kart.heading);
     const fwdZ = Math.cos(kart.heading);
@@ -92,19 +94,42 @@ export class ChaseCamera {
     this.shakeDuration = Math.max(this.shakeDuration, duration);
   }
 
-  public update(dt: number, kart: Kart, rearView: boolean, orbitDemo = false, time = 0, countdownProgress?: number) {
+  public update(
+    dt: number,
+    kart: Kart,
+    rearView: boolean,
+    orbitDemo = false,
+    time = 0,
+    countdownProgress?: number,
+    orbitSideSplit = false,
+  ) {
     if (!this.initialized) this.reset(kart);
 
     if (orbitDemo) {
       const a = time * 0.45 + this.previewSpinOffset;
+      const targetOffset = orbitSideSplit ? 3.45 : 0;
+      this.smoothOrbitOffset = THREE.MathUtils.lerp(this.smoothOrbitOffset, targetOffset, Math.min(1, dt * 5.2));
+      // Camera screen-right vector on XZ plane: fwd=(-sin a, -cos a) => right=(cos a, -sin a)
+      const camRightX = Math.cos(a);
+      const camRightZ = -Math.sin(a);
+      const radius = orbitSideSplit ? 11.4 : 12.2;
+
       this.desiredPosTmp.set(
-        kart.position.x + Math.sin(a) * 12.2,
-        kart.position.y + 4.9,
-        kart.position.z + Math.cos(a) * 12.2,
+        kart.position.x + Math.sin(a) * radius + camRightX * this.smoothOrbitOffset * 0.38,
+        kart.position.y + 4.65,
+        kart.position.z + Math.cos(a) * radius + camRightZ * this.smoothOrbitOffset * 0.38,
       );
-      this.desiredLookTmp.set(kart.position.x, kart.position.y + 1.8, kart.position.z);
+      this.desiredLookTmp.set(
+        kart.position.x + camRightX * this.smoothOrbitOffset,
+        kart.position.y + 1.8,
+        kart.position.z + camRightZ * this.smoothOrbitOffset,
+      );
       this.currentPos.lerp(this.desiredPosTmp, Math.min(1, dt * 6));
       this.currentLook.lerp(this.desiredLookTmp, Math.min(1, dt * 7));
+      if (Math.abs(this.camera.fov - 62) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 62, Math.min(1, dt * 5));
+        this.camera.updateProjectionMatrix();
+      }
       this.camera.position.copy(this.currentPos);
       this.camera.up.set(0, 1, 0);
       this.camera.lookAt(this.currentLook);

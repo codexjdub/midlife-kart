@@ -175,6 +175,9 @@ const menus = new Menus(appRoot, {
   onSpinPreview: (deltaYaw) => {
     engine.spinPreview(deltaYaw);
   },
+  onSetResultsSidebarOpen: (open) => {
+    engine.setResultsSidebarOpen(open);
+  },
   onGetTrackPreviews: (onReady) => engine.getTrackPreviews(onReady),
   onGetSettings: () => engine.getSettings(),
   onUpdateSettings: (settings) => {
@@ -309,7 +312,7 @@ if (enableDebugHooks) {
     triggerMutation: () => engine.debugTriggerMutation(),
     setChaosMutator: (id: ChaosMutatorId) => engine.debugSetChaosMutator(id),
     teleportToGlideRamp: (index = 0) => engine.debugTeleportToGlideRamp(index),
-    triggerPhotoFinish: () => engine.debugTriggerPhotoFinish(),
+    triggerPhotoFinish: (quickResults = false) => engine.debugTriggerPhotoFinish(quickResults),
     getPolaroid: () => engine.debugGetPolaroid(),
     forceTouchUI: (active: boolean) => hud.setForceTouchUI(active),
     setupAIShieldTest: () => engine.debugSetupAIShieldTest(),

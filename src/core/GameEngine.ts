@@ -294,9 +294,15 @@ export class GameEngine {
 
   public spinPreview(deltaYaw: number) {
     this.spotlight.addSpin(deltaYaw);
-    if (this.phase === 'DEMO') {
+    if (this.phase === 'DEMO' || this.phase === 'FINISHED') {
       this.chaseCam.addPreviewSpin(deltaYaw);
     }
+  }
+
+  private resultsSidebarOpen = false;
+
+  public setResultsSidebarOpen(open: boolean) {
+    this.resultsSidebarOpen = open;
   }
 
   private onResize = () => {
@@ -550,6 +556,8 @@ export class GameEngine {
     this.bobombRainTimer = 1.8;
     this.photoFinishTimer = 0;
     this.photoFinishFlash = 0;
+    this.resultsSidebarOpen = false;
+    this.chaseCam.resetPreviewSpin();
     this.capturedPolaroid = null;
     this.pendingPolaroidCapture = null;
     this.setupTrackAndKarts(track, playerRacer, cc, timeTrial);
@@ -1606,6 +1614,8 @@ export class GameEngine {
         this.phase === 'RACING' && playerInput.rearView,
         this.phase === 'DEMO' || this.phase === 'FINISHED',
         this.raceTime,
+        undefined,
+        this.phase === 'FINISHED' && this.resultsSidebarOpen,
       );
     }
 
@@ -1613,6 +1623,7 @@ export class GameEngine {
       this.finishDelayTimer -= dt;
       if (this.finishDelayTimer <= 0 && this.photoFinishTimer <= 0) {
         this.finishDelayTimer = 9999;
+        this.resultsSidebarOpen = true;
         const results = this.buildFinalResults();
         this.onRaceComplete(
           results,
@@ -1804,7 +1815,7 @@ export class GameEngine {
       this.photoFinishTimer = 1.35;
       this.photoFinishMax = 1.35;
       this.photoFinishFlash = 1.0;
-      this.finishDelayTimer = 2.0;
+      this.finishDelayTimer = 0.65;
       this.audio.playShutter();
       this.showAnnouncement('📸 PHOTO FINISH!!', 2.8);
       this.onBroadcast?.({
@@ -2100,15 +2111,15 @@ export class GameEngine {
     return true;
   }
 
-  public debugTriggerPhotoFinish() {
+  public debugTriggerPhotoFinish(quickResults = false) {
     if (!this.playerKart || !this.spline) return null;
     this.playerKart.finished = true;
     this.playerKart.finishTime = this.raceTime || 42.18;
-    this.photoFinishTimer = 1.2;
+    this.photoFinishTimer = quickResults ? 0 : 1.2;
     this.photoFinishMax = 1.2;
-    this.photoFinishFlash = 1.0;
+    this.photoFinishFlash = quickResults ? 0 : 1.0;
     this.phase = 'FINISHED';
-    this.finishDelayTimer = 1.5;
+    this.finishDelayTimer = quickResults ? 0.05 : 1.5;
     this.pendingPolaroidCapture = {
       trackName: this.spline.config.name,
       racerName: this.playerKart.racer.name,
