@@ -380,4 +380,12 @@ export class TrackMutationController {
     if (!this.active) return [];
     return this.vehicles.map((v) => v.group.position);
   }
+
+  public fillVehiclePositions(out: THREE.Vector3[]): void {
+    out.length = 0;
+    if (!this.active) return;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      out.push(this.vehicles[i].group.position);
+    }
+  }
 }

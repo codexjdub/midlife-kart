@@ -46,6 +46,8 @@ const _ambientSpawnPos = new THREE.Vector3();
 const _ambientSpawnVel = new THREE.Vector3();
 const _tirePos = new THREE.Vector3();
 const _tireVel = new THREE.Vector3();
+const _fxPos = new THREE.Vector3();
+const _fxVel = new THREE.Vector3();
 
 export type RacePhase = 'DEMO' | 'COUNTDOWN' | 'RACING' | 'FINISHED' | 'PODIUM';
 
@@ -147,10 +149,17 @@ export class GameEngine {
   private ghostRig: KartVisualRig | null = null;
   private ghostPosTmp = new THREE.Vector3();
 
+  // Pre-allocated hot-loop buffers to eliminate 60Hz GC allocations
+  private readonly hazardsBuf: THREE.Vector3[] = [];
+  private readonly sortedKartsBuf: Kart[] = [];
+  private readonly mowerPosBuf: THREE.Vector3[] = [];
+  private readonly mutVehiclePosBuf: THREE.Vector3[] = [];
+  private readonly raceModifiersBuf: RacePhysicsModifiers = {};
+
   // Game Settings & Dynamic Resolution Scaling
   private settings: GameSettings = loadSettings();
-  private currentDpr = Math.min(window.devicePixelRatio || 1, 2);
-  private maxDprCap = Math.min(window.devicePixelRatio || 1, 2);
+  private currentDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  private maxDprCap = Math.min(window.devicePixelRatio || 1, 1.5);
   private smoothedFps = 60;
   private lowFpsAccum = 0;
   private highFpsAccum = 0;
@@ -205,10 +214,10 @@ export class GameEngine {
     this.onBroadcast = onBroadcast;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     container.appendChild(this.renderer.domElement);
@@ -220,7 +229,6 @@ export class GameEngine {
     this.spotlight = new SpotlightStudio();
     this.input = new InputManager();
     this.audio = new AudioEngine();
-    this.applySettings(this.settings);
 
     // 3-Point Nintendo-style Lighting: Sky/Ground Hemisphere + Crisp Shadow Sun + Cool Rim Backlight!
     this.hemiLight = new THREE.HemisphereLight(0xe0f5ff, 0x3b6e22, 0.95);
@@ -231,8 +239,8 @@ export class GameEngine {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 220;
-    const d = 52;
+    this.sunLight.shadow.camera.far = 210;
+    const d = 46;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -240,6 +248,8 @@ export class GameEngine {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    this.applySettings(this.settings);
 
     // Secondary rim backlight for crisp specular highlights on rounded karts, chrome & pipes!
     this.rimLight = new THREE.DirectionalLight(0xbae6fd, 0.72);
@@ -336,11 +346,23 @@ export class GameEngine {
       next.graphics === 'low'
         ? Math.min(nativeDpr, 1.0)
         : next.graphics === 'medium'
-          ? Math.min(nativeDpr, 1.5)
-          : Math.min(nativeDpr, 2.0);
+          ? Math.min(nativeDpr, 1.25)
+          : Math.min(nativeDpr, 1.5);
     this.currentDpr = this.maxDprCap;
     this.renderer.setPixelRatio(this.currentDpr);
-    this.renderer.shadowMap.enabled = next.graphics !== 'low';
+    const shadowsOn = next.graphics !== 'low';
+    this.renderer.shadowMap.enabled = shadowsOn;
+    if (this.sunLight) {
+      const desiredSize = next.graphics === 'high' ? 1024 : 512;
+      if (this.sunLight.shadow.mapSize.x !== desiredSize) {
+        this.sunLight.shadow.mapSize.set(desiredSize, desiredSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      this.sunLight.castShadow = shadowsOn;
+    }
     this.audio.setMusicVolume(next.musicVolume);
     this.audio.setSfxVolume(next.sfxVolume);
   }
@@ -913,19 +935,19 @@ export class GameEngine {
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
-    // Dynamic Resolution Scaling during active races when FPS dips below 48
+    // Dynamic Resolution Scaling during active races when FPS dips below 52
     if (this.phase === 'RACING' && !this.paused && this.settings.dynamicResolution) {
       const instFps = 1 / Math.max(0.004, rawDt);
-      this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
-      if (this.smoothedFps < 48) {
+      this.smoothedFps = this.smoothedFps * 0.9 + instFps * 0.1;
+      if (this.smoothedFps < 52) {
         this.lowFpsAccum += rawDt;
         this.highFpsAccum = 0;
-        if (this.lowFpsAccum > 1.5 && this.currentDpr > 0.75) {
+        if (this.lowFpsAccum > 0.75 && this.currentDpr > 0.75) {
           this.lowFpsAccum = 0;
           this.currentDpr = Math.max(0.75, Math.round((this.currentDpr - 0.15) * 100) / 100);
           this.renderer.setPixelRatio(this.currentDpr);
         }
-      } else if (this.smoothedFps > 57) {
+      } else if (this.smoothedFps > 58) {
         this.highFpsAccum += rawDt;
         this.lowFpsAccum = 0;
         if (this.highFpsAccum > 3.0 && this.currentDpr < this.maxDprCap) {
@@ -1068,18 +1090,13 @@ export class GameEngine {
       if (Math.random() < 0.72) {
         const confettiColors = [0xfacc15, 0xef4444, 0x38bdf8, 0x22c55e, 0xf472b6, 0xa855f7];
         const col = confettiColors[Math.floor(Math.random() * confettiColors.length)];
-        this.particles.emit(
-          new THREE.Vector3(
-            this.podiumCenter.x + (Math.random() - 0.5) * 16,
-            this.podiumCenter.y + 10.5 + Math.random() * 4,
-            this.podiumCenter.z + (Math.random() - 0.5) * 8,
-          ),
-          new THREE.Vector3((Math.random() - 0.5) * 3.2, -1.2 - Math.random() * 1.4, (Math.random() - 0.5) * 3.2),
-          col,
-          0.52 + Math.random() * 0.36,
-          2.6,
-          0.12,
+        _fxPos.set(
+          this.podiumCenter.x + (Math.random() - 0.5) * 16,
+          this.podiumCenter.y + 10.5 + Math.random() * 4,
+          this.podiumCenter.z + (Math.random() - 0.5) * 8,
         );
+        _fxVel.set((Math.random() - 0.5) * 3.2, -1.2 - Math.random() * 1.4, (Math.random() - 0.5) * 3.2);
+        this.particles.emit(_fxPos, _fxVel, col, 0.52 + Math.random() * 0.36, 2.6, 0.12);
       }
 
       this.particles.update(dt);
@@ -1132,13 +1149,9 @@ export class GameEngine {
       if (playerInput.accelerate) {
         this.audio.updateEngine(0.55, false, false, true);
         if (Math.random() < 0.38) {
-          this.particles.emit(
-            this.playerKart.position.clone().add(new THREE.Vector3(0, 0.7, 0)),
-            new THREE.Vector3((Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4),
-            this.rocketStartTooEarly ? 0x334155 : 0xfacc15,
-            0.7,
-            0.35,
-          );
+          _fxPos.set(this.playerKart.position.x, this.playerKart.position.y + 0.7, this.playerKart.position.z);
+          _fxVel.set((Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4);
+          this.particles.emit(_fxPos, _fxVel, this.rocketStartTooEarly ? 0x334155 : 0xfacc15, 0.7, 0.35);
         }
       } else {
         this.audio.updateEngine(0.1, false, false, true);
@@ -1201,15 +1214,16 @@ export class GameEngine {
       }
     }
 
-    const raceModifiers: RacePhysicsModifiers = {
-      gravityMult: activeChaos?.gravityMult ?? 1.0,
-      speedMult: activeChaos?.speedMult ?? 1.0,
-      kartScale: activeChaos?.kartScale ?? 1.0,
-      mirrorSteer: Boolean(activeChaos?.mirrorSteer),
-      allowUltimates: !this.isTimeTrial && this.phase === 'RACING',
-    };
+    const raceModifiers = this.raceModifiersBuf;
+    raceModifiers.gravityMult = activeChaos?.gravityMult ?? 1.0;
+    raceModifiers.speedMult = activeChaos?.speedMult ?? 1.0;
+    raceModifiers.kartScale = activeChaos?.kartScale ?? 1.0;
+    raceModifiers.mirrorSteer = Boolean(activeChaos?.mirrorSteer);
+    raceModifiers.allowUltimates = !this.isTimeTrial && this.phase === 'RACING';
+    raceModifiers.cameraFocusPos = this.playerKart?.position;
 
-    const hazards = this.itemManager.getHazardPositions();
+    const hazards = this.hazardsBuf;
+    this.itemManager.fillHazardPositions(hazards);
     for (const mw of this.builtTrack.mowers) {
       hazards.push(mw.position);
     }
@@ -1256,10 +1270,12 @@ export class GameEngine {
           kart.propaneTrailAccum += dt;
           if (kart.propaneTrailAccum >= 0.28) {
             kart.propaneTrailAccum = 0;
-            const backPos = kart.position
-              .clone()
-              .add(new THREE.Vector3(-Math.sin(kart.heading) * 3.1, 0, -Math.cos(kart.heading) * 3.1));
-            this.ultimateFx.spawnPropanePuff(kart.id, backPos);
+            _fxPos.set(
+              kart.position.x - Math.sin(kart.heading) * 3.1,
+              kart.position.y,
+              kart.position.z - Math.cos(kart.heading) * 3.1,
+            );
+            this.ultimateFx.spawnPropanePuff(kart.id, _fxPos);
           }
         } else if (kart.ultimateRacerId === 'debra') {
           const metaDur = getUltimateMeta('debra').duration;
@@ -1281,13 +1297,9 @@ export class GameEngine {
         } else if (kart.ultimateRacerId === 'vern' && Math.random() < 0.72) {
           const backX = kart.position.x - Math.sin(kart.heading) * 2.2;
           const backZ = kart.position.z - Math.cos(kart.heading) * 2.2;
-          this.particles.emit(
-            new THREE.Vector3(backX, kart.position.y + 0.85, backZ),
-            new THREE.Vector3((Math.random() - 0.5) * 4, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 4),
-            Math.random() < 0.5 ? 0xf59e0b : 0xef4444,
-            0.95,
-            0.35,
-          );
+          _fxPos.set(backX, kart.position.y + 0.85, backZ);
+          _fxVel.set((Math.random() - 0.5) * 4, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 4);
+          this.particles.emit(_fxPos, _fxVel, Math.random() < 0.5 ? 0xf59e0b : 0xef4444, 0.95, 0.35);
         }
       }
 
@@ -1428,32 +1440,24 @@ export class GameEngine {
       if (kart.bulletTimer > 0 && Math.random() < 0.75) {
         const backX = kart.position.x - Math.sin(kart.heading) * 3.4;
         const backZ = kart.position.z - Math.cos(kart.heading) * 3.4;
-        this.particles.emit(
-          new THREE.Vector3(backX, kart.position.y + 1.3, backZ),
-          new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5),
-          Math.random() < 0.5 ? 0xf97316 : 0x475569,
-          1.25,
-          0.38,
-        );
+        _fxPos.set(backX, kart.position.y + 1.3, backZ);
+        _fxVel.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
+        this.particles.emit(_fxPos, _fxVel, Math.random() < 0.5 ? 0xf97316 : 0x475569, 1.25, 0.38);
       } else if (kart.driftTier > 0 && kart.isGrounded && Math.random() < 0.65) {
         const col = kart.driftTier === 1 ? 0x38bdf8 : kart.driftTier === 2 ? 0xfb923c : 0xf0abfc;
         const backX = kart.position.x - Math.sin(kart.heading) * 1.6;
         const backZ = kart.position.z - Math.cos(kart.heading) * 1.6;
-        this.particles.emit(
-          new THREE.Vector3(backX, kart.position.y + 0.38, backZ),
-          new THREE.Vector3((Math.random() - 0.5) * 6.5, 3.2 + Math.random() * 3.2, (Math.random() - 0.5) * 6.5),
-          col,
-          0.8 + kart.driftTier * 0.14,
-          0.32,
-        );
+        _fxPos.set(backX, kart.position.y + 0.38, backZ);
+        _fxVel.set((Math.random() - 0.5) * 6.5, 3.2 + Math.random() * 3.2, (Math.random() - 0.5) * 6.5);
+        this.particles.emit(_fxPos, _fxVel, col, 0.8 + kart.driftTier * 0.14, 0.32);
       } else if (kart.isDrafting && Math.random() < 0.45) {
-        this.particles.emit(
-          kart.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.2, 1.0, (Math.random() - 0.5) * 2.2)),
-          new THREE.Vector3(-Math.sin(kart.heading) * 14, 0.5, -Math.cos(kart.heading) * 14),
-          0xe0f2fe,
-          0.42,
-          0.22,
+        _fxPos.set(
+          kart.position.x + (Math.random() - 0.5) * 2.2,
+          kart.position.y + 1.0,
+          kart.position.z + (Math.random() - 0.5) * 2.2,
         );
+        _fxVel.set(-Math.sin(kart.heading) * 14, 0.5, -Math.cos(kart.heading) * 14);
+        this.particles.emit(_fxPos, _fxVel, 0xe0f2fe, 0.42, 0.22);
       }
     }
 
@@ -1937,15 +1941,20 @@ export class GameEngine {
   }
 
   private updateRankings() {
-    const sorted = [...this.karts].sort((a, b) => {
+    const sorted = this.sortedKartsBuf;
+    sorted.length = this.karts.length;
+    for (let i = 0; i < this.karts.length; i++) {
+      sorted[i] = this.karts[i];
+    }
+    sorted.sort((a, b) => {
       if (a.finished && b.finished) return a.finishTime - b.finishTime;
       if (a.finished) return -1;
       if (b.finished) return 1;
       return b.getProgressScore() - a.getProgressScore();
     });
-    sorted.forEach((k, idx) => {
-      k.rank = idx + 1;
-    });
+    for (let idx = 0; idx < sorted.length; idx++) {
+      sorted[idx].rank = idx + 1;
+    }
   }
 
   private buildFinalResults(): RaceResultEntry[] {
@@ -1979,8 +1988,18 @@ export class GameEngine {
       this.isTimeTrial && this.ghostRig && this.ghostRig.root.visible
         ? this.ghostRig.root.position
         : null;
-    const mowerPositions = this.builtTrack ? this.builtTrack.mowers.map((m) => m.position) : [];
+    this.mowerPosBuf.length = 0;
+    if (this.builtTrack) {
+      for (let i = 0; i < this.builtTrack.mowers.length; i++) {
+        this.mowerPosBuf.push(this.builtTrack.mowers[i].position);
+      }
+    }
     const mut = this.builtTrack?.mutation;
+    if (mut) {
+      mut.fillVehiclePositions(this.mutVehiclePosBuf);
+    } else {
+      this.mutVehiclePosBuf.length = 0;
+    }
 
     this.onHudUpdate({
       phase: this.phase,
@@ -1998,12 +2017,12 @@ export class GameEngine {
       firstPlaceBurst: this.firstPlaceBurstTimer > 0,
       hasGhost: Boolean(this.ghostPlayer),
       ghostPos,
-      mowerPositions,
+      mowerPositions: this.mowerPosBuf,
       mutationActive: Boolean(mut?.active),
       mutationTitle: mut?.meta.title ?? '',
       mutationSubtitle: mut?.meta.subtitle ?? '',
       mutationColor: mut?.meta.color ?? '#f59e0b',
-      mutationVehiclePositions: mut ? mut.getVehiclePositions() : [],
+      mutationVehiclePositions: this.mutVehiclePosBuf,
       chaosState: this.chaosState,
       photoFinishFlash: this.photoFinishFlash,
       photoFinishActive: this.photoFinishTimer > 0,
@@ -2165,6 +2184,10 @@ export class GameEngine {
       phase: this.phase,
       trackId: this.spline?.config.id ?? null,
       raceTime: this.raceTime,
+      renderCalls: this.renderer.info.render.calls,
+      renderTriangles: this.renderer.info.render.triangles,
+      dpr: this.currentDpr,
+      smoothedFps: Math.round(this.smoothedFps),
       portraits3DLoaded: getLoaded3DPortraitCount(),
       trackPreviewsLoaded: getLoadedTrackPreviewCount(),
       loadedSfxCount: this.audio.getLoadedSfxCount(),

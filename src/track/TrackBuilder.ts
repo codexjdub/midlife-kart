@@ -1913,6 +1913,37 @@ export function buildTrackScene(
   const orbiters: { obj: THREE.Object3D; cx: number; cz: number; rx: number; rz: number; baseY: number; speed: number; phase: number; bobAmp: number; faceTangent: boolean }[] = [];
   buildTrackScenery(spline, group, disposables, animatedProps, fireProps, swayingPalms, shaderMaterials, orbiters, envMap);
 
+  // Freeze matrices on all static track geometry & scenery so Three.js skips per-frame matrix math!
+  const dynamicObjs = new Set<THREE.Object3D>();
+  const markDynamic = (obj: THREE.Object3D | null | undefined) => {
+    if (!obj) return;
+    obj.traverse((child) => dynamicObjs.add(child));
+    let cur: THREE.Object3D | null = obj.parent;
+    while (cur) {
+      dynamicObjs.add(cur);
+      cur = cur.parent;
+    }
+  };
+  dynamicObjs.add(group);
+  markDynamic(lakitu.group);
+  markDynamic(oceanOrLavaMesh);
+  animatedProps.forEach(markDynamic);
+  fireProps.forEach(markDynamic);
+  swayingPalms.forEach(markDynamic);
+  orbiters.forEach((o) => markDynamic(o.obj));
+  coins.forEach((c) => markDynamic(c.mesh));
+  thwomps.forEach((t) => markDynamic(t.mesh));
+  mowers.forEach((m) => markDynamic(m.mesh));
+  sprinklers.forEach((s) => s.droplets.forEach(markDynamic));
+  skyRings.forEach((sr) => markDynamic(sr.mesh));
+
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (!dynamicObjs.has(obj)) {
+      obj.matrixAutoUpdate = false;
+    }
+  });
+
   const mutation = new TrackMutationController(spline, group, oceanOrLavaMesh);
   scene.add(group);
 

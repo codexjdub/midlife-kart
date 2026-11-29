@@ -64,7 +64,9 @@ export interface KartVisualRig {
     ultimateColorHex?: number;
     isWheelie?: boolean;
     scaleMult?: number;
+    isDistant?: boolean;
   }) => void;
+  setCastShadow: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -825,6 +827,30 @@ export function buildKartMesh(
 
   let wheelAngle = 0;
   let gliderDeploy = 0;
+  let animTick = 0;
+  let emissiveDirty = false;
+  let currentCastShadow = true;
+
+  const shadowCasters: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh && obj.castShadow) {
+      shadowCasters.push(obj as THREE.Mesh);
+    }
+  });
+
+  const driverAnimParams = {
+    dt: 1 / 60,
+    time: 0,
+    speed: 0,
+    steer: 0,
+    driftDir: 0,
+    isBoosting: false,
+    isGrounded: true,
+    spinoutTimer: 0,
+    trickTimer: 0,
+    hitFlash: 0,
+    squishTimer: 0,
+  };
 
   return {
     root,
@@ -850,7 +876,15 @@ export function buildKartMesh(
       tandemSwapped = !tandemSwapped;
       swapAnimTimer = 0.36;
     },
+    setCastShadow: (enabled: boolean) => {
+      if (currentCastShadow === enabled) return;
+      currentCastShadow = enabled;
+      for (let i = 0; i < shadowCasters.length; i++) {
+        shadowCasters[i].castShadow = enabled;
+      }
+    },
     updateAnimation: (p) => {
+      animTick++;
       const isBullet = p.bulletTimer > 0;
       bulletBillGroup.visible = isBullet;
       bodyGroup.visible = !isBullet;
@@ -915,41 +949,42 @@ export function buildKartMesh(
         ultHalo.scale.setScalar(4.8 + Math.sin(p.time * 18) * 0.65);
       }
 
-      const driverAnimParams = {
-        dt: p.dt,
-        time: p.time,
-        speed: p.speed,
-        steer: p.steer,
-        driftDir: p.driftDir,
-        isBoosting: p.isBoosting,
-        isGrounded: p.isGrounded,
-        spinoutTimer: p.spinoutTimer,
-        trickTimer: p.trickTimer,
-        hitFlash: p.hitFlash,
-        squishTimer: p.squishTimer,
-      };
-      driverA.update(driverAnimParams);
-      if (driverB) {
-        driverB.update(driverAnimParams);
-        if (swapAnimTimer > 0) {
-          swapAnimTimer = Math.max(0, swapAnimTimer - p.dt);
+      // Throttle fine driver limb/hair micro-animations to 30Hz for distant AI karts (>85m away)
+      if (!p.isDistant || (animTick & 1) === 0 || swapAnimTimer > 0) {
+        driverAnimParams.dt = p.isDistant ? p.dt * 2 : p.dt;
+        driverAnimParams.time = p.time;
+        driverAnimParams.speed = p.speed;
+        driverAnimParams.steer = p.steer;
+        driverAnimParams.driftDir = p.driftDir;
+        driverAnimParams.isBoosting = p.isBoosting;
+        driverAnimParams.isGrounded = p.isGrounded;
+        driverAnimParams.spinoutTimer = p.spinoutTimer;
+        driverAnimParams.trickTimer = p.trickTimer;
+        driverAnimParams.hitFlash = p.hitFlash;
+        driverAnimParams.squishTimer = p.squishTimer;
+        driverA.update(driverAnimParams);
+        if (driverB) {
+          driverB.update(driverAnimParams);
+          if (swapAnimTimer > 0) {
+            swapAnimTimer = Math.max(0, swapAnimTimer - p.dt);
+          }
+          const prog = 1 - swapAnimTimer / 0.36;
+          const hopY = swapAnimTimer > 0 ? Math.sin(prog * Math.PI) * 1.35 : 0;
+          const frontDriver = tandemSwapped ? driverB.driverGroup : driverA.driverGroup;
+          const rearDriver = tandemSwapped ? driverA.driverGroup : driverB.driverGroup;
+          frontDriver.position.set(
+            THREE.MathUtils.lerp(frontDriver.position.x, 0, 0.32),
+            THREE.MathUtils.lerp(frontDriver.position.y, 0, 0.32) + hopY * 0.45,
+            THREE.MathUtils.lerp(frontDriver.position.z, 0, 0.32),
+          );
+          frontDriver.scale.setScalar(1.0);
+          rearDriver.position.set(
+            THREE.MathUtils.lerp(rearDriver.position.x, 0, 0.32),
+            THREE.MathUtils.lerp(rearDriver.position.y, 0.42, 0.32) + hopY * 0.45,
+            THREE.MathUtils.lerp(rearDriver.position.z, -1.32, 0.32),
+          );
+          rearDriver.scale.setScalar(0.92);
         }
-        const prog = 1 - swapAnimTimer / 0.36;
-        const hopY = swapAnimTimer > 0 ? Math.sin(prog * Math.PI) * 1.35 : 0;
-        const frontDriver = tandemSwapped ? driverB.driverGroup : driverA.driverGroup;
-        const rearDriver = tandemSwapped ? driverA.driverGroup : driverB.driverGroup;
-        frontDriver.position.set(
-          THREE.MathUtils.lerp(frontDriver.position.x, 0, 0.32),
-          THREE.MathUtils.lerp(frontDriver.position.y, 0, 0.32) + hopY * 0.45,
-          THREE.MathUtils.lerp(frontDriver.position.z, 0, 0.32),
-        );
-        frontDriver.scale.setScalar(1.0);
-        rearDriver.position.set(
-          THREE.MathUtils.lerp(rearDriver.position.x, 0, 0.32),
-          THREE.MathUtils.lerp(rearDriver.position.y, 0.42, 0.32) + hopY * 0.45,
-          THREE.MathUtils.lerp(rearDriver.position.z, -1.32, 0.32),
-        );
-        rearDriver.scale.setScalar(0.92);
       }
 
       const baseScale = p.scaleMult ?? 1.0;
@@ -1022,17 +1057,20 @@ export function buildKartMesh(
           m.emissive.setHSL(hue, 0.95, 0.45);
           m.emissiveIntensity = 1.0;
         }
+        emissiveDirty = true;
       } else if (p.hitFlash > 0) {
         const flash = Math.sin(p.time * 45) > 0 ? 0.55 : 0;
         for (const m of starMaterials) {
           m.emissive.setHex(0xffffff);
           m.emissiveIntensity = flash;
         }
-      } else {
+        emissiveDirty = true;
+      } else if (emissiveDirty) {
         for (const m of starMaterials) {
           m.emissive.setHex(0x000000);
           m.emissiveIntensity = 0;
         }
+        emissiveDirty = false;
       }
     },
     dispose: () => {

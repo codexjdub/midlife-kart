@@ -17,6 +17,11 @@ import { disposeObjectTree, markShared } from '../src/utils/dispose';
 import { CHAOS_MUTATORS, rollNextChaosMutator } from '../src/core/ChaosMutator';
 import { ULTIMATE_META, addCrisisCharge, getUltimateMeta } from '../src/entities/UltimateSystem';
 import { MUTATION_META } from '../src/track/MutationSystem';
+import {
+  InstancedBatch,
+  buildMergedCoconutClusterGeo,
+  buildMergedPalmCrownFrondGeo,
+} from '../src/track/themes/sceneryHelpers';
 
 test('TrackSpline builds valid closed orthonormal frames for all 6 courses (including Mega-Mart)', () => {
   assert.equal(TRACKS.length, 6);
@@ -286,4 +291,54 @@ test('v4.0 Double Dash Tandem swap and Hang-Glider vertical pitch helpers behave
   assert.ok(level.verticalVel > dive.verticalVel, 'Diving should descend faster');
   assert.ok(dive.speedDelta > 0, 'Diving should grant extra forward airspeed');
   assert.ok(climb.targetPitch > dive.targetPitch, 'Pulling up should pitch nose higher than diving');
+});
+
+test('InstancedBatch consolidates scenery draw calls and merged palm crown geos stay valid', () => {
+  const batch = new InstancedBatch();
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const sphGeo = new THREE.SphereGeometry(0.5, 6, 6);
+  const matA = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const matB = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+  const parent = new THREE.Object3D();
+  parent.position.set(10, 2, -5);
+  parent.rotation.y = Math.PI / 2;
+  parent.updateMatrix();
+
+  batch.addWorld(boxGeo, matA, 1, 2, 3, 0, 0, 0, 1, 1, 1, 0xff0000);
+  batch.addLocal(boxGeo, matA, parent.matrix, 0, 3, 0, 0, 0, 0, 1, 1, 1, 0x00ff00);
+  batch.addWorld(sphGeo, matB, -4, 1, 8);
+
+  assert.equal(batch.getBucketCount(), 2);
+  assert.equal(batch.getInstanceCount(), 3);
+
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [boxGeo, sphGeo, matA, matB];
+  const meshes = batch.flush(group, disposables);
+
+  assert.equal(meshes.length, 2);
+  assert.equal(group.children.length, 2);
+  assert.equal(batch.getBucketCount(), 0);
+
+  const boxIm = meshes.find((m) => m.geometry === boxGeo)!;
+  assert.equal(boxIm.count, 2);
+  assert.equal(boxIm.matrixAutoUpdate, false);
+  assert.ok(boxIm.boundingSphere !== null && boxIm.boundingSphere.radius > 0);
+  assert.ok(boxIm.instanceColor !== null, 'colored bucket should allocate instanceColor');
+
+  const m1 = new THREE.Matrix4();
+  boxIm.getMatrixAt(1, m1);
+  const pos1 = new THREE.Vector3().setFromMatrixPosition(m1);
+  assert.ok(Math.abs(pos1.x - 10) < 1e-4 && Math.abs(pos1.y - 5) < 1e-4 && Math.abs(pos1.z - -5) < 1e-4);
+
+  const palmFronds = buildMergedPalmCrownFrondGeo();
+  const coconuts = buildMergedCoconutClusterGeo();
+  assert.ok(palmFronds.attributes.position.count > 100);
+  assert.ok(palmFronds.attributes.uv !== undefined);
+  assert.ok(palmFronds.index !== null);
+  assert.ok(coconuts.attributes.position.count > 50);
+
+  palmFronds.dispose();
+  coconuts.dispose();
+  disposables.forEach((d) => d.dispose());
 });

@@ -18,6 +18,7 @@ export interface RacePhysicsModifiers {
   kartScale?: number;
   mirrorSteer?: boolean;
   allowUltimates?: boolean;
+  cameraFocusPos?: THREE.Vector3;
 }
 
 /** Pure MK8-style hang-glider vertical velocity & pitch solver (exported for unit tests). */
@@ -968,6 +969,10 @@ export class Kart {
       : 0;
 
     const ultColorHex = activeUlt ? getUltimateMeta(activeUlt).hex : 0x38bdf8;
+    const focusPos = modifiers?.cameraFocusPos;
+    const distSq = !this.isPlayer && focusPos ? this.position.distanceToSquared(focusPos) : 0;
+    this.rig.setCastShadow(this.isPlayer || !focusPos || distSq < 3364); // 58m shadow frustum cutoff
+    const isDistant = !this.isPlayer && focusPos !== undefined && distSq > 7225; // 85m micro-anim LOD
 
     this.syncMesh();
     this.rig.updateAnimation({
@@ -995,6 +1000,7 @@ export class Kart {
       ultimateColorHex: ultColorHex,
       isWheelie,
       scaleMult: kartScale,
+      isDistant,
     });
 
     return newProj;

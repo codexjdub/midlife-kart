@@ -92,29 +92,34 @@ export function buildRainbowRoadScenery(ctx: SceneryContext): void {
     });
   }
 
-  // Translucent Iridescent Star-Studded Prism Gate Arches with Additive Starlight Flares!
+  // Translucent Iridescent Star-Studded Prism Gate Arches with Additive Starlight Flares (shared palette materials!)
   const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  disposables.push(whiteMat);
+  const gateRingMats = ringColors.map(
+    (col) =>
+      new THREE.MeshPhongMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 0.65,
+        specular: 0xffffff,
+        shininess: 140,
+        transparent: true,
+        opacity: 0.82,
+      }),
+  );
+  const starMats = ringColors.map((col) => new THREE.MeshBasicMaterial({ color: col }));
+  disposables.push(whiteMat, ...gateRingMats, ...starMats);
+
   for (let i = 18; i < frames.length; i += 38) {
     const f = frames[i];
-    const col = ringColors[(i / 4) % ringColors.length | 0];
-    const rMat = new THREE.MeshPhongMaterial({
-      color: col,
-      emissive: col,
-      emissiveIntensity: 0.65,
-      specular: 0xffffff,
-      shininess: 140,
-      transparent: true,
-      opacity: 0.82,
-    });
-    disposables.push(rMat);
+    const colIdx = (i / 4) % ringColors.length | 0;
+    const col = ringColors[colIdx];
     const gate = new THREE.Group();
     gate.position.copy(f.position).add(new THREE.Vector3(0, 6.8, 0));
     gate.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-    const outer = new THREE.Mesh(ringGeo, rMat);
+    const outer = new THREE.Mesh(ringGeo, gateRingMats[colIdx]);
     const inner = new THREE.Mesh(innerRingGeo, whiteMat);
     gate.add(outer, inner);
-    // 4 glowing starlight flares crowning the holographic gate!
+    // 3 glowing starlight flares crowning the holographic gate!
     for (const ang of [Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75]) {
       const flare = makeGlowSprite(col, 9.5, 0.82);
       flare.position.set(Math.cos(ang) * 19.5, Math.sin(ang) * 19.5, 0);
@@ -126,10 +131,9 @@ export function buildRainbowRoadScenery(ctx: SceneryContext): void {
 
   for (let i = 0; i < 60; i++) {
     const f = frames[(i * 8) % frames.length];
-    const col = ringColors[i % ringColors.length];
-    const sMat = new THREE.MeshBasicMaterial({ color: col });
-    disposables.push(sMat);
-    const star = new THREE.Mesh(starGeo, sMat);
+    const colIdx = i % ringColors.length;
+    const col = ringColors[colIdx];
+    const star = new THREE.Mesh(starGeo, starMats[colIdx]);
     const side = i % 2 === 0 ? 1 : -1;
     const dist = f.halfWidth + 28 + (i % 5) * 14;
     const pos = f.position.clone().addScaledVector(f.right, side * dist);

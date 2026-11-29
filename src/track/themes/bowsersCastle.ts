@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { makeGlowSprite } from '../../entities/KartBody';
-import { SceneryContext, createStoneMasonryTexture } from './sceneryHelpers';
+import { InstancedBatch, SceneryContext, createStoneMasonryTexture } from './sceneryHelpers';
 
 export function buildBowsersCastleScenery(ctx: SceneryContext): void {
-  const { spline, group, disposables, fireProps, orbiters } = ctx;
+  const { spline, group, disposables, fireProps } = ctx;
   const frames = spline.frames;
+  const batch = new InstancedBatch();
+  const parentDummy = new THREE.Object3D();
+  const tmpPos = new THREE.Vector3();
 
   // Craggy Volcanic Peaks with glowing caldera rims + Masonry Fortress + Fire Braziers with Additive Glow Halos!
   const peakMat = new THREE.MeshLambertMaterial({ color: 0x261518 });
@@ -25,15 +28,16 @@ export function buildBowsersCastleScenery(ctx: SceneryContext): void {
   disposables.push(peakMat, calderaMat, peakGeo, calderaGeo);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
-    const pk = new THREE.Mesh(peakGeo, peakMat);
-    pk.position.set(110 + Math.cos(a) * 430, 48, Math.sin(a) * 430);
-    pk.scale.set(1 + (i % 3) * 0.35, 0.8 + (i % 2) * 0.45, 1);
+    const px = 110 + Math.cos(a) * 430;
+    const pz = Math.sin(a) * 430;
+    const sx = 1 + (i % 3) * 0.35;
+    const sy = 0.8 + (i % 2) * 0.45;
+    batch.addWorld(peakGeo, peakMat, px, 48, pz, 0, 0, 0, sx, sy, 1);
     if (i % 2 === 0) {
       const glow = makeGlowSprite(0xff5500, 65, 0.45);
-      glow.position.y = 66;
-      pk.add(glow);
+      glow.position.set(px, 48 + 66 * sy, pz);
+      group.add(glow);
     }
-    group.add(pk);
   }
 
   const stoneTex = createStoneMasonryTexture();
@@ -65,51 +69,45 @@ export function buildBowsersCastleScenery(ctx: SceneryContext): void {
   fireProps.push(megaFlame, megaCore);
   group.add(fortress);
 
-  // Towering Spiked Gothic Stone Fortress Archways spanning OVER the bridge!
+  // Towering Spiked Gothic Stone Fortress Archways spanning OVER the bridge (instanced!)
   const archPillarGeo = new THREE.BoxGeometry(5.2, 26, 5.2);
   const archBeamGeo = new THREE.BoxGeometry(36, 4.6, 5.6);
+  const archTrimUnitGeo = new THREE.BoxGeometry(1, 1.2, 6.2);
   const archSpikeGeo = new THREE.ConeGeometry(1.5, 4.2, 6);
   const crestEyeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
   const crestEyeGeo = new THREE.SphereGeometry(1.3, 10, 10);
-  disposables.push(archPillarGeo, archBeamGeo, archSpikeGeo, crestEyeMat, crestEyeGeo);
+  disposables.push(archPillarGeo, archBeamGeo, archTrimUnitGeo, archSpikeGeo, crestEyeMat, crestEyeGeo);
 
   for (let i = 20; i < frames.length; i += 40) {
     const f = frames[i];
-    const arch = new THREE.Group();
-    arch.position.copy(f.position);
-    arch.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+    parentDummy.position.copy(f.position);
+    parentDummy.rotation.set(0, Math.atan2(f.tangent.x, f.tangent.z), 0);
+    parentDummy.scale.set(1, 1, 1);
+    parentDummy.updateMatrix();
+    const am = parentDummy.matrix;
     const hw = f.halfWidth + 5.6;
 
     for (const s of [-1, 1]) {
-      const col = new THREE.Mesh(archPillarGeo, stoneMat);
-      col.position.set(s * hw, 10, 0);
-      const capSpk = new THREE.Mesh(archSpikeGeo, darkStoneMat);
-      capSpk.position.set(s * hw, 25, 0);
-      arch.add(col, capSpk);
+      batch.addLocal(archPillarGeo, stoneMat, am, s * hw, 10, 0);
+      batch.addLocal(archSpikeGeo, darkStoneMat, am, s * hw, 25, 0);
     }
-    const beam = new THREE.Mesh(archBeamGeo, stoneMat);
-    beam.position.set(0, 21.5, 0);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 6, 1.2, 6.2), darkStoneMat);
-    trim.position.set(0, 24.1, 0);
-    arch.add(beam, trim);
+    batch.addLocal(archBeamGeo, stoneMat, am, 0, 21.5, 0);
+    batch.addLocal(archTrimUnitGeo, darkStoneMat, am, 0, 24.1, 0, 0, 0, 0, hw * 2 + 6, 1, 1);
     for (let sp = -3; sp <= 3; sp++) {
-      const spk = new THREE.Mesh(archSpikeGeo, darkStoneMat);
-      spk.position.set(sp * 4.6, 26.2, 0);
-      arch.add(spk);
+      batch.addLocal(archSpikeGeo, darkStoneMat, am, sp * 4.6, 26.2, 0);
     }
     // Glowing horned fortress crest eyes + fiery additive bloom halos facing oncoming racers!
     for (const es of [-1, 1]) {
-      const eye = new THREE.Mesh(crestEyeGeo, crestEyeMat);
-      eye.position.set(es * 3.4, 21.6, 2.9);
+      batch.addLocal(crestEyeGeo, crestEyeMat, am, es * 3.4, 21.6, 2.9);
+      batch.addLocal(crestEyeGeo, crestEyeMat, am, es * 3.4, 21.6, -2.9);
       const eyeGlowF = makeGlowSprite(0xff9500, 7.5, 0.78);
-      eyeGlowF.position.set(es * 3.4, 21.6, 3.4);
-      const eyeBack = eye.clone();
-      eyeBack.position.z = -2.9;
+      tmpPos.set(es * 3.4, 21.6, 3.4).applyMatrix4(am);
+      eyeGlowF.position.copy(tmpPos);
       const eyeGlowB = makeGlowSprite(0xff9500, 7.5, 0.78);
-      eyeGlowB.position.set(es * 3.4, 21.6, -3.4);
-      arch.add(eye, eyeGlowF, eyeBack, eyeGlowB);
+      tmpPos.set(es * 3.4, 21.6, -3.4).applyMatrix4(am);
+      eyeGlowB.position.copy(tmpPos);
+      group.add(eyeGlowF, eyeGlowB);
     }
-    group.add(arch);
   }
 
   for (let i = 10; i < frames.length; i += 18) {
@@ -120,23 +118,21 @@ export function buildBowsersCastleScenery(ctx: SceneryContext): void {
       const proj = spline.project(pos);
       if (Math.abs(proj.lateral) < proj.frame.halfWidth + 5) continue;
 
-      const brazier = new THREE.Group();
-      brazier.position.set(pos.x, pos.y - 4, pos.z);
-      const pil = new THREE.Mesh(pillarGeo, stoneMat);
-      pil.position.y = 11;
-      const cap = new THREE.Mesh(capGeo, darkStoneMat);
-      cap.position.y = 21.6;
-      const bowl = new THREE.Mesh(bowlGeo, darkStoneMat);
-      bowl.position.y = 23.2;
+      const by = pos.y - 4;
+      batch.addWorld(pillarGeo, stoneMat, pos.x, by + 11, pos.z);
+      batch.addWorld(capGeo, darkStoneMat, pos.x, by + 21.6, pos.z);
+      batch.addWorld(bowlGeo, darkStoneMat, pos.x, by + 23.2, pos.z);
+
       const flame = new THREE.Mesh(flameGeo, fireMat);
-      flame.position.y = 26.4;
+      flame.position.set(pos.x, by + 26.4, pos.z);
       const core = new THREE.Mesh(coreGeo, fireCoreMat);
-      core.position.y = 25.6;
+      core.position.set(pos.x, by + 25.6, pos.z);
       const fireHalo = makeGlowSprite(0xff6b00, 14.5, 0.68);
-      fireHalo.position.y = 26.2;
-      brazier.add(pil, cap, bowl, flame, core, fireHalo);
+      fireHalo.position.set(pos.x, by + 26.2, pos.z);
       fireProps.push(flame, core);
-      group.add(brazier);
+      group.add(flame, core, fireHalo);
     }
   }
+
+  batch.flush(group, disposables);
 }

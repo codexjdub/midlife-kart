@@ -86,6 +86,15 @@ export class HUD {
   private readonly callbacks: HudCallbacks;
 
   private lastSpline: TrackSpline | null = null;
+  private readonly minimapBaseCanvas: HTMLCanvasElement;
+  private readonly minimapBaseCtx: CanvasRenderingContext2D;
+  private minimapScale = 1;
+  private minimapOffX = 0;
+  private minimapOffZ = 0;
+  private minimapMinX = 0;
+  private minimapMinZ = 0;
+  private lastMinimapMs = 0;
+
   private lastItemRenderKey = '';
   private lastSecondaryRenderKey = '';
   private rouletteTick = 0;
@@ -101,8 +110,41 @@ export class HUD {
   private lastUpdateMs = 0;
   private touchAutoGas = true;
 
+  // Dirty-check caches to eliminate redundant 60Hz DOM text/style mutations
+  private cachedTrackBadge = '';
+  private cachedLapText = '';
+  private cachedTimerText = '';
+  private cachedCoinsText = '';
+  private cachedMph = -1;
+  private cachedArcDash = -1;
+  private cachedArcStroke = '';
+  private cachedSpeedLines = false;
+  private cachedDriftWidth = '';
+  private cachedDriftTier = '';
+  private cachedDriftLabel = '';
+  private cachedCrisisWidth = '';
+  private cachedCrisisBg = '';
+  private cachedCrisisLabel = '';
+  private cachedItemLabel = '';
+  private cachedChaosKey = '';
+  private cachedMutKey = '';
+  private cachedRankKey = '';
+  private cachedRocketKey = '';
+  private cachedThreatKey = '';
+  private cachedWrongWay = false;
+  private cachedInkOpacity = -1;
+  private cachedFlashOpacity = -1;
+  private cachedHasCoPilot: boolean | null = null;
+  private coinPillTargetX = 0;
+  private coinPillTargetY = 0;
+  private coinPillRectDirty = true;
+
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
     this.callbacks = callbacks;
+    this.minimapBaseCanvas = document.createElement('canvas');
+    this.minimapBaseCanvas.width = 176;
+    this.minimapBaseCanvas.height = 176;
+    this.minimapBaseCtx = this.minimapBaseCanvas.getContext('2d')!;
     this.root = document.createElement('div');
     this.root.id = 'race-hud';
     this.root.className = 'hud hidden';
@@ -306,6 +348,9 @@ export class HUD {
     });
 
     this.bindTouchControls();
+    window.addEventListener('resize', () => {
+      this.coinPillRectDirty = true;
+    });
   }
 
   public postBroadcast(payload: BroadcastPayload) {
@@ -399,6 +444,33 @@ export class HUD {
     this.coinPopTimer = 0;
     this.lapToastTimer = 0;
     this.lastUpdateMs = 0;
+    this.lastMinimapMs = 0;
+    this.coinPillRectDirty = true;
+    // Reset dirty-check caches so fresh race state paints immediately
+    this.cachedTrackBadge = '';
+    this.cachedLapText = '';
+    this.cachedTimerText = '';
+    this.cachedCoinsText = '';
+    this.cachedMph = -1;
+    this.cachedArcDash = -1;
+    this.cachedArcStroke = '';
+    this.cachedSpeedLines = false;
+    this.cachedDriftWidth = '';
+    this.cachedDriftTier = '';
+    this.cachedDriftLabel = '';
+    this.cachedCrisisWidth = '';
+    this.cachedCrisisBg = '';
+    this.cachedCrisisLabel = '';
+    this.cachedItemLabel = '';
+    this.cachedChaosKey = '';
+    this.cachedMutKey = '';
+    this.cachedRankKey = '';
+    this.cachedRocketKey = '';
+    this.cachedThreatKey = '';
+    this.cachedWrongWay = false;
+    this.cachedInkOpacity = -1;
+    this.cachedFlashOpacity = -1;
+    this.cachedHasCoPilot = null;
     this.coinPopEl.classList.add('hidden');
     this.lapToastEl.classList.add('hidden');
     if (this.touchControlsEl.classList.contains('touch-active') && this.touchAutoGas) {
@@ -431,14 +503,19 @@ export class HUD {
   }
 
   private spawnCoinMagnetArc() {
+    if (this.coinPillRectDirty) {
+      const pillRect = this.coinPillEl.getBoundingClientRect();
+      this.coinPillTargetX = pillRect.left + pillRect.width * 0.45;
+      this.coinPillTargetY = pillRect.top + pillRect.height * 0.5;
+      this.coinPillRectDirty = false;
+    }
     const coin = document.createElement('div');
     coin.className = 'hud-coin-fly';
     coin.textContent = '🪙';
-    const pillRect = this.coinPillEl.getBoundingClientRect();
     const startX = window.innerWidth * 0.5;
     const startY = window.innerHeight * 0.66;
-    const dx = (pillRect.left + pillRect.width * 0.45) - startX;
-    const dy = (pillRect.top + pillRect.height * 0.5) - startY;
+    const dx = this.coinPillTargetX - startX;
+    const dy = this.coinPillTargetY - startY;
     coin.style.left = `${startX}px`;
     coin.style.top = `${startY}px`;
     coin.style.setProperty('--dx', `${Math.round(dx)}px`);
@@ -454,68 +531,81 @@ export class HUD {
     this.chyron.update(dt);
 
     const p = snap.player;
-    this.trackBadgeEl.textContent = snap.timeTrial
+    const badgeText = snap.timeTrial
       ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}`
       : p.coPilot
         ? `${snap.track.name} • TANDEM`
         : snap.track.name;
+    if (badgeText !== this.cachedTrackBadge) {
+      this.cachedTrackBadge = badgeText;
+      this.trackBadgeEl.textContent = badgeText;
+    }
     if (this.playerAvatarEl.getAttribute('src') !== p.racer.portrait) {
       this.playerAvatarEl.src = p.racer.portrait;
     }
 
     // Double Dash Tandem Co-Pilot avatar & secondary reserve item slot!
+    const hasCoPilot = Boolean(p.coPilot);
+    if (hasCoPilot !== this.cachedHasCoPilot) {
+      this.cachedHasCoPilot = hasCoPilot;
+      this.coPilotAvatarEl.classList.toggle('hidden', !hasCoPilot);
+      this.secondaryBoxEl.classList.toggle('hidden', !hasCoPilot);
+      this.touchSwapBtnEl.classList.toggle('hidden', !hasCoPilot);
+    }
     if (p.coPilot) {
-      this.coPilotAvatarEl.classList.remove('hidden');
-      this.secondaryBoxEl.classList.remove('hidden');
-      this.touchSwapBtnEl.classList.remove('hidden');
       if (this.coPilotAvatarEl.getAttribute('src') !== p.coPilot.portrait) {
         this.coPilotAvatarEl.src = p.coPilot.portrait;
       }
       if (p.secondaryItem) {
         const secMeta = ITEM_META[p.secondaryItem.type];
-        const secKey = `sec:${p.secondaryItem.type}`;
+        const secKey = `sec:${p.secondaryItem.type}:${p.secondaryItem.uses}`;
         if (this.lastSecondaryRenderKey !== secKey) {
           this.lastSecondaryRenderKey = secKey;
           this.secondaryIconEl.innerHTML = secMeta.svg;
+          this.secondaryBoxEl.classList.add('ready');
+          if (p.secondaryItem.uses > 1) {
+            this.secondaryUsesEl.textContent = `×${p.secondaryItem.uses}`;
+            this.secondaryUsesEl.classList.remove('hidden');
+          } else {
+            this.secondaryUsesEl.classList.add('hidden');
+          }
         }
-        this.secondaryBoxEl.classList.add('ready');
-        if (p.secondaryItem.uses > 1) {
-          this.secondaryUsesEl.textContent = `×${p.secondaryItem.uses}`;
-          this.secondaryUsesEl.classList.remove('hidden');
-        } else {
-          this.secondaryUsesEl.classList.add('hidden');
-        }
-      } else {
-        if (this.lastSecondaryRenderKey !== 'empty') {
-          this.lastSecondaryRenderKey = 'empty';
-          this.secondaryIconEl.innerHTML = '';
-        }
+      } else if (this.lastSecondaryRenderKey !== 'empty') {
+        this.lastSecondaryRenderKey = 'empty';
+        this.secondaryIconEl.innerHTML = '';
         this.secondaryBoxEl.classList.remove('ready');
         this.secondaryUsesEl.classList.add('hidden');
       }
-    } else {
-      this.coPilotAvatarEl.classList.add('hidden');
-      this.secondaryBoxEl.classList.add('hidden');
-      this.touchSwapBtnEl.classList.add('hidden');
     }
 
     // Chaos Cup Live Mutator Pill
     if (snap.chaosState.enabled && snap.chaosState.current) {
       const m = snap.chaosState.current;
-      this.chaosPillEl.textContent = `${m.icon} ${m.name} — ${m.shortDesc}`;
-      this.chaosPillEl.style.setProperty('--pill-accent', m.color);
-      this.chaosPillEl.classList.remove('hidden');
-      this.chaosPillEl.classList.toggle('spinning', snap.chaosState.spinTimer > 0);
-    } else {
+      const spinning = snap.chaosState.spinTimer > 0;
+      const chaosKey = `${m.id}:${spinning ? 1 : 0}`;
+      if (chaosKey !== this.cachedChaosKey) {
+        this.cachedChaosKey = chaosKey;
+        this.chaosPillEl.textContent = `${m.icon} ${m.name} — ${m.shortDesc}`;
+        this.chaosPillEl.style.setProperty('--pill-accent', m.color);
+        this.chaosPillEl.classList.remove('hidden');
+        this.chaosPillEl.classList.toggle('spinning', spinning);
+      }
+    } else if (this.cachedChaosKey !== 'off') {
+      this.cachedChaosKey = 'off';
       this.chaosPillEl.classList.add('hidden');
     }
 
     // Final-Lap World Mutation Pill
     if (snap.mutationActive) {
-      this.mutationPillEl.textContent = `⚡ ${snap.mutationTitle}`;
-      this.mutationPillEl.style.setProperty('--pill-accent', snap.mutationColor);
-      this.mutationPillEl.classList.remove('hidden');
-    } else {
+      const mutKey = `${snap.mutationTitle}:${snap.mutationColor}`;
+      if (mutKey !== this.cachedMutKey) {
+        this.cachedMutKey = mutKey;
+        this.mutationPillEl.textContent = `⚡ ${snap.mutationTitle}`;
+        this.mutationPillEl.style.setProperty('--pill-accent', snap.mutationColor);
+        this.mutationPillEl.classList.remove('hidden');
+      }
+    } else if (this.cachedMutKey !== 'off') {
+      this.cachedMutKey = 'off';
       this.mutationPillEl.classList.add('hidden');
     }
 
@@ -524,20 +614,42 @@ export class HUD {
       this.crisisWrapEl.classList.remove('hidden');
       const ultMeta = getUltimateMeta(p.ultimateTimer > 0 ? p.ultimateRacerId : p.racer.id);
       if (p.ultimateTimer > 0) {
-        const pct = Math.max(0, Math.min(100, (p.ultimateTimer / ultMeta.duration) * 100));
-        this.crisisFillEl.style.width = `${Math.round(pct)}%`;
-        this.crisisFillEl.style.background = ultMeta.color;
+        const pct = Math.max(0, Math.min(100, Math.round((p.ultimateTimer / ultMeta.duration) * 100)));
+        const wStr = `${pct}%`;
+        const lbl = `${ultMeta.icon} ${ultMeta.name} (${p.ultimateTimer.toFixed(1)}s)`;
+        if (wStr !== this.cachedCrisisWidth) {
+          this.cachedCrisisWidth = wStr;
+          this.crisisFillEl.style.width = wStr;
+        }
+        if (ultMeta.color !== this.cachedCrisisBg) {
+          this.cachedCrisisBg = ultMeta.color;
+          this.crisisFillEl.style.background = ultMeta.color;
+        }
+        if (lbl !== this.cachedCrisisLabel) {
+          this.cachedCrisisLabel = lbl;
+          this.crisisLabelEl.textContent = lbl;
+        }
         this.crisisWrapEl.classList.add('active');
         this.crisisWrapEl.classList.remove('ready');
-        this.crisisLabelEl.textContent = `${ultMeta.icon} ${ultMeta.name} (${p.ultimateTimer.toFixed(1)}s)`;
       } else {
         const pct = Math.round(p.crisisMeter);
-        this.crisisFillEl.style.width = `${pct}%`;
-        this.crisisFillEl.style.background = pct >= 100 ? ultMeta.color : '';
+        const wStr = `${pct}%`;
+        const bgStr = pct >= 100 ? ultMeta.color : '';
+        const lbl = pct >= 100 ? `⚡ [Q] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
+        if (wStr !== this.cachedCrisisWidth) {
+          this.cachedCrisisWidth = wStr;
+          this.crisisFillEl.style.width = wStr;
+        }
+        if (bgStr !== this.cachedCrisisBg) {
+          this.cachedCrisisBg = bgStr;
+          this.crisisFillEl.style.background = bgStr;
+        }
+        if (lbl !== this.cachedCrisisLabel) {
+          this.cachedCrisisLabel = lbl;
+          this.crisisLabelEl.textContent = lbl;
+        }
         this.crisisWrapEl.classList.remove('active');
         this.crisisWrapEl.classList.toggle('ready', pct >= 100);
-        this.crisisLabelEl.textContent =
-          pct >= 100 ? `⚡ [Q] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
       }
     } else {
       this.crisisWrapEl.classList.add('hidden');
@@ -545,9 +657,21 @@ export class HUD {
 
     // Lap, Timer, Coins + juicy +1 COIN magnet arc and Lap-Split popups!
     const displayLap = Math.min(p.lap, snap.track.laps);
-    this.lapEl.textContent = `${displayLap}/${snap.track.laps}`;
-    this.timerEl.textContent = formatTime(snap.phase === 'COUNTDOWN' ? 0 : snap.raceTime);
-    this.coinsEl.textContent = `${p.coins}/10`;
+    const lapText = `${displayLap}/${snap.track.laps}`;
+    if (lapText !== this.cachedLapText) {
+      this.cachedLapText = lapText;
+      this.lapEl.textContent = lapText;
+    }
+    const timerText = formatTime(snap.phase === 'COUNTDOWN' ? 0 : snap.raceTime);
+    if (timerText !== this.cachedTimerText) {
+      this.cachedTimerText = timerText;
+      this.timerEl.textContent = timerText;
+    }
+    const coinsText = `${p.coins}/10`;
+    if (coinsText !== this.cachedCoinsText) {
+      this.cachedCoinsText = coinsText;
+      this.coinsEl.textContent = coinsText;
+    }
 
     if (p.coins > this.lastCoins && snap.phase === 'RACING') {
       this.coinPopTimer = 0.85;
@@ -584,16 +708,19 @@ export class HUD {
         void this.firstBannerEl.offsetWidth;
         this.firstBannerEl.classList.add('first-pop');
       }
-    } else {
+    } else if (this.lastFirstBurst) {
       this.firstBannerEl.classList.add('hidden');
     }
     this.lastFirstBurst = snap.firstPlaceBurst;
 
     // Rank badge with pop animation on rank change (hide rank in Time Trials)
     if (snap.timeTrial) {
-      this.rankNumEl.textContent = 'TT';
-      this.rankSuffixEl.textContent = '';
-      this.rankCardEl.dataset.rank = '1';
+      if (this.cachedRankKey !== 'TT') {
+        this.cachedRankKey = 'TT';
+        this.rankNumEl.textContent = 'TT';
+        this.rankSuffixEl.textContent = '';
+        this.rankCardEl.dataset.rank = '1';
+      }
     } else {
       if (this.lastRank !== 0 && p.rank !== this.lastRank && snap.phase === 'RACING') {
         this.rankCardEl.classList.remove('rank-pop');
@@ -601,37 +728,55 @@ export class HUD {
         this.rankCardEl.classList.add('rank-pop');
       }
       this.lastRank = p.rank;
-      this.rankNumEl.textContent = String(p.rank);
-      this.rankSuffixEl.textContent = ordinalSuffix(p.rank);
-      this.rankCardEl.dataset.rank = String(p.rank <= 3 ? p.rank : 'other');
+      const rankKey = String(p.rank);
+      if (rankKey !== this.cachedRankKey) {
+        this.cachedRankKey = rankKey;
+        this.rankNumEl.textContent = rankKey;
+        this.rankSuffixEl.textContent = ordinalSuffix(p.rank);
+        this.rankCardEl.dataset.rank = String(p.rank <= 3 ? p.rank : 'other');
+      }
     }
 
     // Curved SVG Speedometer / RPM Arc (total path length ~184px)
     const mph = Math.round(Math.abs(p.speed) * 1.45);
-    this.speedEl.textContent = String(mph);
+    if (mph !== this.cachedMph) {
+      this.cachedMph = mph;
+      this.speedEl.textContent = String(mph);
+    }
     const boosting = p.boostTimer > 0 || p.starTimer > 0 || p.bulletTimer > 0 || p.ultimateTimer > 0;
     const rpmFrac = Math.min(1, Math.abs(p.speed) / Math.max(35, p.tuning.maxSpeed * 1.22));
     const arcLen = 184;
-    this.speedArcEl.style.strokeDashoffset = String(Math.round(arcLen * (1 - rpmFrac)));
-    this.speedArcEl.style.stroke = boosting
-      ? '#f97316'
-      : rpmFrac > 0.82
-        ? '#facc15'
-        : '#38bdf8';
+    const arcDash = Math.round(arcLen * (1 - rpmFrac));
+    if (arcDash !== this.cachedArcDash) {
+      this.cachedArcDash = arcDash;
+      this.speedArcEl.style.strokeDashoffset = String(arcDash);
+    }
+    const arcStroke = boosting ? '#f97316' : rpmFrac > 0.82 ? '#facc15' : '#38bdf8';
+    if (arcStroke !== this.cachedArcStroke) {
+      this.cachedArcStroke = arcStroke;
+      this.speedArcEl.style.stroke = arcStroke;
+    }
 
     // Dynamic boost/slipstream/glider speed lines around edges
-    this.speedLinesEl.classList.toggle('active', boosting || p.isDrafting || p.isGliding);
+    const speedLinesActive = boosting || p.isDrafting || p.isGliding;
+    if (speedLinesActive !== this.cachedSpeedLines) {
+      this.cachedSpeedLines = speedLinesActive;
+      this.speedLinesEl.classList.toggle('active', speedLinesActive);
+    }
 
     // Drift charge bar / Slipstream / Hang-Glider indicator!
+    let dWidth = '0%';
+    let dTier = '0';
+    let dLabel = 'DRIFT / DRAFT';
     if (p.isGliding) {
-      this.driftBarFillEl.style.width = '100%';
-      this.driftBarFillEl.dataset.tier = '1';
-      this.driftLabelEl.textContent = '✈️ GLIDING • HOLD [S] CLIMB';
+      dWidth = '100%';
+      dTier = '1';
+      dLabel = '✈️ GLIDING • HOLD [S] CLIMB';
     } else if (p.driftDir !== 0 || p.driftCharge > 0) {
       const chargeFrac = Math.min(1, p.driftCharge / 2.75);
-      this.driftBarFillEl.style.width = `${Math.round(chargeFrac * 100)}%`;
-      this.driftBarFillEl.dataset.tier = String(p.driftTier);
-      this.driftLabelEl.textContent =
+      dWidth = `${Math.round(chargeFrac * 100)}%`;
+      dTier = String(p.driftTier);
+      dLabel =
         p.driftTier === 3
           ? 'ULTRA MINI-TURBO!'
           : p.driftTier === 2
@@ -641,13 +786,21 @@ export class HUD {
               : 'DRIFTING...';
     } else if (p.isDrafting || p.slipstreamCharge > 0.05) {
       const draftFrac = Math.min(1, p.slipstreamCharge / 1.35);
-      this.driftBarFillEl.style.width = `${Math.round(draftFrac * 100)}%`;
-      this.driftBarFillEl.dataset.tier = '1';
-      this.driftLabelEl.textContent = 'SLIPSTREAMING...';
-    } else {
-      this.driftBarFillEl.style.width = '0%';
-      this.driftBarFillEl.dataset.tier = '0';
-      this.driftLabelEl.textContent = 'DRIFT / DRAFT';
+      dWidth = `${Math.round(draftFrac * 100)}%`;
+      dTier = '1';
+      dLabel = 'SLIPSTREAMING...';
+    }
+    if (dWidth !== this.cachedDriftWidth) {
+      this.cachedDriftWidth = dWidth;
+      this.driftBarFillEl.style.width = dWidth;
+    }
+    if (dTier !== this.cachedDriftTier) {
+      this.cachedDriftTier = dTier;
+      this.driftBarFillEl.dataset.tier = dTier;
+    }
+    if (dLabel !== this.cachedDriftLabel) {
+      this.cachedDriftLabel = dLabel;
+      this.driftLabelEl.textContent = dLabel;
     }
 
     // Item Box Roulette with crisp Mario Kart SVGs!
@@ -659,43 +812,52 @@ export class HUD {
         this.lastItemRenderKey = renderKey;
         this.itemIconEl.innerHTML = ITEM_META[cycleItem].svg;
       }
-      this.itemLabelEl.textContent = 'ROLLING...';
+      if (this.cachedItemLabel !== 'ROLLING...') {
+        this.cachedItemLabel = 'ROLLING...';
+        this.itemLabelEl.textContent = 'ROLLING...';
+      }
       this.itemUsesEl.classList.add('hidden');
       this.itemBoxEl.classList.add('rolling');
       this.itemBoxEl.classList.remove('ready', 'shielding');
     } else if (p.heldItem) {
       const meta = ITEM_META[p.heldItem.type];
-      const renderKey = `held:${p.heldItem.type}`;
+      const renderKey = `held:${p.heldItem.type}:${p.heldItem.uses}`;
       if (this.lastItemRenderKey !== renderKey) {
         this.lastItemRenderKey = renderKey;
         this.itemIconEl.innerHTML = meta.svg;
+        if (p.heldItem.uses > 1) {
+          this.itemUsesEl.textContent = `×${p.heldItem.uses}`;
+          this.itemUsesEl.classList.remove('hidden');
+        } else {
+          this.itemUsesEl.classList.add('hidden');
+        }
       }
-      if (p.goldenMushroomTimer > 0) {
-        this.itemLabelEl.textContent = `MASH [E] ${p.goldenMushroomTimer.toFixed(1)}s`;
-      } else if (p.isTrailing) {
-        this.itemLabelEl.textContent = '🛡 SHIELDING';
-      } else if (meta.canTrail) {
-        this.itemLabelEl.textContent = `${meta.shortName} (HOLD)`;
-      } else {
-        this.itemLabelEl.textContent = `${meta.shortName} [E]`;
+      const lbl =
+        p.goldenMushroomTimer > 0
+          ? `MASH [E] ${p.goldenMushroomTimer.toFixed(1)}s`
+          : p.isTrailing
+            ? '🛡 SHIELDING'
+            : meta.canTrail
+              ? `${meta.shortName} (HOLD)`
+              : `${meta.shortName} [E]`;
+      if (lbl !== this.cachedItemLabel) {
+        this.cachedItemLabel = lbl;
+        this.itemLabelEl.textContent = lbl;
       }
       this.itemBoxEl.classList.remove('rolling');
       this.itemBoxEl.classList.add('ready');
       this.itemBoxEl.classList.toggle('shielding', p.isTrailing);
-      if (p.heldItem.uses > 1) {
-        this.itemUsesEl.textContent = `×${p.heldItem.uses}`;
-        this.itemUsesEl.classList.remove('hidden');
-      } else {
-        this.itemUsesEl.classList.add('hidden');
-      }
     } else {
       if (this.lastItemRenderKey !== 'empty') {
         this.lastItemRenderKey = 'empty';
         this.itemIconEl.innerHTML = '';
+        this.itemUsesEl.classList.add('hidden');
+        this.itemBoxEl.classList.remove('rolling', 'ready', 'shielding');
       }
-      this.itemLabelEl.textContent = 'NO ITEM';
-      this.itemUsesEl.classList.add('hidden');
-      this.itemBoxEl.classList.remove('rolling', 'ready', 'shielding');
+      if (this.cachedItemLabel !== 'NO ITEM') {
+        this.cachedItemLabel = 'NO ITEM';
+        this.itemLabelEl.textContent = 'NO ITEM';
+      }
     }
 
     // Countdown with bounce-pop per step + Rocket Start coaching badge!
@@ -706,25 +868,26 @@ export class HUD {
         this.countdownEl.classList.remove('hidden', 'cd-pop');
         void this.countdownEl.offsetWidth;
         this.countdownEl.classList.add('cd-pop');
-      } else {
-        this.countdownEl.classList.remove('hidden');
       }
-    } else {
+    } else if (this.lastCountdownShown !== '') {
       this.lastCountdownShown = '';
       this.countdownEl.classList.add('hidden');
     }
 
-    if (snap.rocketStartState !== 'none') {
-      this.rocketHintEl.dataset.state = snap.rocketStartState;
-      this.rocketHintEl.textContent =
-        snap.rocketStartState === 'early'
-          ? '⚠ TOO EARLY — EASE OFF GAS!'
-          : snap.rocketStartState === 'ready'
-            ? '🔥 HOLD GAS NOW FOR ROCKET START!'
-            : 'HOLD GAS ON 2 FOR ROCKET START!';
-      this.rocketHintEl.classList.remove('hidden');
-    } else {
-      this.rocketHintEl.classList.add('hidden');
+    if (snap.rocketStartState !== this.cachedRocketKey) {
+      this.cachedRocketKey = snap.rocketStartState;
+      if (snap.rocketStartState !== 'none') {
+        this.rocketHintEl.dataset.state = snap.rocketStartState;
+        this.rocketHintEl.textContent =
+          snap.rocketStartState === 'early'
+            ? '⚠ TOO EARLY — EASE OFF GAS!'
+            : snap.rocketStartState === 'ready'
+              ? '🔥 HOLD GAS NOW FOR ROCKET START!'
+              : 'HOLD GAS ON 2 FOR ROCKET START!';
+        this.rocketHintEl.classList.remove('hidden');
+      } else {
+        this.rocketHintEl.classList.add('hidden');
+      }
     }
 
     // Punchy animated announcement banner whenever message updates
@@ -735,50 +898,66 @@ export class HUD {
         this.announceEl.classList.remove('hidden', 'ann-pop');
         void this.announceEl.offsetWidth;
         this.announceEl.classList.add('ann-pop');
-      } else {
-        this.announceEl.classList.remove('hidden');
       }
-    } else {
+    } else if (this.lastAnnounceShown !== '') {
       this.lastAnnounceShown = '';
       this.announceEl.classList.add('hidden');
     }
 
-    if (p.wrongWay) {
-      this.warningEl.textContent = '⚠ WRONG WAY! ⚠';
-      this.warningEl.classList.remove('hidden');
-    } else {
-      this.warningEl.classList.add('hidden');
+    if (p.wrongWay !== this.cachedWrongWay) {
+      this.cachedWrongWay = p.wrongWay;
+      if (p.wrongWay) {
+        this.warningEl.textContent = '⚠ WRONG WAY! ⚠';
+        this.warningEl.classList.remove('hidden');
+      } else {
+        this.warningEl.classList.add('hidden');
+      }
     }
 
     // Mario Kart Bottom-Center Incoming Red / Blue Shell Threat Indicator!
-    if (snap.incomingThreat === 'blue') {
-      this.threatEl.textContent = '💠 SPINY BLUE SHELL INCOMING! 💠';
-      this.threatEl.dataset.threat = 'blue';
-      this.threatEl.classList.remove('hidden');
-    } else if (snap.incomingThreat === 'red') {
-      this.threatEl.textContent = '🔴 RED SHELL BEHIND YOU! 🔴';
-      this.threatEl.dataset.threat = 'red';
-      this.threatEl.classList.remove('hidden');
-    } else {
-      this.threatEl.classList.add('hidden');
+    const threatKey = snap.incomingThreat ?? 'none';
+    if (threatKey !== this.cachedThreatKey) {
+      this.cachedThreatKey = threatKey;
+      if (snap.incomingThreat === 'blue') {
+        this.threatEl.textContent = '💠 SPINY BLUE SHELL INCOMING! 💠';
+        this.threatEl.dataset.threat = 'blue';
+        this.threatEl.classList.remove('hidden');
+      } else if (snap.incomingThreat === 'red') {
+        this.threatEl.textContent = '🔴 RED SHELL BEHIND YOU! 🔴';
+        this.threatEl.dataset.threat = 'red';
+        this.threatEl.classList.remove('hidden');
+      } else {
+        this.threatEl.classList.add('hidden');
+      }
     }
 
     // Blooper Ink + Lightning / Photo-Finish Shutter Flash
-    const inkOpacity = Math.min(1, p.blooperTimer / 1.5);
-    this.inkOverlayEl.style.opacity = String(inkOpacity);
-    this.flashOverlayEl.style.opacity = String(Math.max(snap.lightningFlash, snap.photoFinishFlash));
+    const inkOpacity = Math.round(Math.min(1, p.blooperTimer / 1.5) * 100) / 100;
+    if (inkOpacity !== this.cachedInkOpacity) {
+      this.cachedInkOpacity = inkOpacity;
+      this.inkOverlayEl.style.opacity = String(inkOpacity);
+    }
+    const flashOpacity = Math.round(Math.max(snap.lightningFlash, snap.photoFinishFlash) * 100) / 100;
+    if (flashOpacity !== this.cachedFlashOpacity) {
+      this.cachedFlashOpacity = flashOpacity;
+      this.flashOverlayEl.style.opacity = String(flashOpacity);
+    }
 
-    this.drawMinimap(snap);
+    // Throttle minimap redraw to ~30Hz (33ms) while using cached offscreen track outline!
+    if (snap.spline !== this.lastSpline || nowMs - this.lastMinimapMs >= 33) {
+      this.lastMinimapMs = nowMs;
+      this.drawMinimap(snap);
+    }
   }
 
-  private drawMinimap(snap: RaceSnapshot) {
-    const ctx = this.minimapCtx;
-    const w = this.minimapCanvas.width;
-    const h = this.minimapCanvas.height;
-    ctx.clearRect(0, 0, w, h);
-
+  private bakeMinimapBase(snap: RaceSnapshot) {
     const spline = snap.spline;
     this.lastSpline = spline;
+    const w = this.minimapBaseCanvas.width;
+    const h = this.minimapBaseCanvas.height;
+    const bctx = this.minimapBaseCtx;
+    bctx.clearRect(0, 0, w, h);
+
     const b = spline.bounds;
     const spanX = Math.max(1, b.maxX - b.minX);
     const spanZ = Math.max(1, b.maxZ - b.minZ);
@@ -787,24 +966,30 @@ export class HUD {
     const offX = (w - spanX * scale) * 0.5;
     const offZ = (h - spanZ * scale) * 0.5;
 
+    this.minimapScale = scale;
+    this.minimapOffX = offX;
+    this.minimapOffZ = offZ;
+    this.minimapMinX = b.minX;
+    this.minimapMinZ = b.minZ;
+
     const mapX = (x: number) => offX + (x - b.minX) * scale;
     const mapY = (z: number) => offZ + (z - b.minZ) * scale;
 
-    ctx.beginPath();
+    bctx.beginPath();
     for (let i = 0; i < spline.frames.length; i += 4) {
       const f = spline.frames[i];
       const px = mapX(f.position.x);
       const py = mapY(f.position.z);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      if (i === 0) bctx.moveTo(px, py);
+      else bctx.lineTo(px, py);
     }
-    ctx.closePath();
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.stroke();
+    bctx.closePath();
+    bctx.lineWidth = 10;
+    bctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+    bctx.stroke();
 
-    ctx.lineWidth = 6;
-    ctx.strokeStyle =
+    bctx.lineWidth = 6;
+    bctx.strokeStyle =
       snap.track.id === 'rainbow_road'
         ? '#f472b6'
         : snap.track.id === 'bowsers_castle'
@@ -814,11 +999,31 @@ export class HUD {
             : snap.track.id === 'mega_mart'
               ? '#fde047'
               : '#f8fafc';
-    ctx.stroke();
+    bctx.stroke();
 
     const sf = spline.frames[0];
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(mapX(sf.position.x) - 4, mapY(sf.position.z) - 4, 8, 8);
+    bctx.fillStyle = '#facc15';
+    bctx.fillRect(mapX(sf.position.x) - 4, mapY(sf.position.z) - 4, 8, 8);
+  }
+
+  private drawMinimap(snap: RaceSnapshot) {
+    if (snap.spline !== this.lastSpline) {
+      this.bakeMinimapBase(snap);
+    }
+
+    const ctx = this.minimapCtx;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.minimapBaseCanvas, 0, 0);
+
+    const scale = this.minimapScale;
+    const offX = this.minimapOffX;
+    const offZ = this.minimapOffZ;
+    const minX = this.minimapMinX;
+    const minZ = this.minimapMinZ;
+    const mapX = (x: number) => offX + (x - minX) * scale;
+    const mapY = (z: number) => offZ + (z - minZ) * scale;
 
     // Pulsing hazard pips for HOA Cul-de-Sac mowers + Final-Lap Mutation patrolling vehicles!
     if (snap.mowerPositions.length > 0) {

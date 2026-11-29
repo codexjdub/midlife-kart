@@ -453,7 +453,12 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
       im.setMatrixAt(idx, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    im.computeBoundingBox();
+    im.matrixAutoUpdate = false;
+    im.updateMatrix();
     group.add(im);
+    disposables.push(im);
   };
 
   // Pipes & Piranha Plants

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { createWaterfallMaterial } from '../../effects/WorldShaders';
 import { makeGlowSprite } from '../../entities/KartBody';
 import {
+  InstancedBatch,
   SceneryContext,
-  buildCurvedPalmFrondGeo,
+  buildMergedCoconutClusterGeo,
+  buildMergedPalmCrownFrondGeo,
   createBarkTexture,
   createFoliageTexture,
   createPalmFrondTexture,
@@ -12,10 +14,14 @@ import {
 export function buildKoopaBeachScenery(ctx: SceneryContext): void {
   const { spline, group, disposables, fireProps, swayingPalms, shaderMaterials, orbiters } = ctx;
   const frames = spline.frames;
+  const batch = new InstancedBatch();
+  const dummy = new THREE.Object3D();
+  const tmpMat = new THREE.Matrix4();
 
   // 1. Sculpted Giant Koopa Shell Rock Monument with raised hexagonal emerald shell scutes!
   const shellRock = new THREE.Group();
   shellRock.position.set(112, 0, -45);
+  shellRock.updateMatrix();
   const rockFoliage = createFoliageTexture();
   const rockGreen = new THREE.MeshLambertMaterial({ map: rockFoliage, color: 0x76e076 });
   const scuteMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.55, metalness: 0.08 });
@@ -30,19 +36,18 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
     rockGreen,
   );
   dome.scale.set(1.15, 0.92, 1.35);
-  // Raised hexagonal Koopa shell scute plates across the dome!
-  const topScute = new THREE.Mesh(hexPlateGeo, scuteMat);
-  topScute.position.set(0, 32.0, 0);
-  topScute.scale.set(1.35, 1.0, 1.5);
-  shellRock.add(topScute);
+  // Raised hexagonal Koopa shell scute plates across the dome (instanced!)
+  batch.addLocal(hexPlateGeo, scuteMat, shellRock.matrix, 0, 32.0, 0, 0, 0, 0, 1.35, 1.0, 1.5);
   for (let sIdx = 0; sIdx < 6; sIdx++) {
     const a = (sIdx / 6) * Math.PI * 2;
-    const sc = new THREE.Mesh(hexPlateGeo, scuteMat);
-    sc.position.set(Math.cos(a) * 23, 21.5, Math.sin(a) * 27);
-    sc.lookAt(0, 4, 0);
-    sc.rotateX(Math.PI / 2);
-    sc.scale.set(1.15, 0.95, 1.15);
-    shellRock.add(sc);
+    dummy.position.set(Math.cos(a) * 23, 21.5, Math.sin(a) * 27);
+    dummy.rotation.set(0, 0, 0);
+    dummy.lookAt(0, 4, 0);
+    dummy.rotateX(Math.PI / 2);
+    dummy.scale.set(1.15, 0.95, 1.15);
+    dummy.updateMatrix();
+    tmpMat.multiplyMatrices(shellRock.matrix, dummy.matrix);
+    batch.addMatrix(hexPlateGeo, scuteMat, tmpMat);
   }
   const rim = new THREE.Mesh(new THREE.TorusGeometry(36.5, 5.5, 12, 26), rockCream);
   rim.rotation.x = Math.PI / 2;
@@ -78,23 +83,23 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
   // Sunlit Wooden Beach Pier + Coastal Surfboards near the start bay!
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x92603c, roughness: 0.86 });
   const tikiFlameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
-  disposables.push(woodMat, tikiFlameMat);
+  const pilingGeo = new THREE.CylinderGeometry(0.42, 0.48, 6.2, 8);
+  disposables.push(woodMat, tikiFlameMat, pilingGeo);
   const pier = new THREE.Group();
   pier.position.set(-48, 0.6, 52);
   pier.rotation.y = -0.55;
+  pier.updateMatrix();
   const deck = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.55, 38), woodMat);
   deck.position.set(0, 2.2, 0);
   pier.add(deck);
   for (let pz = -16; pz <= 16; pz += 8) {
     for (const px of [-4.2, 4.2]) {
-      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 6.2, 8), woodMat);
-      piling.position.set(px, 0.4, pz);
-      pier.add(piling);
+      batch.addLocal(pilingGeo, woodMat, pier.matrix, px, 0.4, pz);
     }
   }
   group.add(pier);
 
-  // Roadside Flickering Tiki Torches with warm additive flame halos!
+  // Roadside Flickering Tiki Torches with warm additive flame halos (poles & cups instanced!)
   const torchPoleGeo = new THREE.CylinderGeometry(0.22, 0.3, 5.2, 8);
   const torchCupGeo = new THREE.CylinderGeometry(0.52, 0.28, 0.85, 8);
   const torchFlameGeo = new THREE.ConeGeometry(0.45, 1.35, 7);
@@ -103,19 +108,16 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
     const f = frames[i];
     const side = (i / 24) % 2 === 0 ? 1 : -1;
     const tp = f.position.clone().addScaledVector(f.right, side * (f.halfWidth + 8.5));
-    const torch = new THREE.Group();
-    torch.position.set(tp.x, tp.y - 0.3, tp.z);
-    const pole = new THREE.Mesh(torchPoleGeo, woodMat);
-    pole.position.y = 2.6;
-    const cup = new THREE.Mesh(torchCupGeo, woodMat);
-    cup.position.y = 5.3;
+    const ty = tp.y - 0.3;
+    batch.addWorld(torchPoleGeo, woodMat, tp.x, ty + 2.6, tp.z);
+    batch.addWorld(torchCupGeo, woodMat, tp.x, ty + 5.3, tp.z);
+
     const fl = new THREE.Mesh(torchFlameGeo, tikiFlameMat);
-    fl.position.y = 6.2;
+    fl.position.set(tp.x, ty + 6.2, tp.z);
     const flGlow = makeGlowSprite(0xfb923c, 5.2, 0.62);
-    flGlow.position.y = 6.3;
-    torch.add(pole, cup, fl, flGlow);
+    flGlow.position.set(tp.x, ty + 6.3, tp.z);
     fireProps.push(fl);
-    group.add(torch);
+    group.add(fl, flGlow);
   }
 
   // Animated Circling Coastal Seagulls gliding through the tropical sky!
@@ -170,23 +172,27 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
   lh.add(lantern, beaconHalo, lhRoof);
   group.add(lh);
 
-  // 2. REALISTIC Arched Feathered-Frond Tropical Palm Trees + Ringed Bark Trunks + Coconuts!
+  // 2. REALISTIC Arched Feathered-Frond Tropical Palm Trees (instanced trunks + merged swaying crowns!)
   const palmBarkTex = createBarkTexture(true);
   const palmFrondTex = createPalmFrondTexture();
   const segGeo = new THREE.CylinderGeometry(0.42, 0.56, 2.95, 10);
   const trunkMat = new THREE.MeshLambertMaterial({ map: palmBarkTex });
-  const frondGeo = buildCurvedPalmFrondGeo();
+  const mergedFrondCrownGeo = buildMergedPalmCrownFrondGeo();
   const frondMat = new THREE.MeshLambertMaterial({
     map: palmFrondTex,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
   });
-  const cocoGeo = new THREE.SphereGeometry(0.44, 8, 8);
+  const mergedCocoGeo = buildMergedCoconutClusterGeo();
   const cocoMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.65 });
   const umbGeo = new THREE.ConeGeometry(3.9, 1.7, 12);
   const umbPoleGeo = new THREE.CylinderGeometry(0.14, 0.14, 3.6, 8);
+  const umbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
   const umbColors = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899];
-  disposables.push(palmBarkTex, palmFrondTex, segGeo, trunkMat, frondGeo, frondMat, cocoGeo, cocoMat, umbGeo, umbPoleGeo);
+  disposables.push(
+    palmBarkTex, palmFrondTex, segGeo, trunkMat, mergedFrondCrownGeo, frondMat,
+    mergedCocoGeo, cocoMat, umbGeo, umbPoleGeo, umbMat,
+  );
 
   for (let i = 8; i < frames.length; i += 13) {
     const f = frames[i];
@@ -197,46 +203,38 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
       if (Math.abs(proj.lateral) < proj.frame.halfWidth + 8) continue;
 
       if (i % 2 === 0) {
-        const palm = new THREE.Group();
-        palm.position.set(pos.x, pos.y - 0.3, pos.z);
+        const baseY = pos.y - 0.3;
         for (let seg = 0; seg < 5; seg++) {
-          const tMesh = new THREE.Mesh(segGeo, trunkMat);
-          tMesh.position.set(-side * seg * 0.34, 1.35 + seg * 2.35, 0);
-          tMesh.rotation.z = side * (0.06 + seg * 0.045);
-          tMesh.scale.setScalar(1 - seg * 0.075);
-          palm.add(tMesh);
+          const sc = 1 - seg * 0.075;
+          batch.addWorld(
+            segGeo,
+            trunkMat,
+            pos.x - side * seg * 0.34,
+            baseY + 1.35 + seg * 2.35,
+            pos.z,
+            0,
+            0,
+            side * (0.06 + seg * 0.045),
+            sc,
+            sc,
+            sc,
+          );
         }
         const crown = new THREE.Group();
-        crown.position.set(-side * 1.55, 12.2, 0);
-        for (let c = 0; c < 3; c++) {
-          const co = new THREE.Mesh(cocoGeo, cocoMat);
-          const ang = (c / 3) * Math.PI * 2;
-          co.position.set(Math.cos(ang) * 0.58, -0.45, Math.sin(ang) * 0.58);
-          crown.add(co);
-        }
-        // 9 lush gracefully arching feathered palm fronds in two natural layers!
-        for (let fr = 0; fr < 9; fr++) {
-          const frond = new THREE.Mesh(frondGeo, frondMat);
-          frond.rotation.y = (fr / 9) * Math.PI * 2 + (i % 3) * 0.4;
-          frond.rotation.x = fr % 2 === 0 ? 0.14 : -0.18;
-          frond.scale.setScalar(fr % 2 === 0 ? 1.24 : 1.05);
-          crown.add(frond);
-        }
-        palm.add(crown);
+        crown.position.set(pos.x - side * 1.55, baseY + 12.2, pos.z);
+        crown.rotation.y = (i % 3) * 0.4;
+        crown.add(
+          new THREE.Mesh(mergedCocoGeo, cocoMat),
+          new THREE.Mesh(mergedFrondCrownGeo, frondMat),
+        );
         swayingPalms.push(crown);
-        group.add(palm);
+        group.add(crown);
       } else {
-        const uMat = new THREE.MeshStandardMaterial({ color: umbColors[i % umbColors.length], roughness: 0.45 });
-        disposables.push(uMat);
-        const umbGroup = new THREE.Group();
-        umbGroup.position.set(pos.x, pos.y, pos.z);
-        const pole = new THREE.Mesh(umbPoleGeo, trunkMat);
-        pole.position.y = 1.8;
-        const umb = new THREE.Mesh(umbGeo, uMat);
-        umb.position.y = 3.7;
-        umbGroup.add(pole, umb);
-        group.add(umbGroup);
+        batch.addWorld(umbPoleGeo, trunkMat, pos.x, pos.y + 1.8, pos.z);
+        batch.addWorld(umbGeo, umbMat, pos.x, pos.y + 3.7, pos.z, 0, 0, 0, 1, 1, 1, umbColors[i % umbColors.length]);
       }
     }
   }
+
+  batch.flush(group, disposables);
 }

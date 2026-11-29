@@ -349,3 +349,263 @@ export function createQBlockTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const _ibPos = new THREE.Vector3();
+const _ibScale = new THREE.Vector3();
+const _ibEuler = new THREE.Euler();
+const _ibQuat = new THREE.Quaternion();
+const _ibLocal = new THREE.Matrix4();
+const _ibDefaultColor = new THREE.Color(0xffffff);
+
+interface InstanceBucket {
+  matrices: THREE.Matrix4[];
+  colors: (THREE.Color | null)[];
+  hasColor: boolean;
+}
+
+/**
+ * Collects static scenery transforms grouped by (BufferGeometry, Material) and
+ * flushes them into minimal THREE.InstancedMesh draw calls with frozen matrices
+ * and accurate bounding spheres for frustum culling.
+ */
+export class InstancedBatch {
+  private readonly buckets = new Map<THREE.BufferGeometry, Map<THREE.Material, InstanceBucket>>();
+
+  private getBucket(geo: THREE.BufferGeometry, mat: THREE.Material): InstanceBucket {
+    let byMat = this.buckets.get(geo);
+    if (!byMat) {
+      byMat = new Map();
+      this.buckets.set(geo, byMat);
+    }
+    let bucket = byMat.get(mat);
+    if (!bucket) {
+      bucket = { matrices: [], colors: [], hasColor: false };
+      byMat.set(mat, bucket);
+    }
+    return bucket;
+  }
+
+  public addMatrix(
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    matrix: THREE.Matrix4,
+    color?: number | THREE.Color,
+  ): void {
+    const bucket = this.getBucket(geo, mat);
+    bucket.matrices.push(matrix.clone());
+    if (color !== undefined) {
+      bucket.colors.push(color instanceof THREE.Color ? color.clone() : new THREE.Color(color));
+      bucket.hasColor = true;
+    } else {
+      bucket.colors.push(null);
+    }
+  }
+
+  public addWorld(
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    color?: number | THREE.Color,
+  ): void {
+    _ibPos.set(x, y, z);
+    _ibEuler.set(rx, ry, rz);
+    _ibQuat.setFromEuler(_ibEuler);
+    _ibScale.set(sx, sy, sz);
+    _ibLocal.compose(_ibPos, _ibQuat, _ibScale);
+    this.addMatrix(geo, mat, _ibLocal, color);
+  }
+
+  public addLocal(
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    parentMatrix: THREE.Matrix4,
+    lx: number,
+    ly: number,
+    lz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    color?: number | THREE.Color,
+  ): void {
+    _ibPos.set(lx, ly, lz);
+    _ibEuler.set(rx, ry, rz);
+    _ibQuat.setFromEuler(_ibEuler);
+    _ibScale.set(sx, sy, sz);
+    _ibLocal.compose(_ibPos, _ibQuat, _ibScale);
+    _ibLocal.premultiply(parentMatrix);
+    this.addMatrix(geo, mat, _ibLocal, color);
+  }
+
+  public getBucketCount(): number {
+    let total = 0;
+    this.buckets.forEach((byMat) => {
+      total += byMat.size;
+    });
+    return total;
+  }
+
+  public getInstanceCount(): number {
+    let total = 0;
+    this.buckets.forEach((byMat) => {
+      byMat.forEach((b) => {
+        total += b.matrices.length;
+      });
+    });
+    return total;
+  }
+
+  public flush(group: THREE.Group, disposables: { dispose: () => void }[]): THREE.InstancedMesh[] {
+    const meshes: THREE.InstancedMesh[] = [];
+    this.buckets.forEach((byMat, geo) => {
+      byMat.forEach((bucket, mat) => {
+        const count = bucket.matrices.length;
+        if (count === 0) return;
+        const im = new THREE.InstancedMesh(geo, mat, count);
+        for (let i = 0; i < count; i++) {
+          im.setMatrixAt(i, bucket.matrices[i]);
+          if (bucket.hasColor) {
+            im.setColorAt(i, bucket.colors[i] ?? _ibDefaultColor);
+          }
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.computeBoundingSphere();
+        im.computeBoundingBox();
+        im.matrixAutoUpdate = false;
+        im.updateMatrix();
+        group.add(im);
+        disposables.push(im);
+        meshes.push(im);
+      });
+    });
+    this.buckets.clear();
+    return meshes;
+  }
+}
+
+/**
+ * Merges multiple compatible BufferGeometries (with position, normal, optional uv,
+ * and optional index) into a single static BufferGeometry to cut draw calls.
+ */
+export function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  let hasUv = true;
+  let hasIndex = false;
+
+  for (const g of geos) {
+    totalVerts += g.attributes.position.count;
+    if (!g.attributes.uv) hasUv = false;
+    if (g.index) {
+      hasIndex = true;
+      totalIndices += g.index.count;
+    } else {
+      totalIndices += g.attributes.position.count;
+    }
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = hasUv ? new Float32Array(totalVerts * 2) : null;
+  const indices = hasIndex ? new Uint32Array(totalIndices) : null;
+
+  let vOffset = 0;
+  let iOffset = 0;
+
+  for (const g of geos) {
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    positions.set(pos.array as Float32Array, vOffset * 3);
+    if (norm) normals.set(norm.array as Float32Array, vOffset * 3);
+    if (uvs && uv) uvs.set(uv.array as Float32Array, vOffset * 2);
+
+    if (indices) {
+      if (g.index) {
+        const idxArr = g.index.array;
+        for (let i = 0; i < idxArr.length; i++) {
+          indices[iOffset + i] = idxArr[i] + vOffset;
+        }
+        iOffset += idxArr.length;
+      } else {
+        for (let i = 0; i < pos.count; i++) {
+          indices[iOffset + i] = vOffset + i;
+        }
+        iOffset += pos.count;
+      }
+    }
+    vOffset += pos.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (uvs) merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (indices) merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Builds a single merged BufferGeometry containing all 9 arching feathered palm fronds
+ * for a swaying palm crown (9 draw calls -> 1 draw call per palm!).
+ */
+export function buildMergedPalmCrownFrondGeo(): THREE.BufferGeometry {
+  const base = buildCurvedPalmFrondGeo();
+  const parts: THREE.BufferGeometry[] = [];
+  const mat = new THREE.Matrix4();
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const pos = new THREE.Vector3(0, 0, 0);
+  const scale = new THREE.Vector3();
+
+  for (let fr = 0; fr < 9; fr++) {
+    const copy = base.clone();
+    euler.set(fr % 2 === 0 ? 0.14 : -0.18, (fr / 9) * Math.PI * 2, 0, 'XYZ');
+    quat.setFromEuler(euler);
+    const sc = fr % 2 === 0 ? 1.24 : 1.05;
+    scale.set(sc, sc, sc);
+    mat.compose(pos, quat, scale);
+    copy.applyMatrix4(mat);
+    parts.push(copy);
+  }
+
+  const merged = mergeSimpleGeometries(parts);
+  base.dispose();
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
+/**
+ * Builds a single merged BufferGeometry containing the 3 coconuts tucked under a palm crown.
+ */
+export function buildMergedCoconutClusterGeo(): THREE.BufferGeometry {
+  const base = new THREE.SphereGeometry(0.44, 8, 8);
+  const parts: THREE.BufferGeometry[] = [];
+  const mat = new THREE.Matrix4();
+
+  for (let c = 0; c < 3; c++) {
+    const copy = base.clone();
+    const ang = (c / 3) * Math.PI * 2;
+    mat.makeTranslation(Math.cos(ang) * 0.58, -0.45, Math.sin(ang) * 0.58);
+    copy.applyMatrix4(mat);
+    parts.push(copy);
+  }
+
+  const merged = mergeSimpleGeometries(parts);
+  base.dispose();
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
+

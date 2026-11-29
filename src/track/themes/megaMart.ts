@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeGlowSprite } from '../../entities/KartBody';
-import { SceneryContext, createBarkTexture, createFoliageTexture } from './sceneryHelpers';
+import { InstancedBatch, SceneryContext, createBarkTexture, createFoliageTexture } from './sceneryHelpers';
 
 function makeStoreSignTex(top: string, main: string, bg: string, border: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -50,6 +50,8 @@ function makeBulkBoxTex(label: string, color: string): THREE.CanvasTexture {
 export function buildMegaMartScenery(ctx: SceneryContext): void {
   const { spline, group, disposables, animatedProps, envMap } = ctx;
   const frames = spline.frames;
+  const batch = new InstancedBatch();
+  const parentDummy = new THREE.Object3D();
 
   // Shared materials
   const steelOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.42, metalness: 0.45 });
@@ -86,10 +88,20 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
   ];
   const boxMats = boxTextures.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.48 }));
 
+  // Single instanced SUV paint material tinted via per-instance colors!
+  const suvPaintMat = new THREE.MeshPhongMaterial({
+    color: 0xffffff,
+    specular: 0xf8fafc,
+    shininess: 95,
+    envMap: envMap ?? null,
+    reflectivity: 0.2,
+    combine: THREE.AddOperation,
+  });
+
   disposables.push(
     steelOrangeMat, steelBlueMat, concreteWallMat, roofTrussMat, skylightMat, glassDoorMat,
     tpWhiteMat, woodPalletMat, yellowLineMat, redAccentMat, darkMetalMat, tireMat,
-    barkTex, foliageTex, trunkMat, leafMat, ...boxTextures, ...boxMats,
+    barkTex, foliageTex, trunkMat, leafMat, suvPaintMat, ...boxTextures, ...boxMats,
   );
 
   // ==================== 1. MEGA-MART ENTRANCE ARCH & SLIDING GLASS DOORS (t = 0.21) ====================
@@ -134,7 +146,7 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
   buildWarehousePortal(0.34, '★ AISLE 3 SPECIAL ★', 'FREE SAMPLES!', '#b91c1c', '#facc15', false);
   buildWarehousePortal(0.62, 'CAUTION: SKYWAY LAUNCH', 'LOADING DOCK EXIT', '#0f172a', '#38bdf8', false);
 
-  // ==================== 2. INDOOR WAREHOUSE AISLES: PALLET RACKS, TP TOWERS & ROOF BEAMS (t = 0.21..0.62) ====================
+  // ==================== 2. INDOOR WAREHOUSE AISLES: INSTANCED PALLET RACKS, TP TOWERS & ROOF BEAMS ====================
   const rackPostGeo = new THREE.BoxGeometry(0.65, 16.5, 0.65);
   const rackBeamGeo = new THREE.BoxGeometry(10.5, 0.55, 0.55);
   const palletGeo = new THREE.BoxGeometry(3.2, 0.35, 2.6);
@@ -153,64 +165,56 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
 
     // Overhead steel warehouse roof truss + bright fluorescent skylight bar
     if ((i - startIdx) % 18 === 0) {
-      const beam = new THREE.Group();
-      beam.position.copy(f.position);
-      beam.rotation.y = yaw;
-      const truss = new THREE.Mesh(trussGeo, roofTrussMat);
-      truss.position.y = 20.5;
-      const light = new THREE.Mesh(lightBarGeo, skylightMat);
-      light.rotation.x = Math.PI / 2;
-      light.position.y = 19.8;
+      parentDummy.position.copy(f.position);
+      parentDummy.rotation.set(0, yaw, 0);
+      parentDummy.scale.set(1, 1, 1);
+      parentDummy.updateMatrix();
+      batch.addLocal(trussGeo, roofTrussMat, parentDummy.matrix, 0, 20.5, 0);
+      batch.addLocal(lightBarGeo, skylightMat, parentDummy.matrix, 0, 19.8, 0, Math.PI / 2, 0, 0);
       const glow = makeGlowSprite(0xe0f2fe, 10, 0.32);
-      glow.position.y = 19.2;
-      beam.add(truss, light, glow);
-      group.add(beam);
+      glow.position.set(f.position.x, f.position.y + 19.2, f.position.z);
+      group.add(glow);
     }
 
     // Towering 3-tier Steel Pallet Racks lining BOTH sides of the warehouse aisle!
     for (const side of [-1, 1]) {
-      const rack = new THREE.Group();
       const offset = f.halfWidth + 7.2;
-      rack.position.set(
+      parentDummy.position.set(
         f.position.x + f.right.x * side * offset,
         f.position.y,
         f.position.z + f.right.z * side * offset,
       );
-      rack.rotation.y = yaw + Math.PI / 2;
+      parentDummy.rotation.set(0, yaw + Math.PI / 2, 0);
+      parentDummy.scale.set(1, 1, 1);
+      parentDummy.updateMatrix();
 
       for (const px of [-4.8, 0, 4.8]) {
         for (const pz of [-1.4, 1.4]) {
-          const post = new THREE.Mesh(rackPostGeo, steelBlueMat);
-          post.position.set(px, 8.25, pz);
-          rack.add(post);
+          batch.addLocal(rackPostGeo, steelBlueMat, parentDummy.matrix, px, 8.25, pz);
         }
       }
+      const isTpAisle = i > frames.length * 0.40 && i < frames.length * 0.52;
       for (const shelfY of [4.2, 8.8, 13.4]) {
-        const bF = new THREE.Mesh(rackBeamGeo, steelOrangeMat);
-        bF.position.set(0, shelfY, 1.4);
-        const bB = new THREE.Mesh(rackBeamGeo, steelOrangeMat);
-        bB.position.set(0, shelfY, -1.4);
-        rack.add(bF, bB);
+        batch.addLocal(rackBeamGeo, steelOrangeMat, parentDummy.matrix, 0, shelfY, 1.4);
+        batch.addLocal(rackBeamGeo, steelOrangeMat, parentDummy.matrix, 0, shelfY, -1.4);
 
         // Bulk merchandise cartons or giant white Toilet Paper towers on every shelf!
         for (const bx of [-2.6, 2.6]) {
-          const pal = new THREE.Mesh(palletGeo, woodPalletMat);
-          pal.position.set(bx, shelfY + 0.4, 0);
-          rack.add(pal);
-          const isTpAisle = i > frames.length * 0.40 && i < frames.length * 0.52;
-          const cargo = new THREE.Mesh(
+          batch.addLocal(palletGeo, woodPalletMat, parentDummy.matrix, bx, shelfY + 0.4, 0);
+          batch.addLocal(
             isTpAisle ? tpPackGeo : bulkBoxGeo,
             isTpAisle ? tpWhiteMat : boxMats[(i + Math.round(shelfY) + (bx > 0 ? 1 : 0)) % boxMats.length],
+            parentDummy.matrix,
+            bx,
+            shelfY + 1.85,
+            0,
           );
-          cargo.position.set(bx, shelfY + 1.85, 0);
-          rack.add(cargo);
         }
       }
-      group.add(rack);
     }
   }
 
-  // ==================== 3. OUTDOOR SUNDAY PARKING LOT: SUVS, STALLS & LAMP POSTS ====================
+  // ==================== 3. OUTDOOR SUNDAY PARKING LOT: INSTANCED SUVS, STALLS & LAMP POSTS ====================
   const suvBodyGeo = new THREE.BoxGeometry(3.2, 1.55, 6.2);
   const suvCabinGeo = new THREE.BoxGeometry(2.85, 1.25, 3.6);
   const suvWheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 10);
@@ -223,17 +227,6 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
   disposables.push(suvBodyGeo, suvCabinGeo, suvWheelGeo, lampPoleGeo, trunkGeo, crownGeo, stallGeo);
 
   const suvColors = [0xdc2626, 0x2563eb, 0xf8fafc, 0x334155, 0x16a34a, 0xd97706, 0x7c3aed];
-  const suvMats = suvColors.map((hex) =>
-    new THREE.MeshPhongMaterial({
-      color: hex,
-      specular: 0xf8fafc,
-      shininess: 95,
-      envMap: envMap ?? null,
-      reflectivity: 0.2,
-      combine: THREE.AddOperation,
-    }),
-  );
-  disposables.push(...suvMats);
 
   for (let i = 0; i < frames.length; i += 12) {
     const t = i / frames.length;
@@ -243,74 +236,59 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
 
     for (const side of [-1, 1]) {
       // Yellow painted parking bay lines
-      const stall = new THREE.Mesh(stallGeo, yellowLineMat);
       const stallOff = f.halfWidth + 6.5;
-      stall.position.set(
+      batch.addWorld(
+        stallGeo,
+        yellowLineMat,
         f.position.x + f.right.x * side * stallOff,
         f.position.y + 0.06,
         f.position.z + f.right.z * side * stallOff,
+        0,
+        yaw + Math.PI / 2,
+        0,
       );
-      stall.rotation.y = yaw + Math.PI / 2;
-      group.add(stall);
 
       // Parked suburban SUVs & minivans in the Sunday lot!
       if ((i + (side > 0 ? 6 : 0)) % 24 === 0) {
-        const suv = new THREE.Group();
         const off = f.halfWidth + 10.2;
-        suv.position.set(
+        parentDummy.position.set(
           f.position.x + f.right.x * side * off,
           f.position.y,
           f.position.z + f.right.z * side * off,
         );
-        suv.rotation.y = yaw + side * Math.PI * 0.5;
-        const mat = suvMats[(i + (side > 0 ? 3 : 0)) % suvMats.length];
-        const body = new THREE.Mesh(suvBodyGeo, mat);
-        body.position.y = 1.15;
-        const cabin = new THREE.Mesh(suvCabinGeo, mat);
-        cabin.position.set(0, 2.35, -0.3);
-        suv.add(body, cabin);
+        parentDummy.rotation.set(0, yaw + side * Math.PI * 0.5, 0);
+        parentDummy.scale.set(1, 1, 1);
+        parentDummy.updateMatrix();
+        const col = suvColors[(i + (side > 0 ? 3 : 0)) % suvColors.length];
+        batch.addLocal(suvBodyGeo, suvPaintMat, parentDummy.matrix, 0, 1.15, 0, 0, 0, 0, 1, 1, 1, col);
+        batch.addLocal(suvCabinGeo, suvPaintMat, parentDummy.matrix, 0, 2.35, -0.3, 0, 0, 0, 1, 1, 1, col);
         for (const wx of [-1.5, 1.5]) {
           for (const wz of [-1.85, 1.85]) {
-            const w = new THREE.Mesh(suvWheelGeo, tireMat);
-            w.position.set(wx, 0.55, wz);
-            suv.add(w);
+            batch.addLocal(suvWheelGeo, tireMat, parentDummy.matrix, wx, 0.55, wz);
           }
         }
-        group.add(suv);
       }
 
       // Tall parking lot floodlights + perimeter landscaping trees
       if (i % 36 === 0) {
-        const lamp = new THREE.Group();
         const off = f.halfWidth + 18.5;
-        lamp.position.set(
-          f.position.x + f.right.x * side * off,
-          f.position.y,
-          f.position.z + f.right.z * side * off,
-        );
-        const pole = new THREE.Mesh(lampPoleGeo, darkMetalMat);
-        pole.position.y = 6.25;
+        const lx = f.position.x + f.right.x * side * off;
+        const lz = f.position.z + f.right.z * side * off;
+        batch.addWorld(lampPoleGeo, darkMetalMat, lx, f.position.y + 6.25, lz);
         const glow = makeGlowSprite(0xfef9c3, 4.4, 0.7);
-        glow.position.y = 12.6;
-        lamp.add(pole, glow);
-        group.add(lamp);
+        glow.position.set(lx, f.position.y + 12.6, lz);
+        group.add(glow);
       } else if (i % 24 === 12) {
-        const tree = new THREE.Group();
         const off = f.halfWidth + 24;
-        tree.position.set(
-          f.position.x + f.right.x * side * off,
-          f.position.y,
-          f.position.z + f.right.z * side * off,
-        );
-        const tr = new THREE.Mesh(trunkGeo, trunkMat);
-        tr.position.y = 2.3;
-        const cr = new THREE.Mesh(crownGeo, leafMat);
-        cr.position.y = 5.9;
-        tree.add(tr, cr);
-        group.add(tree);
+        const tx = f.position.x + f.right.x * side * off;
+        const tz = f.position.z + f.right.z * side * off;
+        batch.addWorld(trunkGeo, trunkMat, tx, f.position.y + 2.3, tz);
+        batch.addWorld(crownGeo, leafMat, tx, f.position.y + 5.9, tz);
       }
     }
   }
+
+  batch.flush(group, disposables);
 
   // Giant floating grand-opening balloon clusters over the Mega-Mart entrance!
   const balGeo = new THREE.SphereGeometry(2.6, 14, 12);

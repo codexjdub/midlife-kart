@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { makeGlowSprite } from '../../entities/KartBody';
-import { SceneryContext, createBarkTexture, createFoliageTexture } from './sceneryHelpers';
+import { InstancedBatch, SceneryContext, createBarkTexture, createFoliageTexture } from './sceneryHelpers';
 
 export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
-  const { spline, group, disposables, animatedProps, orbiters, envMap } = ctx;
+  const { spline, group, disposables, orbiters } = ctx;
   const frames = spline.frames;
+  const batch = new InstancedBatch();
+  const parentDummy = new THREE.Object3D();
+  const subDummy = new THREE.Object3D();
+  const subWorldMat = new THREE.Matrix4();
+  const tmpPos = new THREE.Vector3();
 
   // 1. Iconic Cul-de-Sac Landscaped Monument Island ("SHADY PINES HOA • EST. 1984")!
   const brickMat = new THREE.MeshStandardMaterial({ color: 0xa64432, roughness: 0.82 });
@@ -25,22 +30,22 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#fefce8';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 18;
-    ctx.strokeRect(12, 12, 488, 232);
-    ctx.fillStyle = accent;
-    ctx.fillRect(22, 22, 468, 66);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 34px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(topLine, 256, 56, 440);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '900 50px system-ui, sans-serif';
-    ctx.fillText(mainLine, 256, 162, 446);
+    const ctx2d = c.getContext('2d')!;
+    ctx2d.fillStyle = '#fefce8';
+    ctx2d.fillRect(0, 0, 512, 256);
+    ctx2d.strokeStyle = accent;
+    ctx2d.lineWidth = 18;
+    ctx2d.strokeRect(12, 12, 488, 232);
+    ctx2d.fillStyle = accent;
+    ctx2d.fillRect(22, 22, 468, 66);
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.font = '900 34px system-ui, sans-serif';
+    ctx2d.textAlign = 'center';
+    ctx2d.textBaseline = 'middle';
+    ctx2d.fillText(topLine, 256, 56, 440);
+    ctx2d.fillStyle = '#0f172a';
+    ctx2d.font = '900 50px system-ui, sans-serif';
+    ctx2d.fillText(mainLine, 256, 162, 446);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -52,25 +57,29 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   const flamingoHeadGeo = new THREE.SphereGeometry(0.14, 8, 8);
   disposables.push(flamingoLegGeo, flamingoBodyGeo, flamingoNeckGeo, flamingoHeadGeo);
 
-  const makeFlamingo = () => {
-    const fg = new THREE.Group();
-    const leg = new THREE.Mesh(flamingoLegGeo, flamingoLegMat);
-    leg.position.y = 0.52;
-    const body = new THREE.Mesh(flamingoBodyGeo, pinkMat);
-    body.scale.set(0.85, 0.72, 1.35);
-    body.position.set(0, 1.05, 0);
-    const neck = new THREE.Mesh(flamingoNeckGeo, pinkMat);
-    neck.position.set(0, 1.45, 0.34);
-    neck.rotation.x = 0.25;
-    const head = new THREE.Mesh(flamingoHeadGeo, pinkMat);
-    head.position.set(0, 1.8, 0.44);
-    fg.add(leg, body, neck, head);
-    return fg;
+  const addFlamingoToBatch = (
+    hostMatrix: THREE.Matrix4,
+    lx: number,
+    ly: number,
+    lz: number,
+    rotY: number,
+    scale = 1,
+  ) => {
+    subDummy.position.set(lx, ly, lz);
+    subDummy.rotation.set(0, rotY, 0);
+    subDummy.scale.setScalar(scale);
+    subDummy.updateMatrix();
+    subWorldMat.multiplyMatrices(hostMatrix, subDummy.matrix);
+    batch.addLocal(flamingoLegGeo, flamingoLegMat, subWorldMat, 0, 0.52, 0);
+    batch.addLocal(flamingoBodyGeo, pinkMat, subWorldMat, 0, 1.05, 0, 0, 0, 0, 0.85, 0.72, 1.35);
+    batch.addLocal(flamingoNeckGeo, pinkMat, subWorldMat, 0, 1.45, 0.34, 0.25, 0, 0);
+    batch.addLocal(flamingoHeadGeo, pinkMat, subWorldMat, 0, 1.8, 0.44);
   };
 
   // Cul-de-Sac Center Monument Island inside the north turnaround loop
   const island = new THREE.Group();
   island.position.set(44, 2.2, -226);
+  island.updateMatrix();
   const planter = new THREE.Mesh(new THREE.CylinderGeometry(20, 21.5, 1.8, 24), brickMat);
   planter.position.y = 0.9;
   const planterCap = new THREE.Mesh(new THREE.TorusGeometry(20.4, 0.55, 8, 28), stoneTrimMat);
@@ -96,26 +105,24 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   monBack.rotation.y = Math.PI;
   island.add(monWall, monCap, monFront, monBack);
 
-  // Ornamental bushes, flowerbeds, colonial lamp & lawn flamingos on the island
+  // Ornamental bushes, flowerbeds & lawn flamingos on the island (batched!)
   const bushGeo = new THREE.SphereGeometry(2.1, 10, 8);
   const flowerGeo = new THREE.SphereGeometry(0.75, 8, 6);
   disposables.push(bushGeo, flowerGeo);
   for (let b = 0; b < 8; b++) {
     const a = (b / 8) * Math.PI * 2;
-    const bush = new THREE.Mesh(bushGeo, hedgeMat);
-    bush.position.set(Math.cos(a) * 14.2, 2.7, Math.sin(a) * 14.2);
-    bush.scale.set(1.1, 0.85, 1.1);
-    island.add(bush);
-    const fl = new THREE.Mesh(flowerGeo, b % 2 === 0 ? flowerMatA : flowerMatB);
-    fl.position.set(Math.cos(a + 0.3) * 16.4, 2.3, Math.sin(a + 0.3) * 16.4);
-    island.add(fl);
+    batch.addLocal(bushGeo, hedgeMat, island.matrix, Math.cos(a) * 14.2, 2.7, Math.sin(a) * 14.2, 0, 0, 0, 1.1, 0.85, 1.1);
+    batch.addLocal(
+      flowerGeo,
+      b % 2 === 0 ? flowerMatA : flowerMatB,
+      island.matrix,
+      Math.cos(a + 0.3) * 16.4,
+      2.3,
+      Math.sin(a + 0.3) * 16.4,
+    );
   }
   for (const [fx, fz, rot] of [[-7.2, 8.5, 0.4], [6.8, 7.2, -0.6], [0.5, -10.5, 2.4]]) {
-    const flm = makeFlamingo();
-    flm.position.set(fx, 1.9, fz);
-    flm.rotation.y = rot;
-    flm.scale.setScalar(1.45);
-    island.add(flm);
+    addFlamingoToBatch(island.matrix, fx, 1.9, fz, rot, 1.45);
   }
   group.add(island);
 
@@ -153,15 +160,14 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
     group.add(sg);
   }
 
-  // 3. Charming 2-Story Suburban Houses, Mailboxes, Streetlamps, Flamingos & Maple Yard Trees!
-  // Crisp 4-pane colonial window texture with navy shutters & white cross mullions
+  // 3. Charming 2-Story Suburban Houses, Mailboxes, Streetlamps, Flamingos & Maple Yard Trees (Instanced!)
   const winCanvas = document.createElement('canvas');
   winCanvas.width = 128;
   winCanvas.height = 128;
   const wctx = winCanvas.getContext('2d')!;
-  wctx.fillStyle = '#1e3a5f'; // colonial dark shutters on sides
+  wctx.fillStyle = '#1e3a5f';
   wctx.fillRect(0, 0, 128, 128);
-  wctx.fillStyle = '#f8fafc'; // white window frame
+  wctx.fillStyle = '#f8fafc';
   wctx.fillRect(20, 8, 88, 112);
   const glassGrad = wctx.createLinearGradient(26, 14, 102, 114);
   glassGrad.addColorStop(0, '#1e40af');
@@ -169,7 +175,6 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   glassGrad.addColorStop(1, '#bae6fd');
   wctx.fillStyle = glassGrad;
   wctx.fillRect(26, 14, 76, 100);
-  // White cross-mullions + sill
   wctx.fillStyle = '#ffffff';
   wctx.fillRect(61, 14, 6, 100);
   wctx.fillRect(26, 61, 76, 6);
@@ -177,7 +182,6 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   const winTex = new THREE.CanvasTexture(winCanvas);
   winTex.colorSpace = THREE.SRGBColorSpace;
 
-  // Paneled suburban garage door texture with top transom windows!
   const garCanvas = document.createElement('canvas');
   garCanvas.width = 256;
   garCanvas.height = 192;
@@ -206,9 +210,10 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   const houseColors = [0xfef08a, 0xbfdbfe, 0xbbf7d0, 0xfde68a, 0xfecaca, 0xf1f5f9, 0xe9d5ff];
   const roofColors = [0x334155, 0x7c2d12, 0x475569, 0x57534e];
   const doorColors = [0xdc2626, 0x1d4ed8, 0x15803d, 0x92400e, 0x7c3aed];
-  const houseMats = houseColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 }));
-  const roofMats = roofColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
-  const doorMats = doorColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.48 }));
+  // White base materials tinted cleanly via per-instance colors!
+  const houseBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48 });
   const winMat = new THREE.MeshStandardMaterial({ map: winTex, roughness: 0.28, metalness: 0.1 });
   const garageMat = new THREE.MeshStandardMaterial({ map: garTex, roughness: 0.55 });
   const drivewayMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
@@ -236,21 +241,18 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
   const treeTrunkGeo = new THREE.CylinderGeometry(0.52, 0.88, 5.2, 8);
   const treeTrunkMat = new THREE.MeshLambertMaterial({ map: barkTex });
   const canopyGeo = new THREE.SphereGeometry(3.8, 12, 10);
-  const treeMats = [
-    new THREE.MeshLambertMaterial({ map: foliageTex, color: 0x4ade80 }),
-    new THREE.MeshLambertMaterial({ map: foliageTex, color: 0x86efac }),
-    new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xfbbf24 }), // golden autumn maple!
-  ];
+  const treeLeafMat = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xffffff });
+  const treeColors = [0x4ade80, 0x86efac, 0xfbbf24]; // lush greens + golden autumn maple!
 
   const lampPoleGeo = new THREE.CylinderGeometry(0.14, 0.22, 6.4, 8);
   const lampGlobeGeo = new THREE.SphereGeometry(0.62, 10, 8);
 
   disposables.push(
     winTex, garTex,
-    ...houseMats, ...roofMats, ...doorMats, winMat, garageMat, drivewayMat,
+    houseBodyMat, roofMat, doorMat, winMat, garageMat, drivewayMat,
     houseBaseGeo, roofGeo, chimneyGeo, doorGeo, winGeo, garageGeo, porchRoofGeo, porchColGeo, driveGeo,
     mbPostGeo, mbBoxGeo, mbFlagGeo, mbBoxMat, mbRedMat, woodPostMat,
-    barkTex, foliageTex, treeTrunkGeo, treeTrunkMat, canopyGeo, ...treeMats,
+    barkTex, foliageTex, treeTrunkGeo, treeTrunkMat, canopyGeo, treeLeafMat,
     lampPoleGeo, lampGlobeGeo,
   );
 
@@ -261,70 +263,51 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
       const houseDist = f.halfWidth + 27.5;
       const hPos = f.position.clone().addScaledVector(f.right, side * houseDist);
       const proj = spline.project(hPos);
-      // Never overlap any road segment or the cul-de-sac island!
       if (Math.abs(proj.lateral) < proj.frame.halfWidth + 16) continue;
       if (Math.hypot(hPos.x - 44, hPos.z + 226) < 34) continue;
 
-      const hGroup = new THREE.Group();
-      hGroup.position.set(hPos.x, hPos.y - 0.35, hPos.z);
-      // Face the front of the house cleanly toward the street!
       const faceDir = f.right.clone().multiplyScalar(-side);
-      hGroup.rotation.y = Math.atan2(faceDir.x, faceDir.z);
+      parentDummy.position.set(hPos.x, hPos.y - 0.35, hPos.z);
+      parentDummy.rotation.set(0, Math.atan2(faceDir.x, faceDir.z), 0);
+      parentDummy.scale.set(1, 1, 1);
+      parentDummy.updateMatrix();
+      const hm = parentDummy.matrix;
 
-      const body = new THREE.Mesh(houseBaseGeo, houseMats[houseCount % houseMats.length]);
-      body.position.y = 4.8;
-      const roof = new THREE.Mesh(roofGeo, roofMats[houseCount % roofMats.length]);
-      roof.position.y = 12.2;
-      roof.scale.set(1.06, 1.0, 0.88);
-      const chimney = new THREE.Mesh(chimneyGeo, brickMat);
-      chimney.position.set(4.5, 13.0, -2.0);
+      const hCol = houseColors[houseCount % houseColors.length];
+      const rCol = roofColors[houseCount % roofColors.length];
+      const dCol = doorColors[houseCount % doorColors.length];
 
-      const door = new THREE.Mesh(doorGeo, doorMats[houseCount % doorMats.length]);
-      door.position.set(-2.4, 2.0, 6.32);
-      const porchRoof = new THREE.Mesh(porchRoofGeo, whiteWoodMat);
-      porchRoof.position.set(-2.4, 4.3, 7.5);
-      const pc1 = new THREE.Mesh(porchColGeo, whiteWoodMat);
-      pc1.position.set(-5.0, 2.2, 8.6);
-      const pc2 = new THREE.Mesh(porchColGeo, whiteWoodMat);
-      pc2.position.set(0.2, 2.2, 8.6);
+      batch.addLocal(houseBaseGeo, houseBodyMat, hm, 0, 4.8, 0, 0, 0, 0, 1, 1, 1, hCol);
+      batch.addLocal(roofGeo, roofMat, hm, 0, 12.2, 0, 0, 0, 0, 1.06, 1.0, 0.88, rCol);
+      batch.addLocal(chimneyGeo, brickMat, hm, 4.5, 13.0, -2.0);
+      batch.addLocal(doorGeo, doorMat, hm, -2.4, 2.0, 6.32, 0, 0, 0, 1, 1, 1, dCol);
+      batch.addLocal(porchRoofGeo, whiteWoodMat, hm, -2.4, 4.3, 7.5);
+      batch.addLocal(porchColGeo, whiteWoodMat, hm, -5.0, 2.2, 8.6);
+      batch.addLocal(porchColGeo, whiteWoodMat, hm, 0.2, 2.2, 8.6);
+
       const porchGlow = makeGlowSprite(0xfef08a, 3.2, 0.65);
-      porchGlow.position.set(-2.4, 3.7, 7.1);
+      tmpPos.set(-2.4, 3.7, 7.1).applyMatrix4(hm);
+      porchGlow.position.copy(tmpPos);
+      group.add(porchGlow);
 
-      const garage = new THREE.Mesh(garageGeo, garageMat);
-      garage.position.set(4.1, 2.0, 6.32);
-      const driveway = new THREE.Mesh(driveGeo, drivewayMat);
-      driveway.position.set(4.1, 0.08, 12.0);
-
-      hGroup.add(body, roof, chimney, door, porchRoof, pc1, pc2, porchGlow, garage, driveway);
+      batch.addLocal(garageGeo, garageMat, hm, 4.1, 2.0, 6.32);
+      batch.addLocal(driveGeo, drivewayMat, hm, 4.1, 0.08, 12.0);
 
       // Upstairs & downstairs shuttered 4-pane windows
       for (const [wx, wy] of [[-4.8, 7.2], [0, 7.2], [4.8, 7.2], [-5.2, 2.8]]) {
-        const w = new THREE.Mesh(winGeo, winMat);
-        w.position.set(wx, wy, 6.32);
-        hGroup.add(w);
+        batch.addLocal(winGeo, winMat, hm, wx, wy, 6.32);
       }
 
-      // Mailbox at curb edge of driveway
-      const mb = new THREE.Group();
-      mb.position.set(1.0, 0, 14.5);
-      const mp = new THREE.Mesh(mbPostGeo, woodPostMat);
-      mp.position.y = 1.05;
-      const mbox = new THREE.Mesh(mbBoxGeo, mbBoxMat);
-      mbox.position.y = 2.15;
-      const mflag = new THREE.Mesh(mbFlagGeo, mbRedMat);
-      mflag.position.set(0.32, 2.38, 0.1);
-      mb.add(mp, mbox, mflag);
-      hGroup.add(mb);
+      // Mailbox at curb edge of driveway (local offset 1.0, 0, 14.5)
+      batch.addLocal(mbPostGeo, woodPostMat, hm, 1.0, 1.05, 14.5);
+      batch.addLocal(mbBoxGeo, mbBoxMat, hm, 1.0, 2.15, 14.5);
+      batch.addLocal(mbFlagGeo, mbRedMat, hm, 1.32, 2.38, 14.6);
 
       // Occasional front-yard pink flamingo!
       if (houseCount % 2 === 0) {
-        const flm = makeFlamingo();
-        flm.position.set(-5.2, 0.1, 11.2);
-        flm.rotation.y = (houseCount % 5) * 0.7;
-        hGroup.add(flm);
+        addFlamingoToBatch(hm, -5.2, 0.1, 11.2, (houseCount % 5) * 0.7, 1);
       }
 
-      group.add(hGroup);
       houseCount++;
     }
   }
@@ -336,39 +319,29 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
     const lpPos = f.position.clone().addScaledVector(f.right, side * (f.halfWidth + 4.4));
     const nearBylaw = bylawPositions.some((bp) => bp.distanceTo(lpPos) < 18);
     if (!nearBylaw) {
-      const lp = new THREE.Group();
-      lp.position.set(lpPos.x, lpPos.y, lpPos.z);
-      const pole = new THREE.Mesh(lampPoleGeo, lampPostMat);
-      pole.position.y = 3.2;
-      const globe = new THREE.Mesh(lampGlobeGeo, lampGlobeMat);
-      globe.position.y = 6.7;
+      batch.addWorld(lampPoleGeo, lampPostMat, lpPos.x, lpPos.y + 3.2, lpPos.z);
+      batch.addWorld(lampGlobeGeo, lampGlobeMat, lpPos.x, lpPos.y + 6.7, lpPos.z);
       const halo = makeGlowSprite(0xfef3c7, 5.2, 0.45);
-      halo.position.y = 6.7;
-      lp.add(pole, globe, halo);
-      group.add(lp);
+      halo.position.set(lpPos.x, lpPos.y + 6.7, lpPos.z);
+      group.add(halo);
     }
 
     // Shade tree on the opposite yard
     const trPos = f.position.clone().addScaledVector(f.right, -side * (f.halfWidth + 16.5));
     const proj = spline.project(trPos);
     if (Math.abs(proj.lateral) >= proj.frame.halfWidth + 10) {
-      const tree = new THREE.Group();
-      tree.position.set(trPos.x, trPos.y - 0.3, trPos.z);
-      const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
-      trunk.position.y = 2.6;
-      const tMat = treeMats[(i / 16) % treeMats.length | 0];
-      const c1 = new THREE.Mesh(canopyGeo, tMat);
-      c1.position.set(0, 7.2, 0);
-      const c2 = new THREE.Mesh(canopyGeo, tMat);
-      c2.position.set(2.0, 5.8, 1.2);
-      c2.scale.setScalar(0.72);
-      const c3 = new THREE.Mesh(canopyGeo, tMat);
-      c3.position.set(-1.9, 6.0, -1.1);
-      c3.scale.setScalar(0.75);
-      tree.add(trunk, c1, c2, c3);
-      group.add(tree);
+      const tx = trPos.x;
+      const ty = trPos.y - 0.3;
+      const tz = trPos.z;
+      const tCol = treeColors[(i / 16) % treeColors.length | 0];
+      batch.addWorld(treeTrunkGeo, treeTrunkMat, tx, ty + 2.6, tz);
+      batch.addWorld(canopyGeo, treeLeafMat, tx, ty + 7.2, tz, 0, 0, 0, 1, 1, 1, tCol);
+      batch.addWorld(canopyGeo, treeLeafMat, tx + 2.0, ty + 5.8, tz + 1.2, 0, 0, 0, 0.72, 0.72, 0.72, tCol);
+      batch.addWorld(canopyGeo, treeLeafMat, tx - 1.9, ty + 6.0, tz - 1.1, 0, 0, 0, 0.75, 0.75, 0.75, tCol);
     }
   }
+
+  batch.flush(group, disposables);
 
   // Floating Neighborhood Party Balloons drifting over the cul-de-sac sky!
   const balGeo = new THREE.SphereGeometry(2.8, 12, 10);

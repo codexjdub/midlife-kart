@@ -218,6 +218,13 @@ export class ItemManager {
     return this.projectiles.map((p) => p.position);
   }
 
+  public fillHazardPositions(out: THREE.Vector3[]): void {
+    out.length = 0;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      out.push(this.projectiles[i].position);
+    }
+  }
+
   public getIncomingThreat(playerKart: Kart): 'blue' | 'red' | null {
     for (const p of this.projectiles) {
       if (p.type === 'blue_shell' && playerKart.rank === 1) {
