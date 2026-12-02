@@ -172,10 +172,10 @@ export class SpotlightStudio {
     this.backdropMat.needsUpdate = true;
     this.rimRingMat.color.set(racer.color);
 
-    // Adjust camera framing slightly for Barb's tall perm / Debra's afro
-    const distScale = racer.id === 'barb' ? 1.08 : 1.0;
-    this.camera.position.set(0, 2.52 * distScale, 6.45 * distScale);
-    this.camera.lookAt(0, 1.32, 0);
+    // Adjust camera framing cleanly for Barb's tall perm / Debra's afro with crisp headroom
+    const distScale = racer.id === 'barb' || racer.id === 'debra' ? 1.18 : 1.07;
+    this.camera.position.set(0, 2.58 * distScale, 6.55 * distScale);
+    this.camera.lookAt(0, 1.44, 0);
   }
 
   /**

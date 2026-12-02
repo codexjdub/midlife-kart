@@ -272,7 +272,7 @@ export class Menus {
             <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
           </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
-          <p class="game-subtitle">AAA Overdrive Arcade Kart Racer • 8 Middle-Aged Legends • Live Lap-3 Mutations &amp; Chaos Cup!</p>
+          <p class="game-subtitle">AAA Overdrive Arcade Kart Racer • 8 Middle&#8209;Aged Legends • Live Lap&#8209;3 Mutations &amp; Chaos Cup!</p>
 
           <div class="cc-selector cc-4" role="group" aria-label="Engine Class">
             ${([50, 100, 150, 200] as const)
@@ -648,11 +648,11 @@ export class Menus {
                     <h3>${t.name}</h3>
                     <p>${t.subtitle}</p>
                     <div class="track-meta">
-                      <span>${t.cupName} • ${t.laps} Laps</span>
-                      <span>${
+                      <span>${t.cupName.replace(' Legends', '')} • ${t.laps} Laps</span>
+                      <span class="track-best-meta">${
                         this.mode === 'time_trial'
                           ? `Record: ${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
-                          : `Best Lap: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
+                          : `Best: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
                       }</span>
                     </div>
                   </div>
@@ -734,7 +734,7 @@ export class Menus {
           <div class="results-place results-place-compact">${
             params.mode === 'time_trial'
               ? '⏱ TIME TRIAL'
-              : `#${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()}`
+              : `${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()}`
           }</div>
           <div class="results-header-copy">
             <h2>${params.track.name}</h2>

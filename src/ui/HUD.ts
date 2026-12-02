@@ -46,6 +46,7 @@ export class HUD {
   private readonly itemUsesEl: HTMLElement;
   private readonly secondaryBoxEl: HTMLElement;
   private readonly secondaryIconEl: HTMLElement;
+  private readonly secondaryLabelEl: HTMLElement;
   private readonly secondaryUsesEl: HTMLElement;
   private readonly coPilotAvatarEl: HTMLImageElement;
   private readonly chaosPillEl: HTMLElement;
@@ -83,7 +84,9 @@ export class HUD {
   private readonly playerAvatarEl: HTMLImageElement;
   private readonly touchControlsEl: HTMLElement;
   private readonly touchSwapBtnEl: HTMLElement;
+  private readonly controlsStripEl: HTMLElement;
   private readonly callbacks: HudCallbacks;
+  private cachedCtrlKey = '';
 
   private lastSpline: TrackSpline | null = null;
   private readonly minimapBaseCanvas: HTMLCanvasElement;
@@ -172,7 +175,7 @@ export class HUD {
               <span class="item-icon" id="hud-sec-icon"></span>
               <span class="item-uses hidden" id="hud-sec-uses">×3</span>
             </div>
-            <div class="item-caption">SWAP [TAB]</div>
+            <div class="item-caption" id="hud-sec-label">SWAP [TAB]</div>
           </div>
         </div>
         <div class="player-pill">
@@ -218,13 +221,13 @@ export class HUD {
         <canvas id="hud-minimap" width="176" height="176"></canvas>
       </div>
 
-      <div class="hud-controls-strip">
-        <span><kbd>WASD</kbd> Drive / <kbd>S</kbd> Glide Up</span>
-        <span><kbd>Space</kbd> Drift &amp; Trick</span>
-        <span><kbd>E</kbd> Item (Hold Shield)</span>
-        <span><kbd>Q</kbd> Ultimate</span>
-        <span><kbd>Tab</kbd> Tandem Swap</span>
-        <span><kbd>R</kbd> Rear View</span>
+      <div class="hud-controls-strip" id="hud-controls-strip">
+        <span><kbd>WASD</kbd> Drive</span>
+        <span><kbd>Space</kbd> Drift</span>
+        <span><kbd>E</kbd> Item</span>
+        <span><kbd>Q</kbd> Ult</span>
+        <span id="hud-ctrl-swap" class="hidden"><kbd>Tab</kbd> Swap</span>
+        <span><kbd>R</kbd> Rear</span>
       </div>
 
       <div class="hud-bottom-right">
@@ -291,6 +294,7 @@ export class HUD {
     this.itemUsesEl = this.root.querySelector('#hud-item-uses')!;
     this.secondaryBoxEl = this.root.querySelector('#hud-item-secondary')!;
     this.secondaryIconEl = this.root.querySelector('#hud-sec-icon')!;
+    this.secondaryLabelEl = this.root.querySelector('#hud-sec-label')!;
     this.secondaryUsesEl = this.root.querySelector('#hud-sec-uses')!;
     this.coPilotAvatarEl = this.root.querySelector('#hud-copilot-avatar') as HTMLImageElement;
     this.chaosPillEl = this.root.querySelector('#hud-chaos-pill')!;
@@ -328,6 +332,7 @@ export class HUD {
     this.playerAvatarEl = this.root.querySelector('#hud-player-avatar') as HTMLImageElement;
     this.touchControlsEl = this.root.querySelector('#hud-touch-controls')!;
     this.touchSwapBtnEl = this.root.querySelector('#touch-swap')!;
+    this.controlsStripEl = this.root.querySelector('#hud-controls-strip')!;
 
     const blurClick = (fn: () => void) => (e: Event) => {
       (e.currentTarget as HTMLElement | null)?.blur();
@@ -552,6 +557,29 @@ export class HUD {
       this.secondaryBoxEl.classList.toggle('hidden', !hasCoPilot);
       this.touchSwapBtnEl.classList.toggle('hidden', !hasCoPilot);
     }
+    const ctrlKey = `${snap.gamepadConnected ? 'gp' : 'kb'}:${hasCoPilot ? 1 : 0}`;
+    if (ctrlKey !== this.cachedCtrlKey) {
+      this.cachedCtrlKey = ctrlKey;
+      if (snap.gamepadConnected) {
+        this.secondaryLabelEl.textContent = 'SWAP [X]';
+        this.controlsStripEl.innerHTML =
+          `<span><kbd>A/RT</kbd> Gas</span>` +
+          `<span><kbd>RB</kbd> Drift</span>` +
+          `<span><kbd>LB</kbd> Item</span>` +
+          `<span><kbd>Y</kbd> Ult</span>` +
+          (hasCoPilot ? `<span><kbd>X</kbd> Swap</span>` : '') +
+          `<span><kbd>Start</kbd> Pause</span>`;
+      } else {
+        this.secondaryLabelEl.textContent = 'SWAP [TAB]';
+        this.controlsStripEl.innerHTML =
+          `<span><kbd>WASD</kbd> Drive</span>` +
+          `<span><kbd>Space</kbd> Drift</span>` +
+          `<span><kbd>E</kbd> Item</span>` +
+          `<span><kbd>Q</kbd> Ult</span>` +
+          (hasCoPilot ? `<span><kbd>Tab</kbd> Swap</span>` : '') +
+          `<span><kbd>R</kbd> Rear</span>`;
+      }
+    }
     if (p.coPilot) {
       if (this.coPilotAvatarEl.getAttribute('src') !== p.coPilot.portrait) {
         this.coPilotAvatarEl.src = p.coPilot.portrait;
@@ -635,7 +663,8 @@ export class HUD {
         const pct = Math.round(p.crisisMeter);
         const wStr = `${pct}%`;
         const bgStr = pct >= 100 ? ultMeta.color : '';
-        const lbl = pct >= 100 ? `⚡ [Q] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
+        const ultKey = snap.gamepadConnected ? 'Y' : 'Q';
+        const lbl = pct >= 100 ? `⚡ [${ultKey}] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
         if (wStr !== this.cachedCrisisWidth) {
           this.cachedCrisisWidth = wStr;
           this.crisisFillEl.style.width = wStr;
@@ -832,14 +861,15 @@ export class HUD {
           this.itemUsesEl.classList.add('hidden');
         }
       }
+      const itemKey = snap.gamepadConnected ? 'LB' : 'E';
       const lbl =
         p.goldenMushroomTimer > 0
-          ? `MASH [E] ${p.goldenMushroomTimer.toFixed(1)}s`
+          ? `MASH [${itemKey}] ${p.goldenMushroomTimer.toFixed(1)}s`
           : p.isTrailing
             ? '🛡 SHIELDING'
             : meta.canTrail
               ? `${meta.shortName} (HOLD)`
-              : `${meta.shortName} [E]`;
+              : `${meta.shortName} [${itemKey}]`;
       if (lbl !== this.cachedItemLabel) {
         this.cachedItemLabel = lbl;
         this.itemLabelEl.textContent = lbl;

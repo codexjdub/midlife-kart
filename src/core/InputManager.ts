@@ -29,6 +29,12 @@ export class InputManager {
   private lastGamepadDrift = false;
   private lastGamepadUlt = false;
   private lastGamepadSwap = false;
+  private lastGamepadPause = false;
+  private gamepadConnected = false;
+  private lastMenuDir = '';
+  private lastMenuRepeatMs = 0;
+  private lastMenuConfirm = false;
+  private lastMenuBack = false;
 
   // Mobile / touch overlay input state
   private touchSteer = 0;
@@ -41,6 +47,88 @@ export class InputManager {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+  }
+
+  private getActiveGamepad(): Gamepad | null {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (p && p.connected) {
+        this.gamepadConnected = true;
+        return p;
+      }
+    }
+    this.gamepadConnected = false;
+    return null;
+  }
+
+  public isGamepadConnected(): boolean {
+    return this.gamepadConnected;
+  }
+
+  public rumble(strong = 0.45, weak = 0.3, durationMs = 140) {
+    const pad = this.getActiveGamepad();
+    if (!pad) return;
+    const act = (pad as Gamepad & {
+      vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> };
+    }).vibrationActuator;
+    if (act && typeof act.playEffect === 'function') {
+      act
+        .playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: durationMs,
+          strongMagnitude: Math.max(0, Math.min(1, strong)),
+          weakMagnitude: Math.max(0, Math.min(1, weak)),
+        })
+        .catch(() => {});
+    }
+  }
+
+  /** Polls Start/Options pause button even when paused (so Start also resumes!). */
+  public pollPausePressed(): boolean {
+    const pad = this.getActiveGamepad();
+    const pressed = Boolean(pad?.buttons[9]?.pressed);
+    const edge = pressed && !this.lastGamepadPause;
+    this.lastGamepadPause = pressed;
+    return edge;
+  }
+
+  /** Polls D-pad / Left Stick + A/B for menu navigation when menus or pause modal are open. */
+  public pollMenuNav(): { dir: 'up' | 'down' | 'left' | 'right' | null; confirm: boolean; back: boolean } {
+    const pad = this.getActiveGamepad();
+    if (!pad) {
+      this.lastMenuDir = '';
+      this.lastMenuConfirm = false;
+      this.lastMenuBack = false;
+      return { dir: null, confirm: false, back: false };
+    }
+
+    const axX = pad.axes[0] ?? 0;
+    const axY = pad.axes[1] ?? 0;
+    let rawDir: 'up' | 'down' | 'left' | 'right' | '' = '';
+    if (pad.buttons[12]?.pressed || axY < -0.55) rawDir = 'up';
+    else if (pad.buttons[13]?.pressed || axY > 0.55) rawDir = 'down';
+    else if (pad.buttons[14]?.pressed || axX < -0.55) rawDir = 'left';
+    else if (pad.buttons[15]?.pressed || axX > 0.55) rawDir = 'right';
+
+    const now = performance.now();
+    let dir: 'up' | 'down' | 'left' | 'right' | null = null;
+    if (rawDir) {
+      if (rawDir !== this.lastMenuDir || now - this.lastMenuRepeatMs > 230) {
+        dir = rawDir;
+        this.lastMenuRepeatMs = now;
+      }
+    }
+    this.lastMenuDir = rawDir;
+
+    const aBtn = Boolean(pad.buttons[0]?.pressed);
+    const bBtn = Boolean(pad.buttons[1]?.pressed);
+    const confirm = aBtn && !this.lastMenuConfirm;
+    const back = bBtn && !this.lastMenuBack;
+    this.lastMenuConfirm = aBtn;
+    this.lastMenuBack = bBtn;
+
+    return { dir, confirm, back };
   }
 
   public setTouchState(partial: {
@@ -144,14 +232,18 @@ export class InputManager {
     this.ultimateQueued = false;
     this.swapSeatQueued = false;
 
-    // Gamepad support
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = pads[0];
+    // Gamepad support (auto-detects first active slot + D-pad steering & glider pitch)
+    const pad = this.getActiveGamepad();
     if (pad) {
       if (pad.buttons[0]?.pressed || (pad.buttons[7]?.value ?? 0) > 0.25) accelerate = true;
       if (pad.buttons[1]?.pressed || (pad.buttons[6]?.value ?? 0) > 0.25) brake = true;
       if (Math.abs(pad.axes[0] ?? 0) > 0.15) steer = -(pad.axes[0] ?? 0);
+      if (pad.buttons[14]?.pressed) steer = 1;
+      if (pad.buttons[15]?.pressed) steer = -1;
       if (Math.abs(pad.axes[1] ?? 0) > 0.2) pitchInput = pad.axes[1] ?? 0; // Pull stick back (+) = climb, forward (-) = dive
+      if (pad.buttons[13]?.pressed) pitchInput = 1;
+      if (pad.buttons[12]?.pressed) pitchInput = -1;
+
       const padDrift = Boolean(pad.buttons[5]?.pressed);
       if (padDrift && !this.lastGamepadDrift) driftPressed = true;
       if (padDrift) drift = true;

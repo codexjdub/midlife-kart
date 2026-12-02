@@ -94,6 +94,7 @@ export interface RaceSnapshot {
   photoFinishFlash: number;
   photoFinishActive: boolean;
   allowUltimates: boolean;
+  gamepadConnected?: boolean;
 }
 
 const GP_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -1355,11 +1356,13 @@ export class GameEngine {
           if (kart.isPlayer) {
             if (ev === 'boost') {
               this.audio.playBoost();
+              this.input.rumble(0.22, 0.4, 120);
               this.particles.burst(kart.position, 0x38bdf8, 10, 9, 0.9);
             } else if (ev === 'hop') {
               this.audio.playHop();
             } else if (ev === 'seat_swap') {
               this.audio.playSeatSwap();
+              this.input.rumble(0.18, 0.32, 95);
               this.particles.burst(kart.position, 0xfacc15, 10, 8, 0.75);
               this.showAnnouncement(`SWAP: ${kart.racer.name.toUpperCase()} DRIVING!`, 1.15);
               this.onBroadcast?.({
@@ -1370,10 +1373,12 @@ export class GameEngine {
               });
             } else if (ev === 'glide_open') {
               this.audio.playGliderOpen();
+              this.input.rumble(0.15, 0.35, 130);
               this.particles.burst(kart.position, 0x38bdf8, 14, 12, 0.95);
               this.showAnnouncement('✈️ GLIDER DEPLOYED!', 1.15);
             } else if (ev === 'sky_ring') {
               this.audio.playSkyRing();
+              this.input.rumble(0.28, 0.55, 150);
               this.particles.burst(kart.position, 0xfacc15, 18, 14, 1.1);
               this.showAnnouncement('✨ SKY RING BOOST!!', 1.25);
               this.onBroadcast?.({
@@ -1384,11 +1389,13 @@ export class GameEngine {
               });
             } else if (ev === 'geyser_launch') {
               this.audio.playGliderOpen();
+              this.input.rumble(0.35, 0.5, 160);
               this.particles.burst(kart.position, 0x38bdf8, 22, 16, 1.2);
               this.showAnnouncement('💦 SPRINKLER GEYSER LAUNCH!', 1.35);
             } else if (ev.startsWith('mutation_hit:')) {
               const hazardName = ev.slice('mutation_hit:'.length);
               this.audio.playHit();
+              this.input.rumble(0.85, 0.65, 240);
               this.chaseCam.addShake(1.05, 0.42);
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.052);
               this.showAnnouncement(`WRECKED BY ${hazardName.toUpperCase()}!`, 1.45);
@@ -1400,19 +1407,24 @@ export class GameEngine {
               });
             } else if (ev === 'trick') {
               this.audio.playTrick(kart.racer.voicePitch);
+              this.input.rumble(0.2, 0.45, 110);
               this.particles.burst(kart.position, 0xfacc15, 14, 12, 1.0);
               this.showAnnouncement('TRICK BOOST!!', 1.1);
             } else if (ev === 'slipstream') {
               this.audio.playSlipstream();
+              this.input.rumble(0.22, 0.42, 125);
               this.particles.burst(kart.position, 0xe0f2fe, 12, 10, 0.9);
               this.showAnnouncement('SLIPSTREAM BOOST!', 1.2);
             } else if (ev === 'drift_tier_1') {
               this.audio.playDriftTier(1);
+              this.input.rumble(0.14, 0.25, 80);
             } else if (ev === 'drift_tier_2') {
               this.audio.playDriftTier(2);
+              this.input.rumble(0.24, 0.4, 110);
               this.showAnnouncement('SUPER MINI-TURBO!', 0.95);
             } else if (ev === 'drift_tier_3') {
               this.audio.playDriftTier(3);
+              this.input.rumble(0.38, 0.6, 150);
               this.audio.playCharacterBark(kart.racer.voicePitch, 'cheer');
               this.showAnnouncement('ULTRA MINI-TURBO!!', 1.15);
             } else if (ev === 'coin') {
@@ -1420,6 +1432,7 @@ export class GameEngine {
               this.particles.burst(kart.position, 0xfacc15, 6, 8, 0.7);
             } else if (ev === 'hit') {
               this.audio.playHit();
+              this.input.rumble(0.75, 0.55, 210);
               this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
               this.chaseCam.addShake(0.85, 0.35);
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.05);
@@ -1431,6 +1444,7 @@ export class GameEngine {
               this.particles.burst(kart.position, 0x7dd3fc, 14, 10, 0.85);
             } else if (ev === 'squish') {
               this.audio.playSquish();
+              this.input.rumble(0.95, 0.75, 280);
               this.audio.playCharacterBark(kart.racer.voicePitch, 'hit');
               this.chaseCam.addShake(1.1, 0.45);
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
@@ -2051,6 +2065,7 @@ export class GameEngine {
       photoFinishFlash: this.photoFinishFlash,
       photoFinishActive: this.photoFinishTimer > 0,
       allowUltimates: !this.isTimeTrial,
+      gamepadConnected: this.input.isGamepadConnected(),
     });
   }
 

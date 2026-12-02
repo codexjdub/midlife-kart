@@ -31,10 +31,10 @@ export class ChaseCamera {
   }
 
   public snapPodium(center: THREE.Vector3) {
-    const dist = 10.6;
-    this.currentPos.set(center.x, center.y + 3.9, center.z + dist);
-    this.currentLook.set(center.x, center.y + 2.45, center.z);
-    this.camera.fov = 52;
+    const dist = 14.2;
+    this.currentPos.set(center.x, center.y + 4.7, center.z + dist);
+    this.currentLook.set(center.x, center.y + 3.35, center.z);
+    this.camera.fov = 50;
     this.camera.updateProjectionMatrix();
     this.camera.up.set(0, 1, 0);
     this.camera.position.copy(this.currentPos);
@@ -43,18 +43,18 @@ export class ChaseCamera {
   }
 
   public updatePodium(dt: number, center: THREE.Vector3, time: number) {
-    const a = Math.sin(time * 0.45) * 0.44;
-    const dist = 10.6;
+    const a = Math.sin(time * 0.45) * 0.42;
+    const dist = 14.2;
     this.desiredPosTmp.set(
       center.x + Math.sin(a) * dist,
-      center.y + 3.95 + Math.sin(time * 0.85) * 0.28,
+      center.y + 4.7 + Math.sin(time * 0.85) * 0.22,
       center.z + Math.cos(a) * dist,
     );
-    this.desiredLookTmp.set(center.x, center.y + 2.45, center.z);
+    this.desiredLookTmp.set(center.x, center.y + 3.35, center.z);
     this.currentPos.lerp(this.desiredPosTmp, Math.min(1, dt * 4.5));
     this.currentLook.lerp(this.desiredLookTmp, Math.min(1, dt * 5.5));
-    if (Math.abs(this.camera.fov - 52) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 52, Math.min(1, dt * 5));
+    if (Math.abs(this.camera.fov - 50) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 50, Math.min(1, dt * 5));
       this.camera.updateProjectionMatrix();
     }
     this.camera.up.set(0, 1, 0);

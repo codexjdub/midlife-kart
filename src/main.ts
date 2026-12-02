@@ -262,6 +262,98 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// Console-grade controller navigation across Title, Driver Select, Course Select, Settings, Pause & Results!
+let gpFocusedEl: HTMLElement | null = null;
+const clearGpFocus = () => {
+  if (gpFocusedEl) {
+    gpFocusedEl.classList.remove('gp-focus');
+    gpFocusedEl = null;
+  }
+};
+window.addEventListener('pointerdown', clearGpFocus, { passive: true });
+
+function getVisibleMenuButtons(): HTMLElement[] {
+  const settingsModal = document.querySelector('.settings-modal:not(.hidden)');
+  const pauseModal = document.querySelector('#hud-pause-modal:not(.hidden)');
+  const menusLayer = document.getElementById('menus-layer');
+  const scope =
+    settingsModal ??
+    pauseModal ??
+    (menusLayer && !menusLayer.classList.contains('hidden') ? menusLayer : null);
+  if (!scope) return [];
+  const all = Array.from(scope.querySelectorAll<HTMLElement>('button, input[type="range"], input[type="checkbox"]'));
+  return all.filter((el) => {
+    if ((el as HTMLButtonElement).disabled) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && !el.closest('.hidden');
+  });
+}
+
+function stepControllerMenus() {
+  if (!document.hidden) {
+    // Start / Options button toggles pause mid-race (also refreshes gamepadConnected with zero DOM work)
+    const pausePressed = engine.input.pollPausePressed();
+    if (pausePressed) {
+      if (menus.isSettingsOpen()) {
+        menus.closeSettingsModal();
+      } else if (engine.getPhase() === 'RACING' || engine.getPhase() === 'COUNTDOWN') {
+        engine.audio.playUiClick();
+        const next = !engine.isPaused();
+        engine.setPaused(next);
+        hud.setPausedUI(next);
+        if (!next) clearGpFocus();
+      }
+    }
+
+    if (engine.input.isGamepadConnected()) {
+      const targets = getVisibleMenuButtons();
+      if (targets.length > 0) {
+        const nav = engine.input.pollMenuNav();
+        if (nav.back) {
+          if (menus.isSettingsOpen()) {
+            menus.closeSettingsModal();
+          } else if (engine.isPaused()) {
+            engine.audio.playUiClick();
+            engine.setPaused(false);
+            hud.setPausedUI(false);
+            clearGpFocus();
+          } else {
+            const backBtn = targets.find((el) => el.id.includes('back') || el.id.includes('close') || el.id.includes('menu'));
+            if (backBtn) backBtn.click();
+          }
+        } else if (nav.dir) {
+          let idx = gpFocusedEl ? targets.indexOf(gpFocusedEl) : -1;
+          if (idx === -1) {
+            idx = targets.findIndex((el) => el.classList.contains('selected') || el.classList.contains('active'));
+            if (idx === -1) idx = 0;
+          } else if (nav.dir === 'right' || nav.dir === 'down') {
+            idx = (idx + 1) % targets.length;
+          } else {
+            idx = (idx - 1 + targets.length) % targets.length;
+          }
+          clearGpFocus();
+          gpFocusedEl = targets[idx];
+          gpFocusedEl.classList.add('gp-focus');
+          gpFocusedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          engine.audio.playUiClick();
+        } else if (nav.confirm) {
+          if (!gpFocusedEl || !targets.includes(gpFocusedEl)) {
+            gpFocusedEl =
+              targets.find((el) => el.classList.contains('btn-primary')) ?? targets[0];
+          }
+          gpFocusedEl?.click();
+        }
+      } else if (gpFocusedEl) {
+        clearGpFocus();
+      }
+    } else if (gpFocusedEl) {
+      clearGpFocus();
+    }
+  }
+  requestAnimationFrame(stepControllerMenus);
+}
+requestAnimationFrame(stepControllerMenus);
+
 // Dev & verification hooks (enabled in dev builds or when ?debug=1 is present)
 const isDevBuild = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
 const enableDebugHooks = isDevBuild || new URLSearchParams(window.location.search).has('debug');

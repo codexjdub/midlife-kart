@@ -27,7 +27,7 @@ export class BroadcastChyron {
     this.el.className = 'broadcast-chyron hidden';
     this.el.id = 'hud-broadcast-chyron';
     this.el.innerHTML = `
-      <span class="chyron-live-dot">● LIVE</span>
+      <span class="chyron-live-dot" aria-hidden="true">●</span>
       <span class="chyron-tag" id="chyron-tag">MIDLIFE SPORTS</span>
       <span class="chyron-text" id="chyron-text"></span>
     `;

@@ -1023,18 +1023,19 @@ button:active {
 
 .hud-controls-strip {
   position: absolute;
-  bottom: 16px;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  gap: 14px;
-  background: rgba(15, 23, 42, 0.65);
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.7);
   color: #f8fafc;
-  padding: 7px 16px;
+  padding: 5px 13px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+  z-index: 12;
 }
 
 .hud-controls-strip kbd {
@@ -1163,6 +1164,7 @@ button:active {
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 30;
 }
 
 .pause-card {
@@ -2175,6 +2177,41 @@ button:active {
 
 .track-grid-6 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.track-grid-6 .track-thumb-wrap {
+  max-height: 112px;
+}
+
+.track-grid-6 .track-card-body {
+  padding: 10px 13px 11px;
+}
+
+.track-grid-6 .track-card h3 {
+  font-size: 17px;
+  margin-bottom: 3px;
+}
+
+.track-grid-6 .track-card p {
+  font-size: 12.5px;
+  margin-bottom: 8px;
+  line-height: 1.32;
+}
+
+.track-grid-6 .track-meta {
+  font-size: 11.5px;
+  gap: 8px;
+  align-items: center;
+}
+
+.track-meta span {
+  white-space: nowrap;
+}
+
+.track-best-meta {
+  color: var(--ink-muted);
 }
 
 .track-grid-6 .track-card:last-child:nth-child(odd) {
@@ -2184,6 +2221,13 @@ button:active {
 
 .track-grid-6 .track-card:last-child:nth-child(odd) .track-thumb-wrap {
   width: 100%;
+}
+
+/* Controller focus highlight across menus & pause modal */
+.gp-focus {
+  outline: 4px solid #facc15 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.32) !important;
 }
 
 /* HUD v4.0 Elements */
@@ -2296,23 +2340,23 @@ button:active {
 /* Live Broadcast Sports Chyron */
 .broadcast-chyron {
   position: absolute;
-  bottom: 44px;
+  bottom: 50px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(640px, 72vw);
-  padding: 6px 14px 6px 10px;
+  max-width: min(560px, calc(100vw - 440px));
+  padding: 5px 13px 5px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
+  background: rgba(15, 23, 42, 0.9);
   border: 2px solid var(--chyron-accent, #38bdf8);
   color: #f8fafc;
   font-size: 12px;
   font-weight: 800;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.45);
   pointer-events: none;
-  z-index: 16;
+  z-index: 14;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2320,9 +2364,15 @@ button:active {
 
 .chyron-live-dot {
   color: #ef4444;
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  line-height: 1;
+  animation: chyronDotPulse 1.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes chyronDotPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .chyron-tag {
@@ -2341,8 +2391,14 @@ button:active {
   text-overflow: ellipsis;
 }
 
+@keyframes chyronPop {
+  0% { transform: translateX(-50%) scale(0.86) translateY(8px); opacity: 0; }
+  55% { transform: translateX(-50%) scale(1.04) translateY(-1px); opacity: 1; }
+  100% { transform: translateX(-50%) scale(1.0) translateY(0); opacity: 1; }
+}
+
 .broadcast-chyron.chyron-pop {
-  animation: annPunchPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: chyronPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Results Polaroid Snapshot Card */
