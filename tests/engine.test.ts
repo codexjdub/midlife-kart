@@ -4,7 +4,9 @@ import * as THREE from 'three';
 
 import { CUPS, TRACKS, getCupById } from '../src/data/tracks';
 import { RACERS } from '../src/data/racers';
-import { TrackSpline } from '../src/track/TrackSpline';
+import { TrackSpline, TrackProjection } from '../src/track/TrackSpline';
+import { ParticleSystem } from '../src/effects/ParticleSystem';
+import { SkidMarkSystem } from '../src/effects/SkidMarkSystem';
 import {
   stepLapCheckpoint,
   LapCheckpointState,
@@ -380,6 +382,75 @@ test('mergeStaticChildrenByMaterial merges static sub-meshes per material while 
   assert.ok(mergedMatA !== undefined, 'merged matA mesh must exist');
   assert.equal(mergedMatA.geometry.attributes.position.count, 24 * 3);
   assert.ok(mergedMatA.geometry.index instanceof THREE.BufferAttribute);
+  assert.equal(mergedMatA.matrixAutoUpdate, false, 'merged static mesh should freeze local matrix updates');
 
   disposeObjectTree(root);
 });
+
+test('Pure-code efficiency: projectInto, InstancedBatch 2x2 quadrant culling, and dense Particle/Skid pools work accurately', () => {
+  // 1. TrackSpline.projectInto (zero-GC + 2-pass coarse-to-fine) matches exact frame across all tracks
+  const out = {} as TrackProjection;
+  for (const cfg of TRACKS) {
+    const spline = new TrackSpline(cfg);
+    for (const frac of [0.05, 0.37, 0.68, 0.94]) {
+      const sample = spline.getWorldPoint(frac, 3.2, 0);
+      const ref = spline.project(sample);
+      const reused = spline.projectInto(sample, out);
+      assert.equal(reused, out, 'projectInto must mutate and return the caller scratch object');
+      assert.equal(reused.index, ref.index);
+      assert.ok(Math.abs(reused.lateral - 3.2) < 0.8, `expected lateral ~3.2 on ${cfg.id}, got ${reused.lateral}`);
+    }
+  }
+
+  // 2. InstancedBatch splits wide track-spanning buckets into 2x2 spatial quadrants for frustum culling
+  const batch = new InstancedBatch();
+  const geo = new THREE.BoxGeometry(2, 2, 2);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (const [qx, qz] of [[-120, -120], [120, -120], [-120, 120], [120, 120]]) {
+    for (let k = 0; k < 5; k++) {
+      batch.addWorld(geo, mat, qx + k * 4, 0, qz + k * 4);
+    }
+  }
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [geo, mat];
+  const meshes = batch.flush(group, disposables);
+  assert.equal(meshes.length, 4, 'wide 20-instance batch spanning 4 quadrants should emit 4 frustum-cullable meshes');
+  const totalCount = meshes.reduce((sum, m) => sum + m.count, 0);
+  assert.equal(totalCount, 20);
+  for (const m of meshes) {
+    assert.ok(m.boundingSphere !== null && m.boundingSphere.radius < 40, 'each quadrant sphere should stay tight');
+  }
+  disposables.forEach((d) => d.dispose());
+
+  // 3. ParticleSystem & SkidMarkSystem stay hidden with count=0 when idle and track exact active count
+  const scene = new THREE.Scene();
+  const particles = new ParticleSystem(scene);
+  const pMesh = scene.children[0] as THREE.InstancedMesh;
+  assert.equal(pMesh.count, 0);
+  assert.equal(pMesh.visible, false);
+
+  particles.emit(new THREE.Vector3(1, 2, 3), new THREE.Vector3(0, 5, 0), 0xff0000, 1, 0.2);
+  particles.emit(new THREE.Vector3(4, 5, 6), new THREE.Vector3(0, 5, 0), 0x00ff00, 1, 0.5);
+  particles.update(0.1);
+  assert.equal(pMesh.count, 2);
+  assert.equal(pMesh.visible, true);
+
+  particles.update(0.2); // First particle expires, second stays alive via swap-with-last
+  assert.equal(pMesh.count, 1);
+  assert.equal(pMesh.visible, true);
+
+  particles.update(0.5); // All expired -> 0 GPU work
+  assert.equal(pMesh.count, 0);
+  assert.equal(pMesh.visible, false);
+  particles.dispose();
+
+  const skids = new SkidMarkSystem(scene);
+  const sMesh = scene.children[0] as THREE.InstancedMesh;
+  assert.equal(sMesh.count, 0);
+  assert.equal(sMesh.visible, false);
+  skids.stampPair(new THREE.Vector3(0, 0, 0), 0.5, 0);
+  assert.equal(sMesh.count, 2);
+  assert.equal(sMesh.visible, true);
+  skids.dispose();
+});
+

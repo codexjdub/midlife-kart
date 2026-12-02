@@ -193,6 +193,8 @@ export function mergeStaticChildrenByMaterial(
       const mergedMesh = new THREE.Mesh(mergedGeo, bucket.material);
       mergedMesh.castShadow = bucket.castShadow;
       mergedMesh.receiveShadow = bucket.receiveShadow;
+      mergedMesh.matrixAutoUpdate = false;
+      mergedMesh.updateMatrix();
       root.add(mergedMesh);
 
       savedDrawCalls += bucket.entries.length - 1;

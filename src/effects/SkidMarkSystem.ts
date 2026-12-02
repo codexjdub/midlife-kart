@@ -3,8 +3,8 @@ import * as THREE from 'three';
 export class SkidMarkSystem {
   private readonly maxMarks = 280;
   private readonly mesh: THREE.InstancedMesh;
-  private readonly dummy = new THREE.Object3D();
   private cursor = 0;
+  private usedCount = 0;
 
   constructor(scene: THREE.Scene, isNeon = false) {
     const geo = new THREE.PlaneGeometry(0.55, 1.35);
@@ -18,14 +18,10 @@ export class SkidMarkSystem {
     this.mesh = new THREE.InstancedMesh(geo, mat, this.maxMarks);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
-
-    for (let i = 0; i < this.maxMarks; i++) {
-      this.dummy.position.set(0, -999, 0);
-      this.dummy.scale.setScalar(0.001);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
     scene.add(this.mesh);
   }
 
@@ -34,20 +30,33 @@ export class SkidMarkSystem {
     const fwdZ = Math.cos(heading);
     const rightX = fwdZ;
     const rightZ = -fwdX;
+    const y = groundY + 0.13;
+    const arr = this.mesh.instanceMatrix.array as Float32Array;
 
-    for (const side of [-1, 1]) {
+    for (let s = -1; s <= 1; s += 2) {
       const idx = this.cursor;
       this.cursor = (this.cursor + 1) % this.maxMarks;
-      this.dummy.position.set(
-        pos.x - fwdX * 1.05 + rightX * side * 1.15,
-        groundY + 0.13,
-        pos.z - fwdZ * 1.05 + rightZ * side * 1.15,
-      );
-      this.dummy.rotation.set(0, heading, 0);
-      this.dummy.scale.set(1, 1, 1);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(idx, this.dummy.matrix);
+      if (this.usedCount < this.maxMarks) this.usedCount++;
+      const o = idx * 16;
+      arr[o] = fwdZ;
+      arr[o + 1] = 0;
+      arr[o + 2] = -fwdX;
+      arr[o + 3] = 0;
+      arr[o + 4] = 0;
+      arr[o + 5] = 1;
+      arr[o + 6] = 0;
+      arr[o + 7] = 0;
+      arr[o + 8] = fwdX;
+      arr[o + 9] = 0;
+      arr[o + 10] = fwdZ;
+      arr[o + 11] = 0;
+      arr[o + 12] = pos.x - fwdX * 1.05 + rightX * s * 1.15;
+      arr[o + 13] = y;
+      arr[o + 14] = pos.z - fwdZ * 1.05 + rightZ * s * 1.15;
+      arr[o + 15] = 1;
     }
+    this.mesh.count = this.usedCount;
+    this.mesh.visible = true;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 

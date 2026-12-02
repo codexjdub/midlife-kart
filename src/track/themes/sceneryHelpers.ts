@@ -466,10 +466,66 @@ export class InstancedBatch {
 
   public flush(group: THREE.Group, disposables: { dispose: () => void }[]): THREE.InstancedMesh[] {
     const meshes: THREE.InstancedMesh[] = [];
+    const emitBatch = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      indices: number[],
+      bucket: { matrices: THREE.Matrix4[]; colors: (THREE.Color | null)[]; hasColor: boolean },
+    ) => {
+      const n = indices.length;
+      if (n === 0) return;
+      const im = new THREE.InstancedMesh(geo, mat, n);
+      for (let i = 0; i < n; i++) {
+        const src = indices[i];
+        im.setMatrixAt(i, bucket.matrices[src]);
+        if (bucket.hasColor) {
+          im.setColorAt(i, bucket.colors[src] ?? _ibDefaultColor);
+        }
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.computeBoundingBox();
+      im.matrixAutoUpdate = false;
+      im.updateMatrix();
+      group.add(im);
+      disposables.push(im);
+      meshes.push(im);
+    };
+
     this.buckets.forEach((byMat, geo) => {
       byMat.forEach((bucket, mat) => {
         const count = bucket.matrices.length;
         if (count === 0) return;
+
+        // Spatial 2x2 quadrant partitioning enables frustum culling of off-screen scenery behind the camera!
+        if (count >= 16) {
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (let i = 0; i < count; i++) {
+            const e = bucket.matrices[i].elements;
+            const x = e[12];
+            const z = e[14];
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+          }
+          if (maxX - minX > 160 || maxZ - minZ > 160) {
+            const midX = (minX + maxX) * 0.5;
+            const midZ = (minZ + maxZ) * 0.5;
+            const quads: [number[], number[], number[], number[]] = [[], [], [], []];
+            for (let i = 0; i < count; i++) {
+              const e = bucket.matrices[i].elements;
+              const q = (e[12] >= midX ? 1 : 0) | (e[14] >= midZ ? 2 : 0);
+              quads[q].push(i);
+            }
+            for (let q = 0; q < 4; q++) {
+              emitBatch(geo, mat, quads[q], bucket);
+            }
+            return;
+          }
+        }
+
         const im = new THREE.InstancedMesh(geo, mat, count);
         for (let i = 0; i < count; i++) {
           im.setMatrixAt(i, bucket.matrices[i]);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TrackSpline } from '../track/TrackSpline';
+import { TrackSpline, TrackProjection } from '../track/TrackSpline';
 import { Kart } from './KartPhysics';
 import { ITEM_META, ItemType, rollItemForRank } from '../data/items';
 import { ControlInput } from '../core/InputManager';
@@ -10,6 +10,7 @@ const _tmpNormal = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
 const _tmpShockPos = new THREE.Vector3();
 const _boxDummy = new THREE.Object3D();
+const _itemProj = {} as TrackProjection;
 
 /**
  * Pure helper that finds mutually colliding projectile index pairs without mutating
@@ -683,8 +684,20 @@ export class ItemManager {
       }
     }
 
-    // Animate & check Rainbow Prism `?` Item Boxes
+    // Animate & check Rainbow Prism `?` Item Boxes (single shared spin matrix computed ONCE per frame!)
     let boxMatricesDirty = false;
+    const boxMatArr = this.boxInstMesh ? (this.boxInstMesh.instanceMatrix.array as Float32Array) : null;
+    let r00 = 1, r01 = 0, r02 = 0, r10 = 0, r11 = 1, r12 = 0, r20 = 0, r21 = 0, r22 = 1;
+    if (boxMatArr && this.boxes.length > 0) {
+      _boxDummy.position.set(0, 0, 0);
+      _boxDummy.rotation.set(Math.PI / 4, time * 2.4, Math.PI / 4);
+      _boxDummy.scale.set(1, 1, 1);
+      _boxDummy.updateMatrix();
+      const e = _boxDummy.matrix.elements;
+      r00 = e[0]; r01 = e[1]; r02 = e[2];
+      r10 = e[4]; r11 = e[5]; r12 = e[6];
+      r20 = e[8]; r21 = e[9]; r22 = e[10];
+    }
     for (const box of this.boxes) {
       if (!box.active) {
         box.respawnTimer -= dt;
@@ -723,18 +736,19 @@ export class ItemManager {
         }
       }
 
-      if (this.boxInstMesh) {
+      if (boxMatArr) {
+        const o = box.instanceIndex * 16;
         if (pickedUp) {
-          _boxDummy.position.set(0, -9999, 0);
-          _boxDummy.rotation.set(0, 0, 0);
-          _boxDummy.scale.set(0, 0, 0);
+          boxMatArr[o] = 0; boxMatArr[o + 1] = 0; boxMatArr[o + 2] = 0; boxMatArr[o + 3] = 0;
+          boxMatArr[o + 4] = 0; boxMatArr[o + 5] = 0; boxMatArr[o + 6] = 0; boxMatArr[o + 7] = 0;
+          boxMatArr[o + 8] = 0; boxMatArr[o + 9] = 0; boxMatArr[o + 10] = 0; boxMatArr[o + 11] = 0;
+          boxMatArr[o + 12] = 0; boxMatArr[o + 13] = -9999; boxMatArr[o + 14] = 0; boxMatArr[o + 15] = 1;
         } else {
-          _boxDummy.position.set(box.position.x, bobY, box.position.z);
-          _boxDummy.rotation.set(Math.PI / 4, time * 2.4, Math.PI / 4);
-          _boxDummy.scale.set(1, 1, 1);
+          boxMatArr[o] = r00; boxMatArr[o + 1] = r01; boxMatArr[o + 2] = r02; boxMatArr[o + 3] = 0;
+          boxMatArr[o + 4] = r10; boxMatArr[o + 5] = r11; boxMatArr[o + 6] = r12; boxMatArr[o + 7] = 0;
+          boxMatArr[o + 8] = r20; boxMatArr[o + 9] = r21; boxMatArr[o + 10] = r22; boxMatArr[o + 11] = 0;
+          boxMatArr[o + 12] = box.position.x; boxMatArr[o + 13] = bobY; boxMatArr[o + 14] = box.position.z; boxMatArr[o + 15] = 1;
         }
-        _boxDummy.updateMatrix();
-        this.boxInstMesh.setMatrixAt(box.instanceIndex, _boxDummy.matrix);
         boxMatricesDirty = true;
       }
     }
@@ -777,7 +791,7 @@ export class ItemManager {
       } else if (p.type === 'bob_omb') {
         p.velocity.y -= 28 * dt;
         p.position.addScaledVector(p.velocity, dt);
-        const proj = spline.project(p.position, p.splineIndex);
+        const proj = spline.projectInto(p.position, _itemProj, p.splineIndex);
         p.splineIndex = proj.index;
         if (p.position.y <= proj.groundY) {
           p.position.y = proj.groundY;
@@ -822,7 +836,7 @@ export class ItemManager {
         }
       } else if (p.type === 'green_shell') {
         p.position.addScaledVector(p.velocity, dt);
-        const proj = spline.project(p.position, p.splineIndex);
+        const proj = spline.projectInto(p.position, _itemProj, p.splineIndex);
         p.splineIndex = proj.index;
         p.position.y = proj.groundY;
         p.mesh.position.copy(p.position);
@@ -843,7 +857,7 @@ export class ItemManager {
         }
       } else if (p.type === 'red_shell') {
         const target = karts.find((k) => k.id === p.targetKartId);
-        const proj = spline.project(p.position, p.splineIndex);
+        const proj = spline.projectInto(p.position, _itemProj, p.splineIndex);
         p.splineIndex = proj.index;
 
         if (target && p.position.distanceToSquared(target.position) < 3200) {
@@ -859,7 +873,7 @@ export class ItemManager {
         p.mesh.rotation.y += dt * 16;
       } else if (p.type === 'blue_shell') {
         const leader = karts.find((k) => k.rank === 1) ?? karts[0];
-        const proj = spline.project(p.position, p.splineIndex);
+        const proj = spline.projectInto(p.position, _itemProj, p.splineIndex);
         p.splineIndex = proj.index;
 
         const distSq = p.position.distanceToSquared(leader.position);

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { TrackTheme } from '../data/tracks';
+import { markShared } from '../utils/dispose';
 
 let sharedNoiseTex: THREE.DataTexture | null = null;
+const envCubeCache = new Map<TrackTheme, THREE.CubeTexture>();
 
 /**
  * Builds a single cached, seamless tileable 256x256 multi-octave fBm RGBA noise DataTexture.
@@ -73,7 +75,7 @@ export function getSharedNoiseTexture(): THREE.DataTexture {
     }
   }
 
-  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  const tex = markShared(new THREE.DataTexture(data, size, size, THREE.RGBAFormat));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;
@@ -88,6 +90,8 @@ export function getSharedNoiseTexture(): THREE.DataTexture {
  * for authentic Mario Kart 8 clearcoat paint, chrome exhausts, alloy rims, coins, and Warp Pipes.
  */
 export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
+  const cached = envCubeCache.get(theme);
+  if (cached) return cached;
   const size = 64;
   const makeFace = (draw: (ctx: CanvasRenderingContext2D) => void) => {
     const c = document.createElement('canvas');
@@ -151,16 +155,19 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
     ctx.fillRect(0, 0, size, size);
   });
 
-  const cube = new THREE.CubeTexture([
-    sideFace(true),
-    sideFace(false),
-    topFace,
-    bottomFace,
-    sideFace(false),
-    sideFace(true),
-  ]);
+  const cube = markShared(
+    new THREE.CubeTexture([
+      sideFace(true),
+      sideFace(false),
+      topFace,
+      bottomFace,
+      sideFace(false),
+      sideFace(true),
+    ]),
+  );
   cube.colorSpace = THREE.SRGBColorSpace;
   cube.needsUpdate = true;
+  envCubeCache.set(theme, cube);
   return cube;
 }
 

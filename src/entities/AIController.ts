@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Kart } from './KartPhysics';
-import { TrackSpline } from '../track/TrackSpline';
+import { TrackSpline, TrackProjection } from '../track/TrackSpline';
 import { ControlInput } from '../core/InputManager';
 
 const _targetPos = new THREE.Vector3();
+const _aiProj = {} as TrackProjection;
 
 export class AIController {
   private preferredLane: number;
@@ -60,7 +61,7 @@ export class AIController {
       const dz = h.z - kart.position.z;
       const dSq = dx * dx + dz * dz;
       if (dSq < 280) {
-        const hProj = spline.project(h, kart.splineIndex);
+        const hProj = spline.projectInto(h, _aiProj, kart.splineIndex);
         if (Math.abs(hProj.lateral - kart.lateral) < 3.8) {
           targetLat += hProj.lateral > kart.lateral ? -4.8 : 4.8;
         }

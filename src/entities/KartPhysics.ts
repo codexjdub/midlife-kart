@@ -7,6 +7,8 @@ import { ItemType } from '../data/items';
 import { KartVisualRig } from './KartMesh';
 import { addCrisisCharge, CrisisChargeSource, getUltimateMeta } from './UltimateSystem';
 
+const _towTarget = new THREE.Vector3();
+
 export interface HeldItem {
   type: ItemType;
   uses: number;
@@ -76,6 +78,8 @@ export class Kart {
   public speed = 0;
   public verticalVel = 0;
   public isGrounded = true;
+  private readonly projA = {} as TrackProjection;
+  private readonly projB = {} as TrackProjection;
 
   // Drift & Mini-Turbo
   public driftDir: -1 | 0 | 1 = 0; // +1 = left, -1 = right
@@ -397,18 +401,18 @@ export class Kart {
       this.isGliding = false;
       this.glidePitch = 0;
       const safeFrame = spline.frames[this.lastSafeIndex];
-      const targetPos = safeFrame.position.clone().add(new THREE.Vector3(0, 2.2 * this.towTimer, 0));
-      this.position.lerp(targetPos, 0.16);
+      _towTarget.set(safeFrame.position.x, safeFrame.position.y + 2.2 * this.towTimer, safeFrame.position.z);
+      this.position.lerp(_towTarget, 0.16);
       this.heading = Math.atan2(safeFrame.tangent.x, safeFrame.tangent.z);
       this.speed = 0;
       this.verticalVel = 0;
       this.isGrounded = this.towTimer === 0;
-      const proj = spline.project(this.position, this.lastSafeIndex);
+      const proj = spline.projectInto(this.position, this.projB, this.lastSafeIndex);
       this.syncMesh();
       return proj;
     }
 
-    const proj = spline.project(this.position, this.splineIndex);
+    const proj = spline.projectInto(this.position, this.projA, this.splineIndex);
     this.splineIndex = proj.index;
     this.trackT = proj.t;
     this.lateral = proj.lateral;
@@ -445,7 +449,7 @@ export class Kart {
       this.speed = THREE.MathUtils.lerp(this.speed, bulletSpeed, Math.min(1, dt * 8));
       this.position.x += Math.sin(this.heading) * this.speed * dt;
       this.position.z += Math.cos(this.heading) * this.speed * dt;
-      const bProj = spline.project(this.position, this.splineIndex);
+      const bProj = spline.projectInto(this.position, this.projB, this.splineIndex);
       this.position.y = bProj.groundY + 0.35;
       this.verticalVel = 0;
       this.isGrounded = true;
@@ -690,7 +694,7 @@ export class Kart {
     }
 
     // Vertical physics (gravity, hops, ramps, hills, AND MK8 Hang-Glider flight!)
-    const newProj = spline.project(this.position, this.splineIndex);
+    const newProj = spline.projectInto(this.position, this.projB, this.splineIndex);
     const targetGroundY = newProj.groundY;
 
     if (this.isGliding) {

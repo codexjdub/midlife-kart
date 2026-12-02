@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { TrackSpline } from '../track/TrackSpline';
+import { TrackSpline, TrackProjection } from '../track/TrackSpline';
 import { disposeObjectTree, markShared } from '../utils/dispose';
 import { makeGlowSprite } from './KartBody';
+
+const _ultProj = {} as TrackProjection;
 
 export interface UltimateMeta {
   racerId: string;
@@ -259,7 +261,7 @@ export class UltimateFxManager {
       }
       if (h.kind === 'citation_cone') {
         h.position.addScaledVector(h.velocity, dt);
-        const proj = spline.project(h.position);
+        const proj = spline.projectInto(h.position, _ultProj);
         h.position.y = proj.groundY;
         h.mesh.position.copy(h.position);
         h.mesh.rotation.y += dt * 7;

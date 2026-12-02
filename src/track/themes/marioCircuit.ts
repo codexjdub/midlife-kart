@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeGlowSprite } from '../../entities/KartBody';
 import { mergeStaticChildrenByMaterial } from '../../utils/meshMerge';
 import {
+  InstancedBatch,
   SceneryContext,
   createBarkTexture,
   createBlimpTexture,
@@ -413,8 +414,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
   mergeStaticChildrenByMaterial(bbAllGroup);
   group.add(bbAllGroup);
 
-  // Roadside Scenery: Batched with InstancedMesh for silky-smooth 60 FPS!
-  const dummy = new THREE.Object3D();
+  // Roadside Scenery: Batched with InstancedBatch for spatial frustum culling & silky-smooth 60 FPS!
   const pipePos: THREE.Vector3[] = [];
   const piranhaPos: THREE.Vector3[] = [];
   const tentRedPos: THREE.Vector3[] = [];
@@ -447,28 +447,28 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
     }
   }
 
+  const batch = new InstancedBatch();
   const addInstanced = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
     items: { pos: THREE.Vector3; sx?: number; sy?: number; sz?: number; ox?: number; oy?: number; oz?: number }[],
   ) => {
-    if (items.length === 0) return;
-    const im = new THREE.InstancedMesh(geo, mat, items.length);
     for (let idx = 0; idx < items.length; idx++) {
       const it = items[idx];
-      dummy.position.set(it.pos.x + (it.ox ?? 0), it.pos.y + (it.oy ?? 0), it.pos.z + (it.oz ?? 0));
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
-      dummy.updateMatrix();
-      im.setMatrixAt(idx, dummy.matrix);
+      batch.addWorld(
+        geo,
+        mat,
+        it.pos.x + (it.ox ?? 0),
+        it.pos.y + (it.oy ?? 0),
+        it.pos.z + (it.oz ?? 0),
+        0,
+        0,
+        0,
+        it.sx ?? 1,
+        it.sy ?? 1,
+        it.sz ?? 1,
+      );
     }
-    im.instanceMatrix.needsUpdate = true;
-    im.computeBoundingSphere();
-    im.computeBoundingBox();
-    im.matrixAutoUpdate = false;
-    im.updateMatrix();
-    group.add(im);
-    disposables.push(im);
   };
 
   // Pipes & Piranha Plants
@@ -497,4 +497,5 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
     ...treePos.map((pos) => ({ pos, ox: 1.5, oy: 7.8, oz: 0.9, sx: 0.85, sy: 0.8, sz: 0.85 })),
     ...treePos.map((pos) => ({ pos, ox: -1.4, oy: 7.6, oz: -0.8, sx: 0.82, sy: 0.78, sz: 0.82 })),
   ]);
+  batch.flush(group, disposables);
 }

@@ -133,7 +133,22 @@ export class TrackSpline {
   }
 
   public project(pos: THREE.Vector3, hintIndex?: number): TrackProjection {
+    const out: TrackProjection = {
+      index: 0,
+      t: 0,
+      lateral: 0,
+      groundY: 0,
+      frame: this.frames[0],
+      distanceSq: 0,
+    };
+    return this.projectInto(pos, out, hintIndex);
+  }
+
+  public projectInto(pos: THREE.Vector3, out: TrackProjection, hintIndex?: number): TrackProjection {
     const n = this.sampleCount;
+    const frames = this.frames;
+    const px = pos.x;
+    const pz = pos.z;
     let bestIdx = 0;
     let bestDistSq = Infinity;
 
@@ -141,23 +156,40 @@ export class TrackSpline {
       const windowBack = 18;
       const windowAhead = 28;
       for (let off = -windowBack; off <= windowAhead; off++) {
-        const i = ((hintIndex + off) % n + n) % n;
-        const p = this.frames[i].position;
-        const dx = pos.x - p.x;
-        const dz = pos.z - p.z;
+        let i = hintIndex + off;
+        if (i < 0) i += n;
+        else if (i >= n) i -= n;
+        const p = frames[i].position;
+        const dx = px - p.x;
+        const dz = pz - p.z;
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
           bestIdx = i;
         }
       }
-      // Fallback to full scan if far from hint
+      // Fallback to 2-pass coarse-to-fine scan if far from hint (82 checks vs 520 = 6.3x faster!)
       if (bestDistSq > 1600) {
         bestDistSq = Infinity;
-        for (let i = 0; i < n; i++) {
-          const p = this.frames[i].position;
-          const dx = pos.x - p.x;
-          const dz = pos.z - p.z;
+        const stride = 8;
+        for (let i = 0; i < n; i += stride) {
+          const p = frames[i].position;
+          const dx = px - p.x;
+          const dz = pz - p.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestIdx = i;
+          }
+        }
+        const coarseIdx = bestIdx;
+        for (let off = -stride; off <= stride; off++) {
+          let i = coarseIdx + off;
+          if (i < 0) i += n;
+          else if (i >= n) i -= n;
+          const p = frames[i].position;
+          const dx = px - p.x;
+          const dz = pz - p.z;
           const dSq = dx * dx + dz * dz;
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
@@ -166,10 +198,25 @@ export class TrackSpline {
         }
       }
     } else {
-      for (let i = 0; i < n; i++) {
-        const p = this.frames[i].position;
-        const dx = pos.x - p.x;
-        const dz = pos.z - p.z;
+      const stride = 8;
+      for (let i = 0; i < n; i += stride) {
+        const p = frames[i].position;
+        const dx = px - p.x;
+        const dz = pz - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+      const coarseIdx = bestIdx;
+      for (let off = -stride; off <= stride; off++) {
+        let i = coarseIdx + off;
+        if (i < 0) i += n;
+        else if (i >= n) i -= n;
+        const p = frames[i].position;
+        const dx = px - p.x;
+        const dz = pz - p.z;
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
@@ -178,12 +225,12 @@ export class TrackSpline {
       }
     }
 
-    const frame = this.frames[bestIdx];
-    const nextFrame = this.frames[(bestIdx + 1) % n];
-    const prevFrame = this.frames[(bestIdx - 1 + n) % n];
+    const frame = frames[bestIdx];
+    const nextFrame = frames[(bestIdx + 1) % n];
+    const prevFrame = frames[(bestIdx - 1 + n) % n];
 
-    const relX = pos.x - frame.position.x;
-    const relZ = pos.z - frame.position.z;
+    const relX = px - frame.position.x;
+    const relZ = pz - frame.position.z;
 
     // Fine fractional interpolation along segment
     const segForward = relX * frame.tangent.x + relZ * frame.tangent.z;
@@ -198,13 +245,12 @@ export class TrackSpline {
 
     const lateral = relX * frame.right.x + relZ * frame.right.z;
 
-    return {
-      index: bestIdx,
-      t: interpT,
-      lateral,
-      groundY,
-      frame,
-      distanceSq: bestDistSq,
-    };
+    out.index = bestIdx;
+    out.t = interpT;
+    out.lateral = lateral;
+    out.groundY = groundY;
+    out.frame = frame;
+    out.distanceSq = bestDistSq;
+    return out;
   }
 }

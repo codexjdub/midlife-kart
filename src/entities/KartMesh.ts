@@ -857,6 +857,8 @@ export function buildKartMesh(
   let animTick = 0;
   let emissiveDirty = false;
   let currentCastShadow = true;
+  let lastBrakeMode = -1;
+  let lastHeatFlame: boolean | null = null;
 
   const shadowCasters: THREE.Mesh[] = [];
   root.traverse((obj) => {
@@ -1065,17 +1067,26 @@ export function buildKartMesh(
         flameRight.scale.set(ultActive ? 1.35 : 1, ultActive ? 1.35 : 1, fScale);
       }
 
-      // Reactive rear LED brake/drift flare & incandescent exhaust heat glow!
-      const brakeFlare = Boolean(p.isBraking || p.driftDir !== 0);
-      tailLightMat.emissiveIntensity = p.isBraking ? 4.8 : brakeFlare ? 3.5 : 1.7;
-      const gScale = p.isBraking ? 1.62 : brakeFlare ? 1.24 : 0.72;
-      for (const tg of tailGlows) {
-        tg.scale.setScalar(gScale);
-        tg.material.opacity = p.isBraking ? 0.95 : brakeFlare ? 0.82 : 0.48;
+      // Reactive rear LED brake/drift flare & incandescent exhaust heat glow (dirty-checked!)
+      const brakeMode = p.isBraking ? 2 : p.driftDir !== 0 ? 1 : 0;
+      if (brakeMode !== lastBrakeMode) {
+        lastBrakeMode = brakeMode;
+        tailLightMat.emissiveIntensity = brakeMode === 2 ? 4.8 : brakeMode === 1 ? 3.5 : 1.7;
+        const gScale = brakeMode === 2 ? 1.62 : brakeMode === 1 ? 1.24 : 0.72;
+        const gOpacity = brakeMode === 2 ? 0.95 : brakeMode === 1 ? 0.82 : 0.48;
+        for (let i = 0; i < tailGlows.length; i++) {
+          tailGlows[i].scale.setScalar(gScale);
+          tailGlows[i].material.opacity = gOpacity;
+        }
       }
       if (p.starTimer <= 0 && p.hitFlash <= 0) {
-        heatTipMat.emissive.setHex(showFlame ? 0xff5500 : 0x000000);
-        heatTipMat.emissiveIntensity = showFlame ? 1.2 : 0;
+        if (showFlame !== lastHeatFlame) {
+          lastHeatFlame = showFlame;
+          heatTipMat.emissive.setHex(showFlame ? 0xff5500 : 0x000000);
+          heatTipMat.emissiveIntensity = showFlame ? 1.2 : 0;
+        }
+      } else {
+        lastHeatFlame = null;
       }
 
       if (p.starTimer > 0) {

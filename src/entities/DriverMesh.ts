@@ -1660,6 +1660,27 @@ function solveArm(arm: ArmRig, shoulder: THREE.Vector3, target: THREE.Vector3) {
   arm.hand.quaternion.copy(arm.fore.quaternion);
 }
 
+const torsoGeoCache = new Map<string, THREE.BufferGeometry>();
+function getTorsoGeometry(weightClass: RacerConfig['weightClass'], ts: number): THREE.BufferGeometry {
+  const key = `${weightClass}:${ts}`;
+  const cached = torsoGeoCache.get(key);
+  if (cached) return cached;
+  const heavy = weightClass === 'Heavy';
+  const prof: [number, number][] = heavy
+    ? [[0.36, -0.42], [0.42, -0.2], [0.5, 0.05], [0.53, 0.26], [0.5, 0.46], [0.45, 0.62], [0.38, 0.74], [0.25, 0.83], [0.15, 0.88]]
+    : [[0.32, -0.42], [0.36, -0.2], [0.4, 0.05], [0.42, 0.28], [0.42, 0.48], [0.4, 0.62], [0.34, 0.74], [0.22, 0.83], [0.14, 0.88]];
+  const geo = markShared(
+    new THREE.LatheGeometry(
+      prof.map(([rr, y]) => new THREE.Vector2(rr * ts, y)),
+      20,
+      Math.PI,
+      Math.PI * 2,
+    ),
+  );
+  torsoGeoCache.set(key, geo);
+  return geo;
+}
+
 // =====================================================================================
 //  BUILD THE DRIVER
 // =====================================================================================
@@ -1692,17 +1713,8 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     id === 'debra' ? 0x9333ea : 0xf1f5f9;
   const outfitSolidMat = makeMat(solidOutfitColor, 0.72, 0.03);
 
-  // ---------------- Torso (lathe with real silhouette) ----------------
-  const heavy = racer.weightClass === 'Heavy';
-  const prof: [number, number][] = heavy
-    ? [[0.36, -0.42], [0.42, -0.2], [0.5, 0.05], [0.53, 0.26], [0.5, 0.46], [0.45, 0.62], [0.38, 0.74], [0.25, 0.83], [0.15, 0.88]]
-    : [[0.32, -0.42], [0.36, -0.2], [0.4, 0.05], [0.42, 0.28], [0.42, 0.48], [0.4, 0.62], [0.34, 0.74], [0.22, 0.83], [0.14, 0.88]];
-  const torsoGeo = new THREE.LatheGeometry(
-    prof.map(([rr, y]) => new THREE.Vector2(rr * ts, y)),
-    20,
-    Math.PI,
-    Math.PI * 2,
-  );
+  // ---------------- Torso (lathe with real silhouette — cached per weight class) ----------------
+  const torsoGeo = getTorsoGeometry(racer.weightClass, ts);
   const torso = new THREE.Mesh(torsoGeo, outfitMat);
   torso.scale.set(1.2, 1, 0.84);
   torsoPivot.add(torso);
@@ -2217,13 +2229,9 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   let hairOff = 0;
   let wasGrounded = true;
 
-  const gripTarget = (side: number, out: THREE.Vector3) => {
-    gripLocal.set(side * 0.235, 0.12, 0.02);
-    wheelPivot.updateMatrix();
-    wheelSpin.updateMatrix();
-    wheelMatrix.multiplyMatrices(wheelPivot.matrix, wheelSpin.matrix);
-    return out.copy(gripLocal).applyMatrix4(wheelMatrix);
-  };
+  wheelPivot.updateMatrix();
+  wheelPivot.matrixAutoUpdate = false;
+  const arms: readonly [ArmRig, ArmRig] = [armL, armR];
 
   const pose = (p: DriverPoseParams, snap: boolean) => {
     const k = snap ? 1 : 1 - Math.pow(0.0001, p.dt);
@@ -2232,6 +2240,10 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
 
     // Steering wheel turns with input
     wheelSpin.rotation.z = THREE.MathUtils.lerp(wheelSpin.rotation.z, -p.steer * 0.75 - p.driftDir * 0.35, snap ? 1 : 0.3);
+    if (!celebrate && !panic) {
+      wheelSpin.updateMatrix();
+      wheelMatrix.multiplyMatrices(wheelPivot.matrix, wheelSpin.matrix);
+    }
 
     // Torso lean into corners, slight forward crouch when boosting
     torsoPivot.rotation.z = THREE.MathUtils.lerp(torsoPivot.rotation.z, -p.steer * 0.16 - p.driftDir * 0.12, snap ? 1 : 0.18);
@@ -2243,7 +2255,8 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, panic ? Math.sin(p.time * 18) * 0.15 : 0, snap ? 1 : 0.2);
     headGroup.position.y = 1.38 + Math.sin(p.time * 13) * Math.min(0.02, Math.abs(p.speed) * 0.0006);
 
-    for (const arm of [armL, armR]) {
+    for (let ai = 0; ai < 2; ai++) {
+      const arm = arms[ai];
       if (celebrate) {
         // Fist-pump!
         const pump = Math.sin(p.time * 9 + arm.side) * 0.08;
@@ -2254,7 +2267,8 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
         desired.set(arm.side * 0.4, 1.26, 0.36);
         desired.applyMatrix4(torsoPivot.matrix);
       } else {
-        gripTarget(arm.side, desired);
+        gripLocal.set(arm.side * 0.235, 0.12, 0.02);
+        desired.copy(gripLocal).applyMatrix4(wheelMatrix);
       }
       if (snap) arm.target.copy(desired);
       else arm.target.lerp(desired, Math.min(1, k * 1.6));

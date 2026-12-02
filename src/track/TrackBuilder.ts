@@ -9,7 +9,7 @@ import {
   createTerrainShaderMaterial,
 } from '../effects/WorldShaders';
 import { makeGlowSprite } from '../entities/KartBody';
-import { disposeObjectTree } from '../utils/dispose';
+import { disposeObjectTree, markShared } from '../utils/dispose';
 import { InstancedBatch, createStoneMasonryTexture, SceneryContext, SceneryOrbiter } from './themes/sceneryHelpers';
 import { buildMarioCircuitScenery } from './themes/marioCircuit';
 import { buildKoopaBeachScenery } from './themes/koopaBeach';
@@ -214,7 +214,10 @@ function createBowserRoadEmissiveMap(): THREE.CanvasTexture {
   return tex;
 }
 
+const roadTexCache = new Map<string, THREE.CanvasTexture>();
 function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
+  const cached = roadTexCache.get(config.id);
+  if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
@@ -413,11 +416,12 @@ function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
     }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = markShared(new THREE.CanvasTexture(canvas));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
+  roadTexCache.set(config.id, tex);
   return tex;
 }
 
@@ -610,7 +614,10 @@ function createCheckerTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const bannerTexCache = new Map<string, THREE.CanvasTexture>();
 function createBannerTexture(title: string): THREE.CanvasTexture {
+  const cached = bannerTexCache.get(title);
+  if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
@@ -641,9 +648,10 @@ function createBannerTexture(title: string): THREE.CanvasTexture {
   ctx.fillStyle = '#facc15';
   ctx.fillText(title.toUpperCase(), 512, 130, 920);
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = markShared(new THREE.CanvasTexture(canvas));
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
+  bannerTexCache.set(title, tex);
   return tex;
 }
 
@@ -1077,7 +1085,7 @@ export function buildTrackScene(
       metalness: config.id === 'koopa_beach' ? 0.06 : 0.12,
     });
   }
-  disposables.push(roadTex, roadGeo, roadMat);
+  disposables.push(roadGeo, roadMat);
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
@@ -1280,7 +1288,7 @@ export function buildTrackScene(
     roughness: 0.25,
     metalness: 0.35,
   });
-  disposables.push(bannerTex, bannerGeo, bannerMat);
+  disposables.push(bannerGeo, bannerMat);
   const banner = new THREE.Mesh(bannerGeo, bannerMat);
   banner.position.set(0, 12.8, 0);
   banner.castShadow = true;
@@ -1961,8 +1969,6 @@ export function buildTrackScene(
   const mutation = new TrackMutationController(spline, group, oceanOrLavaMesh);
   scene.add(group);
 
-  const animDummy = new THREE.Object3D();
-
   return {
     group,
     boostPads,
@@ -2051,18 +2057,28 @@ export function buildTrackScene(
           }
         }
         if (coinInstMesh && c.instanceIndex !== undefined) {
+          const arr = coinInstMesh.instanceMatrix.array as Float32Array;
+          const o = c.instanceIndex * 16;
           if (c.active) {
-            animDummy.position.set(c.position.x, c.position.y + Math.sin(time * 4 + c.id) * 0.2, c.position.z);
-            animDummy.rotation.set(0, time * 3.4 + c.id * 0.5, 0);
-            animDummy.scale.set(1, 1, 1);
-          } else {
-            animDummy.position.set(c.position.x, -999, c.position.z);
-            animDummy.rotation.set(0, 0, 0);
-            animDummy.scale.set(0, 0, 0);
+            const ry = time * 3.4 + c.id * 0.5;
+            const cy = Math.cos(ry);
+            const sy = Math.sin(ry);
+            arr[o] = cy; arr[o + 1] = 0; arr[o + 2] = -sy; arr[o + 3] = 0;
+            arr[o + 4] = 0; arr[o + 5] = 1; arr[o + 6] = 0; arr[o + 7] = 0;
+            arr[o + 8] = sy; arr[o + 9] = 0; arr[o + 10] = cy; arr[o + 11] = 0;
+            arr[o + 12] = c.position.x;
+            arr[o + 13] = c.position.y + Math.sin(time * 4 + c.id) * 0.2;
+            arr[o + 14] = c.position.z;
+            arr[o + 15] = 1;
+            coinsDirty = true;
+          } else if (arr[o + 5] !== 0) {
+            // Hide collected coin once instead of rewriting its matrix every frame while respawning
+            arr[o] = 0; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+            arr[o + 4] = 0; arr[o + 5] = 0; arr[o + 6] = 0; arr[o + 7] = 0;
+            arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = 0; arr[o + 11] = 0;
+            arr[o + 12] = c.position.x; arr[o + 13] = -999; arr[o + 14] = c.position.z; arr[o + 15] = 1;
+            coinsDirty = true;
           }
-          animDummy.updateMatrix();
-          coinInstMesh.setMatrixAt(c.instanceIndex, animDummy.matrix);
-          coinsDirty = true;
         }
       }
       if (coinInstMesh && coinsDirty) {
@@ -2116,31 +2132,38 @@ export function buildTrackScene(
         }
       }
 
-      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac — instanced water beads!)
+      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac — direct matrix writes!)
       if (sprinklerDropInst && sprinklers.length > 0) {
         const geyserMult = mutation.active && mutation.meta.sprinklerGeyser ? 2.4 : 1.0;
-        animDummy.rotation.set(0, 0, 0);
+        const geyserScale = geyserMult > 1 ? 1.45 : 1.0;
+        const arr = sprinklerDropInst.instanceMatrix.array as Float32Array;
         for (const sp of sprinklers) {
           const sweep = 0.5 + 0.5 * Math.sin(time * 1.9 + sp.phase);
           const reach = 4.0 + sweep * 7.5;
           const apexH = (3.2 + (1 - sweep * 0.35) * 2.2) * geyserMult;
           sp.sprayPos.copy(sp.basePos).addScaledVector(sp.inwardDir, reach);
           const count = sp.dropletCount;
+          const bx = sp.basePos.x;
+          const by = sp.basePos.y;
+          const bz = sp.basePos.z;
+          const ix = sp.inwardDir.x;
+          const iz = sp.inwardDir.z;
           for (let i = 0; i < count; i++) {
-            const jetIdx = i % 2;
+            const jetIdx = i & 1;
             const u = ((i / count) + time * 1.65 + sp.phase * 0.13) % 1;
             const dist = u * reach;
-            const yArc = 0.45 + Math.sin(u * Math.PI) * apexH;
+            const sinArc = Math.sin(u * Math.PI);
+            const yArc = 0.45 + sinArc * apexH;
             const sideFan = (jetIdx === 0 ? -0.9 : 0.9) * u;
-            animDummy.position.set(
-              sp.basePos.x + sp.inwardDir.x * dist - sp.inwardDir.z * sideFan,
-              sp.basePos.y + yArc,
-              sp.basePos.z + sp.inwardDir.z * dist + sp.inwardDir.x * sideFan,
-            );
-            const sc = (0.72 + Math.sin(u * Math.PI) * 0.65) * (geyserMult > 1 ? 1.45 : 1.0);
-            animDummy.scale.setScalar(sc);
-            animDummy.updateMatrix();
-            sprinklerDropInst.setMatrixAt(sp.dropletStart + i, animDummy.matrix);
+            const sc = (0.72 + sinArc * 0.65) * geyserScale;
+            const o = (sp.dropletStart + i) * 16;
+            arr[o] = sc; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+            arr[o + 4] = 0; arr[o + 5] = sc; arr[o + 6] = 0; arr[o + 7] = 0;
+            arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = sc; arr[o + 11] = 0;
+            arr[o + 12] = bx + ix * dist - iz * sideFan;
+            arr[o + 13] = by + yArc;
+            arr[o + 14] = bz + iz * dist + ix * sideFan;
+            arr[o + 15] = 1;
           }
         }
         sprinklerDropInst.instanceMatrix.needsUpdate = true;
