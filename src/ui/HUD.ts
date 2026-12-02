@@ -442,6 +442,7 @@ export class HUD {
 
   public show() {
     this.root.classList.remove('hidden');
+    this.root.parentElement?.classList.add('race-hud-visible');
     this.lastCoins = 0;
     this.lastLap = 1;
     this.lastRank = 0;
@@ -485,6 +486,7 @@ export class HUD {
 
   public hide() {
     this.root.classList.add('hidden');
+    this.root.parentElement?.classList.remove('race-hud-visible');
     this.pauseOverlayEl.classList.add('hidden');
     this.chyron.clear();
     this.callbacks.onTouchInput?.({ steer: 0, accelerate: false, brake: false, drift: false, itemHeld: false });

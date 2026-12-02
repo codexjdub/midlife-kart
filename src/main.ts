@@ -78,6 +78,43 @@ const hud = new HUD(appRoot, {
 hudRef = hud;
 hud.setVoiceAnnouncer(engine.getSettings().voiceAnnouncer);
 
+// Live real-FPS telemetry badge (updated 2Hz from actual rendered frames; toggleable in Settings)
+const fpsBadge = document.createElement('div');
+fpsBadge.id = 'fps-badge';
+fpsBadge.className = 'fps-badge';
+fpsBadge.innerHTML = `<span class="fps-dot"></span><span class="fps-val">-- FPS</span><span class="fps-ms"></span>`;
+appRoot.appendChild(fpsBadge);
+const fpsValEl = fpsBadge.querySelector('.fps-val') as HTMLElement;
+const fpsMsEl = fpsBadge.querySelector('.fps-ms') as HTMLElement;
+let showFpsEnabled = engine.getSettings().showFps;
+let lastFpsText = '';
+let lastMsText = '';
+let lastFpsTier = '';
+const syncFpsVisibility = (enabled: boolean) => {
+  showFpsEnabled = enabled;
+  fpsBadge.classList.toggle('hidden', !enabled);
+};
+syncFpsVisibility(showFpsEnabled);
+engine.setOnFpsUpdate((fps, frameMs) => {
+  if (!showFpsEnabled) return;
+  const valText = `${fps} FPS`;
+  const msText = `${frameMs.toFixed(1)}ms`;
+  const tier = fps >= 55 ? 'fps-good' : fps >= 35 ? 'fps-mid' : 'fps-low';
+  if (valText !== lastFpsText) {
+    lastFpsText = valText;
+    fpsValEl.textContent = valText;
+  }
+  if (msText !== lastMsText) {
+    lastMsText = msText;
+    fpsMsEl.textContent = msText;
+  }
+  if (tier !== lastFpsTier) {
+    if (lastFpsTier) fpsBadge.classList.remove(lastFpsTier);
+    lastFpsTier = tier;
+    fpsBadge.classList.add(tier);
+  }
+});
+
 const menus = new Menus(appRoot, {
   onStartRace: (mode, racer, track, cc, opts) => {
     currentMode = mode;
@@ -183,6 +220,7 @@ const menus = new Menus(appRoot, {
   onUpdateSettings: (settings) => {
     engine.applySettings(settings);
     hud.setVoiceAnnouncer(settings.voiceAnnouncer);
+    syncFpsVisibility(settings.showFps);
   },
 });
 menusRef = menus;

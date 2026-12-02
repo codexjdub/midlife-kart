@@ -171,6 +171,14 @@ export class Menus {
             <input id="inp-voice-tts" type="checkbox" ${draft.voiceAnnouncer ? 'checked' : ''} class="settings-check" />
           </div>
 
+          <div class="settings-group settings-toggle-row">
+            <div>
+              <div class="settings-label">📊 Show Live FPS Counter</div>
+              <small class="settings-hint">Displays real measured frame rate &amp; frame time</small>
+            </div>
+            <input id="inp-show-fps" type="checkbox" ${draft.showFps ? 'checked' : ''} class="settings-check" />
+          </div>
+
           <div class="settings-footer">
             <button id="btn-settings-done" class="btn-primary full-w" tabindex="-1">Save &amp; Close</button>
           </div>
@@ -221,6 +229,13 @@ export class Menus {
       voiceCheck.addEventListener('change', () => {
         this.callbacks.onUiClick?.();
         draft = { ...draft, voiceAnnouncer: voiceCheck.checked };
+        applyDraft();
+      });
+
+      const fpsCheck = this.settingsLayer.querySelector('#inp-show-fps') as HTMLInputElement;
+      fpsCheck.addEventListener('change', () => {
+        this.callbacks.onUiClick?.();
+        draft = { ...draft, showFps: fpsCheck.checked };
         applyDraft();
       });
 

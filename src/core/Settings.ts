@@ -6,6 +6,7 @@ export interface GameSettings {
   sfxVolume: number;   // 0..1
   dynamicResolution: boolean;
   voiceAnnouncer: boolean;
+  showFps: boolean;
 }
 
 const STORAGE_KEY = 'midlife_kart_settings_v1';
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.9,
   dynamicResolution: true,
   voiceAnnouncer: false,
+  showFps: true,
 };
 
 export function loadSettings(): GameSettings {
@@ -29,6 +31,7 @@ export function loadSettings(): GameSettings {
         sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
         dynamicResolution: typeof p.dynamicResolution === 'boolean' ? p.dynamicResolution : DEFAULT_SETTINGS.dynamicResolution,
         voiceAnnouncer: typeof p.voiceAnnouncer === 'boolean' ? p.voiceAnnouncer : DEFAULT_SETTINGS.voiceAnnouncer,
+        showFps: typeof p.showFps === 'boolean' ? p.showFps : DEFAULT_SETTINGS.showFps,
       };
     }
   } catch {

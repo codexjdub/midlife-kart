@@ -164,6 +164,11 @@ export class GameEngine {
   private smoothedFps = 60;
   private lowFpsAccum = 0;
   private highFpsAccum = 0;
+  private fpsFrames = 0;
+  private fpsWindowStartMs = 0;
+  private realFps = 0;
+  private realFrameMs = 0;
+  private onFpsUpdate: ((fps: number, frameMs: number) => void) | null = null;
 
   private phase: RacePhase = 'DEMO';
   private isTimeTrial = false;
@@ -938,12 +943,21 @@ export class GameEngine {
     this.announcementTimer = duration;
   }
 
+  public setOnFpsUpdate(cb: ((fps: number, frameMs: number) => void) | null) {
+    this.onFpsUpdate = cb;
+    if (cb && this.realFps > 0) {
+      cb(this.realFps, this.realFrameMs);
+    }
+  }
+
   private lastCountdownText = '';
 
   private loop = (nowMs: number) => {
     this.animId = requestAnimationFrame(this.loop);
     if (document.hidden) {
       this.lastFrameMs = nowMs;
+      this.fpsWindowStartMs = 0;
+      this.fpsFrames = 0;
       return;
     }
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
@@ -1008,6 +1022,8 @@ export class GameEngine {
     }
 
     if (this.paused && this.pauseFrameRendered && !didPortrait && !didTrack && !spotlightActive) {
+      this.fpsWindowStartMs = 0;
+      this.fpsFrames = 0;
       return;
     }
 
@@ -1026,6 +1042,22 @@ export class GameEngine {
       if (this.pendingPolaroidCapture) {
         this.capturedPolaroid = captureFinishPolaroid(this.renderer.domElement, this.pendingPolaroidCapture);
         this.pendingPolaroidCapture = null;
+      }
+    }
+
+    // Measure real rendered FPS over a 500ms rolling window (updates UI at most 2Hz)
+    if (this.fpsWindowStartMs === 0) {
+      this.fpsWindowStartMs = nowMs;
+      this.fpsFrames = 0;
+    } else {
+      this.fpsFrames++;
+      const elapsed = nowMs - this.fpsWindowStartMs;
+      if (elapsed >= 500) {
+        this.realFps = Math.round((this.fpsFrames * 1000) / elapsed);
+        this.realFrameMs = elapsed / this.fpsFrames;
+        this.fpsFrames = 0;
+        this.fpsWindowStartMs = nowMs;
+        this.onFpsUpdate?.(this.realFps, this.realFrameMs);
       }
     }
   };
@@ -2230,6 +2262,7 @@ export class GameEngine {
       memoryTextures: this.renderer.info.memory.textures,
       dpr: this.currentDpr,
       smoothedFps: Math.round(this.smoothedFps),
+      realFps: this.realFps,
       portraits3DLoaded: getLoaded3DPortraitCount(),
       trackPreviewsLoaded: getLoadedTrackPreviewCount(),
       loadedSfxCount: this.audio.getLoadedSfxCount(),
