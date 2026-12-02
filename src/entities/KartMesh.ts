@@ -3,6 +3,7 @@ import { RacerConfig } from '../data/racers';
 import { buildDriver } from './DriverMesh';
 import { buildGliderMesh } from './GliderMesh';
 import { disposeObjectTree, markShared } from '../utils/dispose';
+import { mergeStaticChildrenByMaterial } from '../utils/meshMerge';
 import {
   MAIN_BODY,
   SIDE_POD,
@@ -14,6 +15,7 @@ import {
   buildAirfoilGeo,
   buildSweptEndplateGeo,
   getTyreGeometry,
+  getRimPairGeometry,
   getTreadTexture,
   getRimTexture,
   getDashTexture,
@@ -256,10 +258,10 @@ let cachedFrontEndplateGeo: THREE.BufferGeometry | null = null;
 let cachedRearEndplateGeo: THREE.BufferGeometry | null = null;
 
 function getSculptedBodyGeos() {
-  if (!cachedMainBodyGeo) cachedMainBodyGeo = markShared(loftBody(MAIN_BODY, 6, 40));
-  if (!cachedPodLeftGeo) cachedPodLeftGeo = markShared(loftBody(SIDE_POD(1), 5, 24));
-  if (!cachedPodRightGeo) cachedPodRightGeo = markShared(loftBody(SIDE_POD(-1), 5, 24));
-  if (!cachedFrontWingGeo) cachedFrontWingGeo = markShared(loftBody(FRONT_WING, 4, 24));
+  if (!cachedMainBodyGeo) cachedMainBodyGeo = markShared(loftBody(MAIN_BODY, 3, 24));
+  if (!cachedPodLeftGeo) cachedPodLeftGeo = markShared(loftBody(SIDE_POD(1), 3, 16));
+  if (!cachedPodRightGeo) cachedPodRightGeo = markShared(loftBody(SIDE_POD(-1), 3, 16));
+  if (!cachedFrontWingGeo) cachedFrontWingGeo = markShared(loftBody(FRONT_WING, 2, 16));
   if (!cachedMainAirfoilGeo) cachedMainAirfoilGeo = markShared(buildAirfoilGeo(2.22, 0.5, 0.14));
   if (!cachedFlapAirfoilGeo) cachedFlapAirfoilGeo = markShared(buildAirfoilGeo(2.18, 0.28, 0.12));
   if (!cachedFrontEndplateGeo) cachedFrontEndplateGeo = markShared(buildSweptEndplateGeo(0.56, 0.24, 0.048));
@@ -335,8 +337,15 @@ export function buildKartMesh(
 
   const starMaterials: (THREE.MeshStandardMaterial | THREE.MeshPhongMaterial)[] = [];
   const baseColors = new Map<THREE.MeshStandardMaterial | THREE.MeshPhongMaterial, THREE.Color>();
+  const paintMatCache = new Map<string, THREE.MeshPhongMaterial>();
+  const stdMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
-  const makePaintMat = (color: number, roughness = 0.16, metalness = 0.32, envIntensity = 1.15) => {
+  const makePaintMat = (color: number, roughness = 0.16, metalness = 0.32, envIntensity = 1.15, unique = false) => {
+    const key = `${color}:${Math.round(roughness * 100)}:${Math.round(metalness * 100)}:${Math.round(envIntensity * 100)}`;
+    if (!unique) {
+      const hit = paintMatCache.get(key);
+      if (hit) return hit;
+    }
     const c = new THREE.Color(color);
     const hsl = { h: 0, s: 0, l: 0 };
     c.getHSL(hsl);
@@ -353,13 +362,18 @@ export function buildKartMesh(
     });
     starMaterials.push(m);
     baseColors.set(m, c.clone());
+    if (!unique) paintMatCache.set(key, m);
     return m;
   };
 
   const makeMat = (color: number, roughness = 0.55, metalness = 0.12, map?: THREE.Texture) => {
+    const key = `${color}:${Math.round(roughness * 100)}:${Math.round(metalness * 100)}:${map ? map.id : 0}`;
+    const hit = stdMatCache.get(key);
+    if (hit) return hit;
     const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, map: map ?? null });
     starMaterials.push(m);
     baseColors.set(m, new THREE.Color(color));
+    stdMatCache.set(key, m);
     return m;
   };
 
@@ -367,7 +381,7 @@ export function buildKartMesh(
   const accentMat = makePaintMat(racer.accentHex, 0.2, 0.28, 0.9);
   const darkMetalMat = makePaintMat(0x1f2937, 0.35, 0.65, 0.65);
   const chromeMat = makePaintMat(0xf8fafc, 0.08, 0.95, 1.15);
-  const heatTipMat = makePaintMat(0x60a5fa, 0.14, 0.9, 1.05);
+  const heatTipMat = makePaintMat(0x60a5fa, 0.14, 0.9, 1.05, true);
   const seatMat = makeMat(0x14181f, 0.82, 0.05, getFabricTexture());
   const engineMat = makeMat(0x94a3b8, 0.38, 0.72, getEngineBlockTexture());
 
@@ -680,10 +694,11 @@ export function buildKartMesh(
     reflectivity: 0.18,
     combine: THREE.AddOperation,
   });
-  const rimDiscGeo = new THREE.CircleGeometry(0.305, 24);
+  const rimPairGeo = getRimPairGeometry();
 
   const wheels: THREE.Mesh[] = [];
   const frontWheelPivots: THREE.Group[] = [];
+  const allWheelPivots: THREE.Group[] = [];
 
   const wheelDefs = [
     { x: 1.22, y: 0.45, z: 1.22, front: true, scale: 0.94 },
@@ -697,17 +712,13 @@ export function buildKartMesh(
     pivot.position.set(wd.x, wd.y, wd.z);
     const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.scale.setScalar(wd.scale);
-    const rimOuter = new THREE.Mesh(rimDiscGeo, rimMat);
-    rimOuter.rotation.y = Math.PI / 2;
-    rimOuter.position.x = 0.215;
-    const rimInner = new THREE.Mesh(rimDiscGeo, rimMat);
-    rimInner.rotation.y = -Math.PI / 2;
-    rimInner.position.x = -0.215;
-    tire.add(rimOuter, rimInner);
+    const rims = new THREE.Mesh(rimPairGeo, rimMat);
+    tire.add(rims);
 
     pivot.add(tire);
     bodyGroup.add(pivot);
     wheels.push(tire);
+    allWheelPivots.push(pivot);
     if (wd.front) frontWheelPivots.push(pivot);
   }
 
@@ -824,6 +835,22 @@ export function buildKartMesh(
   }
   bulletBillGroup.add(bbCyl, bbNose, bbTailRing, bbFlame, bbCore);
   root.add(bulletBillGroup);
+
+  // Merge all static chassis/wing/engine/exhaust/prop sub-meshes by material (~55 -> ~8 draw calls/kart!)
+  const dynamicBodyNodes = new Set<THREE.Object3D>([
+    driverGroup,
+    gliderGroup,
+    ultimateAuraGroup,
+    sparkLeft,
+    sparkRight,
+    flameLeft,
+    flameRight,
+    ...allWheelPivots,
+    ...tailGlows,
+  ]);
+  if (driverB) dynamicBodyNodes.add(driverB.driverGroup);
+  mergeStaticChildrenByMaterial(bodyGroup, dynamicBodyNodes);
+  mergeStaticChildrenByMaterial(bulletBillGroup, new Set<THREE.Object3D>([bbFlame]));
 
   let wheelAngle = 0;
   let gliderDeploy = 0;

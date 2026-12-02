@@ -175,7 +175,7 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
   // 2. REALISTIC Arched Feathered-Frond Tropical Palm Trees (instanced trunks + merged swaying crowns!)
   const palmBarkTex = createBarkTexture(true);
   const palmFrondTex = createPalmFrondTexture();
-  const segGeo = new THREE.CylinderGeometry(0.42, 0.56, 2.95, 10);
+  const segGeo = new THREE.CylinderGeometry(0.42, 0.56, 2.95, 7);
   const trunkMat = new THREE.MeshLambertMaterial({ map: palmBarkTex });
   const mergedFrondCrownGeo = buildMergedPalmCrownFrondGeo();
   const frondMat = new THREE.MeshLambertMaterial({
@@ -185,8 +185,8 @@ export function buildKoopaBeachScenery(ctx: SceneryContext): void {
   });
   const mergedCocoGeo = buildMergedCoconutClusterGeo();
   const cocoMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.65 });
-  const umbGeo = new THREE.ConeGeometry(3.9, 1.7, 12);
-  const umbPoleGeo = new THREE.CylinderGeometry(0.14, 0.14, 3.6, 8);
+  const umbGeo = new THREE.ConeGeometry(3.9, 1.7, 10);
+  const umbPoleGeo = new THREE.CylinderGeometry(0.14, 0.14, 3.6, 6);
   const umbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
   const umbColors = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899];
   disposables.push(

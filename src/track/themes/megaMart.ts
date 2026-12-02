@@ -217,11 +217,11 @@ export function buildMegaMartScenery(ctx: SceneryContext): void {
   // ==================== 3. OUTDOOR SUNDAY PARKING LOT: INSTANCED SUVS, STALLS & LAMP POSTS ====================
   const suvBodyGeo = new THREE.BoxGeometry(3.2, 1.55, 6.2);
   const suvCabinGeo = new THREE.BoxGeometry(2.85, 1.25, 3.6);
-  const suvWheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 10);
+  const suvWheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 8);
   suvWheelGeo.rotateZ(Math.PI / 2);
-  const lampPoleGeo = new THREE.CylinderGeometry(0.2, 0.28, 12.5, 8);
-  const trunkGeo = new THREE.CylinderGeometry(0.48, 0.78, 4.6, 8);
-  const crownGeo = new THREE.DodecahedronGeometry(2.9, 1);
+  const lampPoleGeo = new THREE.CylinderGeometry(0.2, 0.28, 12.5, 6);
+  const trunkGeo = new THREE.CylinderGeometry(0.48, 0.78, 4.6, 7);
+  const crownGeo = new THREE.SphereGeometry(2.9, 8, 6);
   const stallGeo = new THREE.PlaneGeometry(0.32, 6.4);
   stallGeo.rotateX(-Math.PI / 2);
   disposables.push(suvBodyGeo, suvCabinGeo, suvWheelGeo, lampPoleGeo, trunkGeo, crownGeo, stallGeo);

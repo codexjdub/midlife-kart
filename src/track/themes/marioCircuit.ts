@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeGlowSprite } from '../../entities/KartBody';
+import { mergeStaticChildrenByMaterial } from '../../utils/meshMerge';
 import {
   SceneryContext,
   createBarkTexture,
@@ -24,15 +25,15 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
     combine: THREE.AddOperation,
   });
   const pipeHoleMat = new THREE.MeshBasicMaterial({ color: 0x052e16 });
-  const pipeBodyGeo = new THREE.CylinderGeometry(2.15, 2.15, 6.4, 20);
-  const pipeRimGeo = new THREE.CylinderGeometry(2.6, 2.6, 1.55, 20);
-  const pipeHoleGeo = new THREE.CircleGeometry(1.92, 18);
+  const pipeBodyGeo = new THREE.CylinderGeometry(2.15, 2.15, 6.4, 14);
+  const pipeRimGeo = new THREE.CylinderGeometry(2.6, 2.6, 1.55, 14);
+  const pipeHoleGeo = new THREE.CircleGeometry(1.92, 12);
   pipeHoleGeo.rotateX(-Math.PI / 2);
 
   const piranhaMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-  const piranhaHeadGeo = new THREE.SphereGeometry(1.45, 14, 12);
-  const lipGeo = new THREE.TorusGeometry(1.12, 0.25, 10, 14);
+  const piranhaHeadGeo = new THREE.SphereGeometry(1.45, 12, 10);
+  const lipGeo = new THREE.TorusGeometry(1.12, 0.25, 8, 12);
   const qTex = createQBlockTexture();
   const qGeo = new THREE.BoxGeometry(2.7, 2.7, 2.7);
   const qMat = new THREE.MeshStandardMaterial({
@@ -43,7 +44,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
 
   const barkTex = createBarkTexture(false);
   const foliageTex = createFoliageTexture();
-  const treeTrunkGeo = new THREE.CylinderGeometry(0.58, 1.05, 5.6, 10);
+  const treeTrunkGeo = new THREE.CylinderGeometry(0.58, 1.05, 5.6, 8);
   const treeTrunkMat = new THREE.MeshLambertMaterial({ map: barkTex });
   const leafGeo = new THREE.DodecahedronGeometry(2.7, 1);
   const leafMat1 = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xd8f8c4 });
@@ -51,9 +52,10 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
 
   const makeShroomCapTex = (bg: string, hi: string) => {
     const mc = document.createElement('canvas');
-    mc.width = 512;
-    mc.height = 256;
+    mc.width = 256;
+    mc.height = 128;
     const mctx = mc.getContext('2d')!;
+    mctx.scale(0.5, 0.5);
     const mg = mctx.createLinearGradient(0, 0, 0, 256);
     mg.addColorStop(0, hi);
     mg.addColorStop(0.7, bg);
@@ -169,6 +171,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
       lampGlow.position.set(side * 4.8, 21.3, fz);
       stand.add(tower, lampHead, lampGlow);
     }
+    mergeStaticChildrenByMaterial(stand);
     group.add(stand);
   }
 
@@ -292,6 +295,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
     flag.position.set(tx + 2.8, 50.2, tz);
     castle.add(tw, sp, pole, flag);
   }
+  mergeStaticChildrenByMaterial(castle);
   group.add(castle);
 
   // Circling MIDLIFE GP Airship Blimp soaring high above the sunlit valley!
@@ -352,6 +356,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
   const wireMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
   const flagPoleGeo = new THREE.CylinderGeometry(0.18, 0.24, 15, 8);
   disposables.push(flagGeo, wireMat, flagPoleGeo, ...flagMats);
+  const buntingGroup = new THREE.Group();
   for (const fi of [22, 72, 130, 195]) {
     if (fi >= frames.length) continue;
     const f = frames[fi];
@@ -372,8 +377,10 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
       fl.position.set(k * (hw * 0.145), 12.6 - Math.cos((k / 6) * 1.1) * 0.9, 0);
       span.add(fl);
     }
-    group.add(span);
+    buntingGroup.add(span);
   }
+  mergeStaticChildrenByMaterial(buntingGroup);
+  group.add(buntingGroup);
 
   // Trackside Sponsor Billboards
   const billboardDefs = [
@@ -383,6 +390,7 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
   ];
   const bbGeo = new THREE.BoxGeometry(11.5, 4.4, 0.5);
   disposables.push(bbGeo);
+  const bbAllGroup = new THREE.Group();
   for (const bd of billboardDefs) {
     if (bd.idx >= frames.length) continue;
     const f = frames[bd.idx];
@@ -400,8 +408,10 @@ export function buildMarioCircuitScenery(ctx: SceneryContext): void {
     const legR = legL.clone();
     legR.position.set(4.2, 2.3, 0);
     bbGroup.add(board, legL, legR);
-    group.add(bbGroup);
+    bbAllGroup.add(bbGroup);
   }
+  mergeStaticChildrenByMaterial(bbAllGroup);
+  group.add(bbAllGroup);
 
   // Roadside Scenery: Batched with InstancedMesh for silky-smooth 60 FPS!
   const dummy = new THREE.Object3D();

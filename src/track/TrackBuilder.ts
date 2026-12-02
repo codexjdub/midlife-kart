@@ -10,7 +10,7 @@ import {
 } from '../effects/WorldShaders';
 import { makeGlowSprite } from '../entities/KartBody';
 import { disposeObjectTree } from '../utils/dispose';
-import { createStoneMasonryTexture, SceneryContext, SceneryOrbiter } from './themes/sceneryHelpers';
+import { InstancedBatch, createStoneMasonryTexture, SceneryContext, SceneryOrbiter } from './themes/sceneryHelpers';
 import { buildMarioCircuitScenery } from './themes/marioCircuit';
 import { buildKoopaBeachScenery } from './themes/koopaBeach';
 import { buildBowsersCastleScenery } from './themes/bowsersCastle';
@@ -51,7 +51,8 @@ export interface SkyRingInstance {
 export interface CoinInstance {
   id: number;
   position: THREE.Vector3;
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh | null;
+  instanceIndex?: number;
   active: boolean;
   respawnTimer: number;
   temporary?: boolean;
@@ -90,7 +91,8 @@ export interface SprinklerInstance {
   sprayPos: THREE.Vector3;
   sprayRadius: number;
   phase: number;
-  droplets: THREE.Mesh[];
+  dropletStart: number;
+  dropletCount: number;
 }
 
 export interface LakituRig {
@@ -214,9 +216,10 @@ function createBowserRoadEmissiveMap(): THREE.CanvasTexture {
 
 function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   if (config.id === 'rainbow_road') {
     const bands = ['#ff3358', '#ff8c1a', '#ffdf2b', '#1de96b', '#1ec8ff', '#8b5cf6', '#f472b6'];
@@ -609,9 +612,10 @@ function createCheckerTexture(): THREE.CanvasTexture {
 
 function createBannerTexture(title: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   // Modern brushed metallic dark-slate Mario Kart 8 LED scoreboard arch!
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
   grad.addColorStop(0, '#1e293b');
@@ -1163,7 +1167,10 @@ export function buildTrackScene(
     group.add(new THREE.Mesh(leftRailGeo, railMat), new THREE.Mesh(rightRailGeo, railMat));
   }
 
-  // 7. Automatic Glowing Corner Chevron Signs (`>>>`) on sharp curves!
+  const trackBatch = new InstancedBatch();
+  const trackDummy = new THREE.Object3D();
+
+  // 7. Automatic Glowing Corner Chevron Signs (`>>>`) on sharp curves (instanced!)
   const chevTex = createChevronSignTexture(config.id === 'rainbow_road');
   const chevGeo = new THREE.BoxGeometry(5.6, 2.6, 0.35);
   const chevMat = new THREE.MeshStandardMaterial({
@@ -1172,6 +1179,7 @@ export function buildTrackScene(
     emissive: config.id === 'rainbow_road' ? 0x38bdf8 : 0xfacc15,
     emissiveIntensity: 0.65,
     roughness: 0.3,
+    side: THREE.DoubleSide,
   });
   const signPoleGeo = new THREE.CylinderGeometry(0.12, 0.12, 3.2, 8);
   const steelMat = new THREE.MeshStandardMaterial({
@@ -1187,19 +1195,13 @@ export function buildTrackScene(
     const outsideSign = f.curvature > 0 ? -1 : 1;
     const dist = f.halfWidth + 4.4;
     const pos = f.position.clone().addScaledVector(f.right, outsideSign * dist);
-    const signGroup = new THREE.Group();
-    signGroup.position.set(pos.x, pos.y, pos.z);
-    signGroup.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + (outsideSign > 0 ? -0.35 : 0.35);
-
-    const board = new THREE.Mesh(chevGeo, chevMat);
-    board.position.y = 3.2;
-    if (f.curvature < 0) board.scale.x = -1;
-    const p1 = new THREE.Mesh(signPoleGeo, steelMat);
-    p1.position.set(-1.6, 1.5, 0);
-    const p2 = new THREE.Mesh(signPoleGeo, steelMat);
-    p2.position.set(1.6, 1.5, 0);
-    signGroup.add(board, p1, p2);
-    group.add(signGroup);
+    trackDummy.position.set(pos.x, pos.y, pos.z);
+    trackDummy.rotation.set(0, Math.atan2(f.tangent.x, f.tangent.z) + (outsideSign > 0 ? -0.35 : 0.35), 0);
+    trackDummy.scale.set(1, 1, 1);
+    trackDummy.updateMatrix();
+    trackBatch.addLocal(chevGeo, chevMat, trackDummy.matrix, 0, 3.2, 0, 0, 0, 0, f.curvature < 0 ? -1 : 1, 1, 1);
+    trackBatch.addLocal(signPoleGeo, steelMat, trackDummy.matrix, -1.6, 1.5, 0);
+    trackBatch.addLocal(signPoleGeo, steelMat, trackDummy.matrix, 1.6, 1.5, 0);
   }
 
   // 8. Checkered Start/Finish Line + Painted Starting Grid Boxes (1..8) + Steel Truss Gantry!
@@ -1217,9 +1219,10 @@ export function buildTrackScene(
   startLine.receiveShadow = true;
   group.add(startLine);
 
-  // Painted Starting Grid Boxes for all 8 karts!
+  // Painted Starting Grid Boxes for all 8 karts (instanced!)
   const gridTex = createStartGridBoxTexture();
   const gridGeo = new THREE.PlaneGeometry(3.4, 4.4);
+  gridGeo.rotateX(-Math.PI / 2);
   const gridMat = new THREE.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false });
   disposables.push(gridTex, gridGeo, gridMat);
   for (let gIdx = 0; gIdx < 8; gIdx++) {
@@ -1229,18 +1232,14 @@ export function buildTrackScene(
     const tPos = (((-distBack / spline.totalLength) % 1) + 1) % 1;
     const gf = spline.getFrameAtT(tPos);
     const gp = gf.position.clone().addScaledVector(gf.right, col * 3.6);
-    const box = new THREE.Mesh(gridGeo, gridMat);
-    box.position.set(gp.x, gp.y + 0.12, gp.z);
-    box.rotation.order = 'YXZ';
-    box.rotation.y = Math.atan2(gf.tangent.x, gf.tangent.z);
-    box.rotation.x = -Math.PI / 2;
-    group.add(box);
+    trackBatch.addWorld(gridGeo, gridMat, gp.x, gp.y + 0.12, gp.z, 0, Math.atan2(gf.tangent.x, gf.tangent.z), 0);
   }
 
   // Architectural Steel Truss Gantry
   const gantry = new THREE.Group();
   gantry.position.copy(startFrame.position);
   gantry.rotation.y = startYaw;
+  gantry.updateMatrix();
 
   const trussTubeGeo = new THREE.CylinderGeometry(0.24, 0.24, 14.5, 10);
   const crossBarGeo = new THREE.BoxGeometry(1.4, 0.18, 0.18);
@@ -1260,10 +1259,17 @@ export function buildTrackScene(
       gantry.add(tube);
     }
     for (let y = 1.5; y <= 13.5; y += 2.4) {
-      const bar = new THREE.Mesh(crossBarGeo, gantrySteelMat);
-      bar.position.set(bx, y, 0);
-      bar.rotation.z = (y % 4.8 < 2.4 ? 1 : -1) * 0.45;
-      gantry.add(bar);
+      trackBatch.addLocal(
+        crossBarGeo,
+        gantrySteelMat,
+        gantry.matrix,
+        bx,
+        y,
+        0,
+        0,
+        0,
+        (y % 4.8 < 2.4 ? 1 : -1) * 0.45,
+      );
     }
   }
 
@@ -1284,7 +1290,7 @@ export function buildTrackScene(
   const startLights: THREE.MeshStandardMaterial[] = [];
   const housingGeo = new THREE.BoxGeometry(7.0, 1.85, 1.35);
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.4 });
-  const bulbGeo = new THREE.SphereGeometry(0.56, 14, 14);
+  const bulbGeo = new THREE.SphereGeometry(0.56, 12, 10);
   disposables.push(housingGeo, housingMat, bulbGeo);
 
   const housing = new THREE.Mesh(housingGeo, housingMat);
@@ -1312,7 +1318,7 @@ export function buildTrackScene(
   const lakitu = buildLakituRig(disposables, envMap);
   group.add(lakitu.group);
 
-  // 9. Emissive Rainbow Boost Pads & Jump Trick Ramps
+  // 9. Emissive Rainbow Boost Pads & Jump Trick Ramps (instanced!)
   const boostTex = createBoostTexture();
   const boostMat = new THREE.MeshStandardMaterial({
     map: boostTex,
@@ -1322,21 +1328,28 @@ export function buildTrackScene(
     roughness: 0.2,
     side: THREE.DoubleSide,
   });
-  disposables.push(boostTex, boostMat);
+  const boostUnitGeo = new THREE.PlaneGeometry(4.9, 1);
+  boostUnitGeo.rotateX(-Math.PI / 2);
+  disposables.push(boostTex, boostMat, boostUnitGeo);
   const boostPads: BoostPadInstance[] = [];
 
   for (const bp of config.boostPads) {
     const frame = spline.getFrameAtT(bp.t);
     const lat = bp.lateral * frame.halfWidth;
     const pos = frame.position.clone().addScaledVector(frame.right, lat);
-    const padGeo = new THREE.PlaneGeometry(4.9, bp.length ?? 10.2);
-    disposables.push(padGeo);
-    const mesh = new THREE.Mesh(padGeo, boostMat);
-    mesh.position.copy(pos).add(new THREE.Vector3(0, 0.16, 0));
-    mesh.rotation.order = 'YXZ';
-    mesh.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
-    mesh.rotation.x = -Math.PI / 2;
-    group.add(mesh);
+    trackBatch.addWorld(
+      boostUnitGeo,
+      boostMat,
+      pos.x,
+      pos.y + 0.16,
+      pos.z,
+      0,
+      Math.atan2(frame.tangent.x, frame.tangent.z),
+      0,
+      1,
+      1,
+      bp.length ?? 10.2,
+    );
 
     boostPads.push({ t: bp.t, lateral: lat, position: pos, radius: 4.9 });
   }
@@ -1354,7 +1367,7 @@ export function buildTrackScene(
     bevelThickness: 0.08,
     bevelSize: 0.06,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 8,
   });
   rampWedgeGeo.translate(0, 0, -3.9);
   rampWedgeGeo.rotateY(-Math.PI / 2); // ramp rises along +Z
@@ -1378,26 +1391,18 @@ export function buildTrackScene(
     const lat = rDef.lateral * frame.halfWidth;
     const pos = frame.position.clone().addScaledVector(frame.right, lat);
 
-    const rampGroup = new THREE.Group();
-    rampGroup.position.copy(pos);
-    rampGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+    trackDummy.position.copy(pos);
+    trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), 0);
+    trackDummy.scale.set(1, 1, 1);
+    trackDummy.updateMatrix();
+    const rm = trackDummy.matrix;
 
-    const wedge = new THREE.Mesh(rampWedgeGeo, rampMat);
-    rampGroup.add(wedge);
-
-    const topStrip = new THREE.Mesh(rampTopGeo, boostMat);
-    topStrip.position.set(0, 1.06, -0.15);
-    topStrip.rotation.x = -Math.PI / 2 - 0.245;
-    rampGroup.add(topStrip);
-
+    trackBatch.addLocal(rampWedgeGeo, rampMat, rm, 0, 0, 0);
+    trackBatch.addLocal(rampTopGeo, boostMat, rm, 0, 1.06, -0.15, -Math.PI / 2 - 0.245, 0, 0);
     for (const s of [-1, 1]) {
-      const rail = new THREE.Mesh(rampRailGeo, rampRailMat);
-      rail.position.set(s * 3.82, 1.15, -0.1);
-      rail.rotation.x = -0.245;
-      rampGroup.add(rail);
+      trackBatch.addLocal(rampRailGeo, rampRailMat, rm, s * 3.82, 1.15, -0.1, -0.245, 0, 0);
     }
 
-    group.add(rampGroup);
     ramps.push({ t: rDef.t, lateral: lat, position: pos, radius: 4.9 });
   }
 
@@ -1443,36 +1448,28 @@ export function buildTrackScene(
     const glideRailMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
     disposables.push(glideTex, glideMat, glideSideMat, glideRailMat);
 
+    const beaconPosTmp = new THREE.Vector3();
     for (const gd of config.glideRamps) {
       const frame = spline.getFrameAtT(gd.t);
       const lat = gd.lateral * frame.halfWidth;
       const pos = frame.position.clone().addScaledVector(frame.right, lat);
 
-      const grGroup = new THREE.Group();
-      grGroup.position.copy(pos);
-      grGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+      trackDummy.position.copy(pos);
+      trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), 0);
+      trackDummy.scale.set(1, 1, 1);
+      trackDummy.updateMatrix();
+      const gm = trackDummy.matrix;
 
-      const wedge = new THREE.Mesh(rampWedgeGeo, glideSideMat);
-      wedge.scale.set(1.22, 1.25, 1.15);
-      grGroup.add(wedge);
-
-      const topStrip = new THREE.Mesh(rampTopGeo, glideMat);
-      topStrip.scale.set(1.22, 1.15, 1);
-      topStrip.position.set(0, 1.32, -0.18);
-      topStrip.rotation.x = -Math.PI / 2 - 0.26;
-      grGroup.add(topStrip);
-
+      trackBatch.addLocal(rampWedgeGeo, glideSideMat, gm, 0, 0, 0, 0, 0, 0, 1.22, 1.25, 1.15);
+      trackBatch.addLocal(rampTopGeo, glideMat, gm, 0, 1.32, -0.18, -Math.PI / 2 - 0.26, 0, 0, 1.22, 1.15, 1);
       for (const s of [-1, 1]) {
-        const rail = new THREE.Mesh(rampRailGeo, glideRailMat);
-        rail.position.set(s * 4.65, 1.4, -0.12);
-        rail.rotation.x = -0.26;
-        grGroup.add(rail);
+        trackBatch.addLocal(rampRailGeo, glideRailMat, gm, s * 4.65, 1.4, -0.12, -0.26, 0, 0);
       }
       const beacon = makeGlowSprite(0x38bdf8, 8.2, 0.62);
-      beacon.position.set(0, 3.0, 2.2);
-      grGroup.add(beacon);
+      beaconPosTmp.set(0, 3.0, 2.2).applyMatrix4(gm);
+      beacon.position.copy(beaconPosTmp);
+      group.add(beacon);
 
-      group.add(grGroup);
       glideRamps.push({
         t: gd.t,
         lateral: lat,
@@ -1482,6 +1479,8 @@ export function buildTrackScene(
       });
     }
   }
+
+  trackBatch.flush(group, disposables);
 
   const skyRings: SkyRingInstance[] = [];
   if (config.skyRings && config.skyRings.length > 0) {
@@ -1758,44 +1757,40 @@ export function buildTrackScene(
     }
   }
 
-  // 10c. HOA Cul-de-Sac Animated Oscillating Lawn Sprinklers spraying arching water fans!
+  // 10c. HOA Cul-de-Sac Animated Oscillating Lawn Sprinklers spraying arching water fans (instanced droplets!)
   const sprinklers: SprinklerInstance[] = [];
+  let sprinklerDropInst: THREE.InstancedMesh | null = null;
   if (config.sprinklers && config.sprinklers.length > 0) {
     const spBaseGeo = new THREE.BoxGeometry(1.15, 0.24, 0.72);
     const spPipeGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.05, 8);
     spPipeGeo.rotateZ(Math.PI / 2);
     const spBaseMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 });
     const spBrassMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.28, metalness: 0.7 });
-    const dropGeo = new THREE.SphereGeometry(0.26, 8, 6);
+    const dropGeo = new THREE.SphereGeometry(0.26, 7, 5);
     const dropMat = new THREE.MeshBasicMaterial({
       color: 0xbae6fd,
       transparent: true,
       opacity: 0.85,
     });
-    disposables.push(spBaseGeo, spPipeGeo, spBaseMat, spBrassMat, dropGeo, dropMat);
+    const dropsPerSprinkler = 14;
+    sprinklerDropInst = new THREE.InstancedMesh(dropGeo, dropMat, config.sprinklers.length * dropsPerSprinkler);
+    sprinklerDropInst.frustumCulled = false;
+    group.add(sprinklerDropInst);
+    disposables.push(spBaseGeo, spPipeGeo, spBaseMat, spBrassMat, dropGeo, dropMat, sprinklerDropInst);
 
+    const spBatch = new InstancedBatch();
+    let nextDropIdx = 0;
     for (const sd of config.sprinklers) {
       const frame = spline.getFrameAtT(sd.t);
       const basePos = frame.position.clone().addScaledVector(frame.right, sd.side * (frame.halfWidth + 2.3));
       const inwardDir = frame.right.clone().multiplyScalar(-sd.side);
 
-      const spGroup = new THREE.Group();
-      spGroup.position.set(basePos.x, basePos.y + 0.14, basePos.z);
-      spGroup.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
-      const base = new THREE.Mesh(spBaseGeo, spBaseMat);
-      const pipe = new THREE.Mesh(spPipeGeo, spBrassMat);
-      pipe.position.y = 0.24;
-      spGroup.add(base, pipe);
-      group.add(spGroup);
-
-      // 14 shimmering animated water beads forming 2 arching jet streams sweeping across the lane!
-      const droplets: THREE.Mesh[] = [];
-      for (let d = 0; d < 14; d++) {
-        const drop = new THREE.Mesh(dropGeo, dropMat);
-        drop.position.copy(basePos);
-        group.add(drop);
-        droplets.push(drop);
-      }
+      trackDummy.position.set(basePos.x, basePos.y + 0.14, basePos.z);
+      trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), 0);
+      trackDummy.scale.set(1, 1, 1);
+      trackDummy.updateMatrix();
+      spBatch.addLocal(spBaseGeo, spBaseMat, trackDummy.matrix, 0, 0, 0);
+      spBatch.addLocal(spPipeGeo, spBrassMat, trackDummy.matrix, 0, 0.24, 0);
 
       sprinklers.push({
         basePos,
@@ -1803,17 +1798,21 @@ export function buildTrackScene(
         sprayPos: basePos.clone().addScaledVector(inwardDir, 6.5),
         sprayRadius: 4.2,
         phase: sd.phase,
-        droplets,
+        dropletStart: nextDropIdx,
+        dropletCount: dropsPerSprinkler,
       });
+      nextDropIdx += dropsPerSprinkler;
     }
+    spBatch.flush(group, disposables);
   }
 
-  // 11. Embossed Mirror-Gleaming Gold Mario Coins (raised rim + vertical slot + CubeTexture sheen!)
+  // 11. Embossed Mirror-Gleaming Gold Mario Coins (instanced permanent coins: 60-80 -> 2 draw calls!)
   const coins: CoinInstance[] = [];
   const coinFaceCanvas = document.createElement('canvas');
-  coinFaceCanvas.width = 256;
-  coinFaceCanvas.height = 256;
+  coinFaceCanvas.width = 128;
+  coinFaceCanvas.height = 128;
   const cctx = coinFaceCanvas.getContext('2d')!;
+  cctx.scale(0.5, 0.5);
   const cg = cctx.createRadialGradient(96, 92, 16, 128, 128, 128);
   cg.addColorStop(0, '#fef08a');
   cg.addColorStop(0.55, '#facc15');
@@ -1844,7 +1843,7 @@ export function buildTrackScene(
   const coinFaceTex = new THREE.CanvasTexture(coinFaceCanvas);
   coinFaceTex.colorSpace = THREE.SRGBColorSpace;
 
-  const coinGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.24, 22);
+  const coinGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.24, 14);
   coinGeo.rotateX(Math.PI / 2);
   const coinEdgeMat = new THREE.MeshPhongMaterial({
     color: 0xeab308,
@@ -1871,17 +1870,33 @@ export function buildTrackScene(
   disposables.push(coinFaceTex, coinGeo, coinEdgeMat, coinFaceMat);
 
   let coinId = 0;
-  for (const line of config.coinLines) {
-    for (let k = 0; k < line.count; k++) {
-      const t = (line.tStart + k * 0.0085) % 1;
-      const frame = spline.getFrameAtT(t);
-      const pos = frame.position.clone().addScaledVector(frame.right, line.lateral * frame.halfWidth);
-      pos.y += 1.25;
-      const mesh = new THREE.Mesh(coinGeo, coinMats);
-      mesh.position.copy(pos);
-      group.add(mesh);
-      coins.push({ id: coinId++, position: pos, mesh, active: true, respawnTimer: 0 });
+  let permanentCoinCount = 0;
+  for (const line of config.coinLines) permanentCoinCount += line.count;
+
+  let coinInstMesh: THREE.InstancedMesh | null = null;
+  if (permanentCoinCount > 0) {
+    coinInstMesh = new THREE.InstancedMesh(coinGeo, coinMats, permanentCoinCount);
+    coinInstMesh.frustumCulled = false;
+    group.add(coinInstMesh);
+    disposables.push(coinInstMesh);
+
+    let cIdx = 0;
+    for (const line of config.coinLines) {
+      for (let k = 0; k < line.count; k++) {
+        const t = (line.tStart + k * 0.0085) % 1;
+        const frame = spline.getFrameAtT(t);
+        const pos = frame.position.clone().addScaledVector(frame.right, line.lateral * frame.halfWidth);
+        pos.y += 1.25;
+        trackDummy.position.copy(pos);
+        trackDummy.rotation.set(0, 0, 0);
+        trackDummy.scale.set(1, 1, 1);
+        trackDummy.updateMatrix();
+        coinInstMesh.setMatrixAt(cIdx, trackDummy.matrix);
+        coins.push({ id: coinId++, position: pos, mesh: null, instanceIndex: cIdx, active: true, respawnTimer: 0 });
+        cIdx++;
+      }
     }
+    coinInstMesh.instanceMatrix.needsUpdate = true;
   }
 
   const spawnSpilledCoins = (origin: THREE.Vector3, groundY: number, count: number) => {
@@ -1934,7 +1949,6 @@ export function buildTrackScene(
   coins.forEach((c) => markDynamic(c.mesh));
   thwomps.forEach((t) => markDynamic(t.mesh));
   mowers.forEach((m) => markDynamic(m.mesh));
-  sprinklers.forEach((s) => s.droplets.forEach(markDynamic));
   skyRings.forEach((sr) => markDynamic(sr.mesh));
 
   group.updateMatrixWorld(true);
@@ -1946,6 +1960,8 @@ export function buildTrackScene(
 
   const mutation = new TrackMutationController(spline, group, oceanOrLavaMesh);
   scene.add(group);
+
+  const animDummy = new THREE.Object3D();
 
   return {
     group,
@@ -1999,13 +2015,14 @@ export function buildTrackScene(
         swayingPalms[i].rotation.z = Math.sin(time * 1.4 + i) * 0.04;
       }
 
-      // Coins
+      // Coins (instanced permanent coins + temporary spilled coins)
+      let coinsDirty = false;
       for (let i = coins.length - 1; i >= 0; i--) {
         const c = coins[i];
         if (c.temporary) {
           c.life = (c.life ?? 0) - dt;
           if (!c.active || c.life <= 0) {
-            group.remove(c.mesh);
+            if (c.mesh) group.remove(c.mesh);
             coins.splice(i, 1);
             continue;
           }
@@ -2021,20 +2038,35 @@ export function buildTrackScene(
               if (c.vel.y < 1.2) c.vel.set(0, 0, 0);
             }
           }
-          c.mesh.position.copy(c.position);
-          c.mesh.rotation.y = time * 6 + c.id;
+          if (c.mesh) {
+            c.mesh.position.copy(c.position);
+            c.mesh.rotation.y = time * 6 + c.id;
+          }
           continue;
         }
         if (!c.active) {
           c.respawnTimer -= dt;
           if (c.respawnTimer <= 0) {
             c.active = true;
-            c.mesh.visible = true;
           }
-        } else {
-          c.mesh.rotation.y = time * 3.4 + c.id * 0.5;
-          c.mesh.position.y = c.position.y + Math.sin(time * 4 + c.id) * 0.2;
         }
+        if (coinInstMesh && c.instanceIndex !== undefined) {
+          if (c.active) {
+            animDummy.position.set(c.position.x, c.position.y + Math.sin(time * 4 + c.id) * 0.2, c.position.z);
+            animDummy.rotation.set(0, time * 3.4 + c.id * 0.5, 0);
+            animDummy.scale.set(1, 1, 1);
+          } else {
+            animDummy.position.set(c.position.x, -999, c.position.z);
+            animDummy.rotation.set(0, 0, 0);
+            animDummy.scale.set(0, 0, 0);
+          }
+          animDummy.updateMatrix();
+          coinInstMesh.setMatrixAt(c.instanceIndex, animDummy.matrix);
+          coinsDirty = true;
+        }
+      }
+      if (coinInstMesh && coinsDirty) {
+        coinInstMesh.instanceMatrix.needsUpdate = true;
       }
 
       // Thwomps
@@ -2084,30 +2116,34 @@ export function buildTrackScene(
         }
       }
 
-      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac — geysers on Lap-3 Trash Day!)
-      const geyserMult = mutation.active && mutation.meta.sprinklerGeyser ? 2.4 : 1.0;
-      for (const sp of sprinklers) {
-        // Oscillating spray reach sweeps smoothly between 3.5 and 11.5 units across the asphalt!
-        const sweep = 0.5 + 0.5 * Math.sin(time * 1.9 + sp.phase);
-        const reach = 4.0 + sweep * 7.5;
-        const apexH = (3.2 + (1 - sweep * 0.35) * 2.2) * geyserMult;
-        sp.sprayPos.copy(sp.basePos).addScaledVector(sp.inwardDir, reach);
-        const count = sp.droplets.length;
-        for (let i = 0; i < count; i++) {
-          const jetIdx = i % 2; // two slightly offset streams for a fan look
-          const u = ((i / count) + time * 1.65 + sp.phase * 0.13) % 1;
-          const dist = u * reach;
-          const yArc = 0.45 + Math.sin(u * Math.PI) * apexH;
-          const sideFan = (jetIdx === 0 ? -0.9 : 0.9) * u;
-          const drop = sp.droplets[i];
-          drop.position.set(
-            sp.basePos.x + sp.inwardDir.x * dist - sp.inwardDir.z * sideFan,
-            sp.basePos.y + yArc,
-            sp.basePos.z + sp.inwardDir.z * dist + sp.inwardDir.x * sideFan,
-          );
-          const sc = (0.72 + Math.sin(u * Math.PI) * 0.65) * (geyserMult > 1 ? 1.45 : 1.0);
-          drop.scale.setScalar(sc);
+      // Animated Oscillating Lawn Sprinklers (HOA Cul-de-Sac — instanced water beads!)
+      if (sprinklerDropInst && sprinklers.length > 0) {
+        const geyserMult = mutation.active && mutation.meta.sprinklerGeyser ? 2.4 : 1.0;
+        animDummy.rotation.set(0, 0, 0);
+        for (const sp of sprinklers) {
+          const sweep = 0.5 + 0.5 * Math.sin(time * 1.9 + sp.phase);
+          const reach = 4.0 + sweep * 7.5;
+          const apexH = (3.2 + (1 - sweep * 0.35) * 2.2) * geyserMult;
+          sp.sprayPos.copy(sp.basePos).addScaledVector(sp.inwardDir, reach);
+          const count = sp.dropletCount;
+          for (let i = 0; i < count; i++) {
+            const jetIdx = i % 2;
+            const u = ((i / count) + time * 1.65 + sp.phase * 0.13) % 1;
+            const dist = u * reach;
+            const yArc = 0.45 + Math.sin(u * Math.PI) * apexH;
+            const sideFan = (jetIdx === 0 ? -0.9 : 0.9) * u;
+            animDummy.position.set(
+              sp.basePos.x + sp.inwardDir.x * dist - sp.inwardDir.z * sideFan,
+              sp.basePos.y + yArc,
+              sp.basePos.z + sp.inwardDir.z * dist + sp.inwardDir.x * sideFan,
+            );
+            const sc = (0.72 + Math.sin(u * Math.PI) * 0.65) * (geyserMult > 1 ? 1.45 : 1.0);
+            animDummy.scale.setScalar(sc);
+            animDummy.updateMatrix();
+            sprinklerDropInst.setMatrixAt(sp.dropletStart + i, animDummy.matrix);
+          }
         }
+        sprinklerDropInst.instanceMatrix.needsUpdate = true;
       }
 
       for (const p of animatedProps) p.rotation.z += dt * 0.55;

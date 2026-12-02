@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
 import { markShared } from '../utils/dispose';
+import { mergeStaticChildrenByMaterial } from '../utils/meshMerge';
 
 // =====================================================================================
 //  MIDLIFE KART v2.0 — Character Studio
@@ -315,8 +316,8 @@ const hairShellCache = new Map<string, { geo: THREE.BufferGeometry; puffs: PuffS
 function buildHairShell(id: string, def: HairDef): { geo: THREE.BufferGeometry; puffs: PuffSet | null } {
   const cached = hairShellCache.get(id);
   if (cached) return cached;
-  const W = 44;
-  const H = 32;
+  const W = 24;
+  const H = 18;
   const geo = new THREE.SphereGeometry(1, W, H);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const puffs = buildPuffs(def);
@@ -346,9 +347,10 @@ function getHairTexture(id: string, def: HairDef): THREE.CanvasTexture {
   const cached = hairTexCache.get(id);
   if (cached) return cached;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
+  c.width = 256;
+  c.height = 128;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const [base, mid, hi, dark] = def.palette;
   const r = rng(id.length * 977 + 13);
   ctx.fillStyle = base;
@@ -846,9 +848,10 @@ function paintFace(racer: RacerConfig, expr: Expression): HTMLCanvasElement {
   const def = HAIR_DEFS[racer.id] ?? HAIR_DEFS.gary;
   const skin = racer.appearance.skinColor;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = 256;
+  c.height = 256;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const r = rng(racer.id.charCodeAt(0) * 131 + 7);
 
   // Skin base + subtle subsurface warmth
@@ -998,8 +1001,8 @@ export function warmupDriverTextures(renderer: THREE.WebGLRenderer) {
 let cachedHeadGeo: THREE.BufferGeometry | null = null;
 function getHeadGeometry(): THREE.BufferGeometry {
   if (cachedHeadGeo) return cachedHeadGeo;
-  const W = 36;
-  const H = 28;
+  const W = 24;
+  const H = 18;
   const geo = new THREE.SphereGeometry(1, W, H);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
@@ -1037,15 +1040,29 @@ function getHeadGeometry(): THREE.BufferGeometry {
 // =====================================================================================
 
 const outfitCache = new Map<string, THREE.CanvasTexture>();
+const sleeveTexCache = new Map<string, THREE.CanvasTexture>();
+function getSleeveTexture(racer: RacerConfig): THREE.CanvasTexture {
+  const cached = sleeveTexCache.get(racer.id);
+  if (cached) return cached;
+  const outfitTex = getOutfitTexture(racer);
+  const sleeveTex = markShared(outfitTex.clone());
+  sleeveTex.repeat.set(0.25, 0.6);
+  sleeveTex.offset.set(0.125, 0.2);
+  sleeveTex.needsUpdate = true;
+  sleeveTexCache.set(racer.id, sleeveTex);
+  return sleeveTex;
+}
+
 function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
   const cached = outfitCache.get(racer.id);
   if (cached) return cached;
   const W = 512;
   const H = 256;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = W / 2;
+  c.height = H / 2;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const r = rng(racer.id.charCodeAt(1) * 71 + 3);
   const F = 256;
   const skin = css(racer.appearance.skinColor);
@@ -1608,7 +1625,6 @@ interface ArmRig {
   side: number;
   upper: THREE.Object3D;
   fore: THREE.Object3D;
-  elbow: THREE.Mesh;
   hand: THREE.Group;
   L1: number;
   L2: number;
@@ -1637,7 +1653,6 @@ function solveArm(arm: ArmRig, shoulder: THREE.Vector3, target: THREE.Vector3) {
 
   arm.upper.position.copy(shoulder);
   arm.upper.quaternion.setFromUnitVectors(_Y, _s.copy(_e).sub(shoulder).normalize());
-  arm.elbow.position.copy(_e);
   arm.fore.position.copy(_e);
   const foreDir = _s.copy(_w).sub(_e).normalize();
   arm.fore.quaternion.setFromUnitVectors(_Y, foreDir);
@@ -1666,11 +1681,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   const skinMat = makeMat(app.skinColor, 0.62, 0.0);
   const outfitTex = getOutfitTexture(racer);
   const outfitMat = makeMat(0xffffff, 0.72, 0.03, outfitTex);
-  const sleeveTex = outfitTex.clone();
-  sleeveTex.repeat.set(0.25, 0.6);
-  sleeveTex.offset.set(0.125, 0.2);
-  sleeveTex.needsUpdate = true;
-  const sleeveMat = makeMat(0xffffff, 0.72, 0.03, sleeveTex);
+  const sleeveMat = makeMat(0xffffff, 0.72, 0.03, getSleeveTexture(racer));
   const solidOutfitColor =
     id === 'barb' ? 0xc58b3c :
     id === 'gary' ? 0x5d93df :
@@ -1688,7 +1699,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     : [[0.32, -0.42], [0.36, -0.2], [0.4, 0.05], [0.42, 0.28], [0.42, 0.48], [0.4, 0.62], [0.34, 0.74], [0.22, 0.83], [0.14, 0.88]];
   const torsoGeo = new THREE.LatheGeometry(
     prof.map(([rr, y]) => new THREE.Vector2(rr * ts, y)),
-    36,
+    20,
     Math.PI,
     Math.PI * 2,
   );
@@ -1696,7 +1707,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   torso.scale.set(1.2, 1, 0.84);
   torsoPivot.add(torso);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.32, 16), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.32, 10), skinMat);
   neck.position.set(0, 0.95, 0.0);
   torsoPivot.add(neck);
 
@@ -1715,12 +1726,12 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     const shin = new THREE.Vector3(s * 0.26 * ts, -0.36, 0.92);
     for (const [a, b, r0] of [[hip, knee, 0.15], [knee, shin, 0.12]] as [THREE.Vector3, THREE.Vector3, number][]) {
       const len = a.distanceTo(b);
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(r0 * 0.9 * ts, r0 * ts, len, 14, 1, true), pantsMat);
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(r0 * 0.9 * ts, r0 * ts, len, 10, 1, true), pantsMat);
       seg.position.copy(a).add(b).multiplyScalar(0.5);
       seg.quaternion.setFromUnitVectors(_Y, b.clone().sub(a).normalize());
       driverGroup.add(seg);
     }
-    const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.128 * ts, 14, 12), pantsMat);
+    const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.128 * ts, 10, 8), pantsMat);
     kneeBall.position.copy(knee);
     driverGroup.add(kneeBall);
   }
@@ -1740,12 +1751,12 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   // Sculpted nose
   const noseSize = id === 'rick' ? 0.105 : id === 'carl' ? 0.09 : id === 'barb' || id === 'linda' ? 0.075 : 0.085;
   const noseP = headSurface(-0.075, 0, -0.035);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(noseSize, 16, 12), skinMat);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(noseSize, 12, 8), skinMat);
   nose.scale.set(1.0, 0.92, id === 'carl' ? 1.35 : 1.12);
   nose.position.copy(noseP);
   headGroup.add(nose);
   for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.SphereGeometry(noseSize * 0.55, 10, 8), skinMat);
+    const wing = new THREE.Mesh(new THREE.SphereGeometry(noseSize * 0.55, 8, 6), skinMat);
     wing.position.copy(noseP).add(new THREE.Vector3(s * noseSize * 0.75, -noseSize * 0.35, -noseSize * 0.25));
     headGroup.add(wing);
   }
@@ -1754,11 +1765,11 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   const earInnerMat = makeMat(new THREE.Color(app.skinColor).multiplyScalar(0.78).getHex(), 0.7, 0);
   for (const s of [-1, 1]) {
     const ep = headSurface(0.02, s * Math.PI * 0.5, -0.02);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), skinMat);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), skinMat);
     ear.scale.set(0.42, 1.0, 0.72);
     ear.position.copy(ep);
     ear.rotation.y = s * 0.35;
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), earInnerMat);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), earInnerMat);
     inner.scale.set(0.3, 1.0, 0.65);
     inner.position.copy(ep).add(new THREE.Vector3(s * 0.035, 0, 0.01));
     inner.rotation.y = s * 0.35;
@@ -1770,11 +1781,11 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     for (const s of [-1, 1]) {
       const ep = headSurface(-0.22, s * Math.PI * 0.5, 0.03);
       if (id === 'linda') {
-        const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 12), makePaintMat(0xfdfaf3, 0.08, 0.3, 1.2));
+        const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), makePaintMat(0xfdfaf3, 0.08, 0.3, 1.2));
         pearl.position.copy(ep);
         headGroup.add(pearl);
       } else {
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 8, 24), makePaintMat(app.earringColor, 0.1, 0.95, 1.4));
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 16), makePaintMat(app.earringColor, 0.1, 0.95, 1.4));
         hoop.position.copy(ep).add(new THREE.Vector3(0, -0.09, 0));
         hoop.rotation.y = Math.PI / 2;
         headGroup.add(hoop);
@@ -1797,8 +1808,6 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
 
   if (id === 'gary') {
     // Windswept comb-over: sculpted combed locks swooping smoothly across and fluttering back in the breeze!
-    const lockMat = new THREE.MeshStandardMaterial({ map: hairTex, roughness: 0.55, metalness: 0.02 });
-    register(lockMat);
     const lockGroup = new THREE.Group();
     for (let k = 0; k < 3; k++) {
       const pts: THREE.Vector3[] = [];
@@ -1816,18 +1825,19 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
         }
         pts.push(pt);
       }
-      const geo = taperedTube(new THREE.CatmullRomCurve3(pts), 24, 8, (t) => 0.056 * (1 - t * 0.72) + 0.012, 0.52);
-      lockGroup.add(new THREE.Mesh(geo, lockMat));
+      const geo = taperedTube(new THREE.CatmullRomCurve3(pts), 16, 6, (t) => 0.056 * (1 - t * 0.72) + 0.012, 0.52);
+      lockGroup.add(new THREE.Mesh(geo, hairMat));
     }
-    combOver = new THREE.Mesh(new THREE.BufferGeometry(), lockMat);
+    mergeStaticChildrenByMaterial(lockGroup);
+    combOver = new THREE.Mesh(new THREE.BufferGeometry(), hairMat);
     combOver.add(lockGroup);
     headGroup.add(combOver);
   } else if (id === 'brenda') {
     // Pink foam rollers nestled into the curls
     const curlerMat = makeMat(0xf45ca8, 0.5, 0.02);
     const coreMat = makeMat(0xffd1e8, 0.5, 0.02);
-    const curlerGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.24, 16);
-    const coreGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.26, 10);
+    const curlerGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.24, 10);
+    const coreGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.26, 8);
     const spots: [number, number][] = [
       [1.25, 0], [1.0, 0.0], [0.95, 0.55], [0.95, -0.55], [0.7, 1.05], [0.7, -1.05],
       [0.6, 2.0], [0.6, -2.0], [0.9, 2.7], [0.95, Math.PI], [0.4, 1.6], [0.4, -1.6],
@@ -1858,11 +1868,11 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     });
     register(visorMat);
     const bandR = hairSurfacePoint(def, puffs, dirFromLatLon(0.55, Math.PI / 2)).x + 0.01;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(bandR, bandR * 1.02, 0.1, 40, 1, true), visorMat);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(bandR, bandR * 1.02, 0.1, 24, 1, true), visorMat);
     band.scale.set(1, 1, 0.97);
     band.position.set(0, headSurface(0.6, 0).y - 0.02, -0.01);
     band.rotation.x = -0.12;
-    const brim = new THREE.Mesh(new THREE.RingGeometry(bandR * 0.98, bandR + 0.26, 40, 1, -0.15, Math.PI + 0.3), visorMat);
+    const brim = new THREE.Mesh(new THREE.RingGeometry(bandR * 0.98, bandR + 0.26, 24, 1, -0.15, Math.PI + 0.3), visorMat);
     brim.rotation.x = -Math.PI / 2 + 0.25;
     brim.rotation.z = Math.PI;
     brim.position.set(0, band.position.y - 0.02, 0.02);
@@ -1877,11 +1887,11 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       start.clone().add(new THREE.Vector3(0.02, -0.34, -0.2)),
       start.clone().add(new THREE.Vector3(0.0, -0.52, -0.16)),
     ]);
-    ponytail = new THREE.Mesh(taperedTube(curve, 20, 12, (t) => 0.1 * (1 - t) * (0.6 + 0.6 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) + 0.01), hairMat);
+    ponytail = new THREE.Mesh(taperedTube(curve, 14, 8, (t) => 0.1 * (1 - t) * (0.6 + 0.6 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) + 0.01), hairMat);
     const pivot = start.clone();
     ponytail.geometry.translate(-pivot.x, -pivot.y, -pivot.z);
     ponytail.position.copy(pivot);
-    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 8, 16), makeMat(0x111827, 0.6, 0.05));
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 6, 12), makeMat(0x111827, 0.6, 0.05));
     tie.position.set(0, -0.05, -0.06);
     tie.rotation.x = 0.6;
     ponytail.add(tie);
@@ -1895,7 +1905,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       palette: ['#8d9198', '#b3b7bd', '#e6e8eb', '#5a5e64'],
       paintAlpha: 1,
     };
-    const beardGeo = new THREE.SphereGeometry(1, 36, 24);
+    const beardGeo = new THREE.SphereGeometry(1, 18, 12);
     const bp = beardGeo.attributes.position as THREE.BufferAttribute;
     const bPuffs = buildPuffs(beardDef);
     const nn = new THREE.Vector3();
@@ -1913,7 +1923,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       bp.setXYZ(i, out.x, out.y, out.z);
     }
     beardGeo.computeVertexNormals();
-    fixSphereSeams(beardGeo, 36, 24);
+    fixSphereSeams(beardGeo, 18, 12);
     const beardMat = new THREE.MeshStandardMaterial({ map: getHairTexture('vern-beard', beardDef), roughness: 0.75 });
     register(beardMat);
     headGroup.add(new THREE.Mesh(beardGeo, beardMat));
@@ -1925,7 +1935,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       stachePts.push(headSurface(-0.22 - Math.abs(lon) * 0.22, lon, 0.014));
     }
     headGroup.add(new THREE.Mesh(
-      taperedTube(new THREE.CatmullRomCurve3(stachePts), 24, 8, (t) => 0.015 + 0.022 * Math.sin(t * Math.PI)),
+      taperedTube(new THREE.CatmullRomCurve3(stachePts), 14, 6, (t) => 0.015 + 0.022 * Math.sin(t * Math.PI)),
       beardMat,
     ));
   } else if (id === 'debra') {
@@ -1933,7 +1943,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     const bandMat = makeMat(0xa3e635, 0.7, 0.0);
     const bandY = headSurface(0.62, 0).y;
     const bandR = HEAD_R * Math.cos(0.5) + 0.08;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(bandR, 0.055, 12, 40), bandMat);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(bandR, 0.055, 8, 24), bandMat);
     band.rotation.x = Math.PI / 2 - 0.3;
     band.position.set(0, bandY - 0.07, -0.02);
     band.scale.set(1.0, 0.97, 1.4);
@@ -2041,15 +2051,15 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       const frontPull = Math.max(0, Math.cos(a));
       pts.push(new THREE.Vector3(Math.sin(a) * 0.23, 0.86 - frontPull * 0.24, Math.cos(a) * 0.26 + frontPull * 0.14));
     }
-    const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 48, 0.024, 8, true), chainMat);
-    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.02, 18), chainMat);
+    const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 24, 0.024, 6, true), chainMat);
+    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.02, 12), chainMat);
     medal.rotation.x = Math.PI / 2 - 0.35;
     medal.position.set(0, 0.6, 0.4);
     torsoPivot.add(chain, medal);
   }
   if (id === 'barb') {
     const pearlMat = makePaintMat(0xfdf8ee, 0.08, 0.3, 1.2);
-    const pearlGeo = new THREE.SphereGeometry(0.024, 8, 6);
+    const pearlGeo = new THREE.SphereGeometry(0.024, 6, 5);
     for (let i = 0; i < 17; i++) {
       const a = -1.35 + (i / 16) * 2.7;
       const pearl = new THREE.Mesh(pearlGeo, pearlMat);
@@ -2066,12 +2076,13 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   wheelPivot.add(wheelSpin);
   const gripMat = makeMat(0x16181d, 0.7, 0.05);
   const hubMat = makePaintMat(racer.accentHex, 0.2, 0.4, 1.0);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.042, 12, 32), gripMat);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.06, 18), hubMat);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.042, 8, 20), gripMat);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.06, 12), hubMat);
   hub.rotation.x = Math.PI / 2;
   wheelSpin.add(rim, hub);
+  const spokeMat = makePaintMat(0x94a3b8, 0.2, 0.8, 1);
   for (const a of [Math.PI / 2 + 0.0, Math.PI * 1.15, -Math.PI * 0.15]) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.025), makePaintMat(0x94a3b8, 0.2, 0.8, 1));
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.025), spokeMat);
     spoke.position.set(Math.cos(a + Math.PI) * 0.15, Math.sin(a + Math.PI) * 0.15, 0);
     spoke.rotation.z = a + Math.PI;
     wheelSpin.add(spoke);
@@ -2095,71 +2106,76 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     const upperG = new THREE.Group();
     const sleeveR = 0.125 * ts;
     if (longSleeve) {
-      const g = new THREE.CylinderGeometry(0.11 * ts, sleeveR, L1, 14, 1, true);
+      const g = new THREE.CylinderGeometry(0.11 * ts, sleeveR, L1, 10, 1, true);
       g.translate(0, L1 / 2, 0);
       upperG.add(new THREE.Mesh(g, sleeveMat));
     } else {
-      const skinG = new THREE.CylinderGeometry(0.085 * ts, 0.1 * ts, L1, 12, 1, true);
+      const skinG = new THREE.CylinderGeometry(0.085 * ts, 0.1 * ts, L1, 10, 1, true);
       skinG.translate(0, L1 / 2, 0);
       upperG.add(new THREE.Mesh(skinG, skinMat));
-      const slv = new THREE.CylinderGeometry(0.13 * ts, sleeveR + 0.01, L1 * 0.55, 14, 1, true);
+      const slv = new THREE.CylinderGeometry(0.13 * ts, sleeveR + 0.01, L1 * 0.55, 10, 1, true);
       slv.translate(0, L1 * 0.275, 0);
       upperG.add(new THREE.Mesh(slv, sleeveMat));
-      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.128 * ts, 0.014, 6, 16), outfitSolidMat);
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.128 * ts, 0.014, 6, 12), outfitSolidMat);
       hem.rotation.x = Math.PI / 2;
       hem.position.y = L1 * 0.55;
       upperG.add(hem);
     }
-    const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(sleeveR + 0.02, 14, 12), outfitSolidMat);
+    const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(sleeveR + 0.02, 10, 8), outfitSolidMat);
     upperG.add(shoulderBall);
 
     const foreG = new THREE.Group();
     const foreMat = longSleeve ? sleeveMat : skinMat;
-    const fg = new THREE.CylinderGeometry(0.075 * ts, longSleeve ? 0.105 * ts : 0.085 * ts, L2, 12, 1, true);
+    const fg = new THREE.CylinderGeometry(0.075 * ts, longSleeve ? 0.105 * ts : 0.085 * ts, L2, 10, 1, true);
     fg.translate(0, L2 / 2, 0);
     foreG.add(new THREE.Mesh(fg, foreMat));
     if (longSleeve) {
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.085 * ts, 0.085 * ts, 0.06, 12), id === 'brenda' ? makeMat(0xf8fafc, 0.9, 0) : outfitSolidMat);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.085 * ts, 0.085 * ts, 0.06, 10), id === 'brenda' ? makeMat(0xf8fafc, 0.9, 0) : outfitSolidMat);
       cuff.position.y = L2 - 0.03;
       foreG.add(cuff);
     }
     if (id === 'debra') {
-      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.08, 12), makeMat(0x84cc16, 0.75, 0.0));
+      const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.08, 10), makeMat(0x84cc16, 0.75, 0.0));
       wb.position.y = L2 - 0.05;
       foreG.add(wb);
     }
     if (id === 'vern') {
-      const watch = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 14), makePaintMat(0xfacc15, 0.1, 0.95, 1.4));
+      const watch = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), makePaintMat(0xfacc15, 0.1, 0.95, 1.4));
       watch.position.y = L2 - 0.08;
       foreG.add(watch);
     }
-    const elbow = new THREE.Mesh(new THREE.SphereGeometry(longSleeve ? 0.108 * ts : 0.088 * ts, 12, 10), longSleeve ? outfitSolidMat : skinMat);
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(longSleeve ? 0.108 * ts : 0.088 * ts, 8, 7), longSleeve ? outfitSolidMat : skinMat);
+    foreG.add(elbow);
 
     // Mitten-fist with thumb wrapped around the rim
     const hand = new THREE.Group();
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 12), gloveMat);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), gloveMat);
     palm.scale.set(1.0, 1.15, 0.92);
     palm.position.y = 0.04;
-    const knuckles = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.1, 4, 8), gloveMat);
+    const knuckles = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.1, 3, 6), gloveMat);
     knuckles.rotation.z = Math.PI / 2;
     knuckles.position.set(0, 0.1, 0.05);
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.07, 4, 8), gloveMat);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.07, 3, 6), gloveMat);
     thumb.position.set(-side * 0.07, 0.06, 0.04);
     thumb.rotation.z = side * 0.9;
     hand.add(palm, knuckles, thumb);
     if (id === 'vern' || id === 'barb') {
-      const cuffRing = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.05, 12), gloveMat);
+      const cuffRing = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.05, 8), gloveMat);
       cuffRing.position.y = -0.04;
       hand.add(cuffRing);
     }
 
-    group.add(upperG, foreG, elbow, hand);
+    // Merge static sub-meshes within each rigid arm bone!
+    mergeStaticChildrenByMaterial(upperG);
+    mergeStaticChildrenByMaterial(foreG);
+    mergeStaticChildrenByMaterial(hand);
+
+    group.add(upperG, foreG, hand);
     return {
       group,
       side,
       upper: upperG,
       fore: foreG,
-      elbow,
       hand,
       L1,
       L2,
@@ -2171,6 +2187,23 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   const armL = buildArm(1);
   const armR = buildArm(-1);
   driverGroup.add(armL.group, armR.group);
+
+  // Merge static sub-meshes per rigid driver pivot (~70 meshes -> ~14 draw calls, 100% identical animations!)
+  const headExclude = new Set<THREE.Object3D>([hairBouncer]);
+  if (ponytail) headExclude.add(ponytail);
+  if (combOver) headExclude.add(combOver);
+  const hairExclude = new Set<THREE.Object3D>();
+  if (combOver) hairExclude.add(combOver);
+  if (ponytail) hairExclude.add(ponytail);
+
+  mergeStaticChildrenByMaterial(
+    driverGroup,
+    new Set<THREE.Object3D>([torsoPivot, wheelPivot, armL.group, armR.group]),
+  );
+  mergeStaticChildrenByMaterial(torsoPivot, new Set<THREE.Object3D>([headGroup]));
+  mergeStaticChildrenByMaterial(headGroup, headExclude);
+  mergeStaticChildrenByMaterial(hairBouncer, hairExclude);
+  mergeStaticChildrenByMaterial(wheelSpin);
 
   // ---------------- Pose solver ----------------
   const gripLocal = new THREE.Vector3();

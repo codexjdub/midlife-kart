@@ -168,13 +168,19 @@ export function plateText(id: string) {
  * Paints the livery directly into the body's loft UV space: racing stripes over the top, sponsor
  * lettering & number roundels on the flanks, character-specific art (flames, leopard, checkers…).
  */
+const liveryTexCache = new Map<string, THREE.CanvasTexture>();
+
 export function createLiveryTexture(racer: RacerConfig, racerNum: number): THREE.CanvasTexture {
+  const cacheKey = `${racer.id}:${racerNum}`;
+  const cached = liveryTexCache.get(cacheKey);
+  if (cached) return cached;
   const W = 1024;
   const H = 512;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = W / 2;
+  c.height = H / 2;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const base = adjustPaint(racer.kartHex);
   const acc = adjustPaint(racer.accentHex);
   const baseCss = '#' + base.getHexString();
@@ -339,9 +345,10 @@ export function createLiveryTexture(racer: RacerConfig, racerNum: number): THREE
     ctx.stroke();
   }
 
-  const tex = new THREE.CanvasTexture(c);
+  const tex = markShared(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  liveryTexCache.set(cacheKey, tex);
   return tex;
 }
 
@@ -383,7 +390,7 @@ export function makeGlowSprite(color: number, size: number, opacity = 0.9): THRE
 /** NACA-style airfoil extruded across the kart for a genuinely curved rear wing. */
 export function buildAirfoilGeo(span: number, chord: number, thick: number): THREE.BufferGeometry {
   const shape = new THREE.Shape();
-  const N = 20;
+  const N = 10;
   const top: THREE.Vector2[] = [];
   const bot: THREE.Vector2[] = [];
   for (let i = 0; i <= N; i++) {
@@ -396,7 +403,7 @@ export function buildAirfoilGeo(span: number, chord: number, thick: number): THR
   shape.moveTo(top[0].x, top[0].y);
   for (let i = 1; i <= N; i++) shape.lineTo(top[i].x, top[i].y);
   for (let i = N; i >= 0; i--) shape.lineTo(bot[i].x, bot[i].y);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2, curveSegments: 4 });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 1, curveSegments: 3 });
   geo.translate(-chord * 0.5, 0, -span / 2);
   geo.rotateY(Math.PI / 2); // span along X, chord along -Z… leading edge forward
   geo.computeVertexNormals();
@@ -416,8 +423,8 @@ export function buildSweptEndplateGeo(length: number, height: number, thick = 0.
     bevelEnabled: true,
     bevelThickness: 0.014,
     bevelSize: 0.012,
-    bevelSegments: 2,
-    curveSegments: 6,
+    bevelSegments: 1,
+    curveSegments: 4,
   });
   geo.translate(0, 0, -thick * 0.5);
   geo.rotateY(-Math.PI / 2); // length along Z, thickness along X
@@ -430,14 +437,62 @@ let tyreGeo: THREE.BufferGeometry | null = null;
 export function getTyreGeometry(): THREE.BufferGeometry {
   if (tyreGeo) return tyreGeo;
   const prof = [
-    [0.29, -0.2], [0.33, -0.245], [0.39, -0.255], [0.43, -0.235], [0.452, -0.18], [0.46, -0.1], [0.462, 0],
-    [0.46, 0.1], [0.452, 0.18], [0.43, 0.235], [0.39, 0.255], [0.33, 0.245], [0.29, 0.2],
+    [0.29, -0.2], [0.34, -0.248], [0.41, -0.248], [0.452, -0.17], [0.462, 0],
+    [0.452, 0.17], [0.41, 0.248], [0.34, 0.248], [0.29, 0.2],
   ].map(([r, y]) => new THREE.Vector2(r, y));
-  const g = markShared(new THREE.LatheGeometry(prof, 36));
+  const g = markShared(new THREE.LatheGeometry(prof, 20));
   g.rotateZ(Math.PI / 2);
   g.computeVertexNormals();
   tyreGeo = g;
   return g;
+}
+
+/** Combined outer + inner wheel rim discs in a single draw call per wheel. */
+let rimPairGeo: THREE.BufferGeometry | null = null;
+export function getRimPairGeometry(): THREE.BufferGeometry {
+  if (rimPairGeo) return rimPairGeo;
+  const outer = new THREE.CircleGeometry(0.305, 16);
+  outer.rotateY(Math.PI / 2);
+  outer.translate(0.215, 0, 0);
+  const inner = new THREE.CircleGeometry(0.305, 16);
+  inner.rotateY(-Math.PI / 2);
+  inner.translate(-0.215, 0, 0);
+
+  const posA = outer.attributes.position.array as Float32Array;
+  const posB = inner.attributes.position.array as Float32Array;
+  const nrmA = outer.attributes.normal.array as Float32Array;
+  const nrmB = inner.attributes.normal.array as Float32Array;
+  const uvA = outer.attributes.uv.array as Float32Array;
+  const uvB = inner.attributes.uv.array as Float32Array;
+  const idxA = outer.index!.array;
+  const idxB = inner.index!.array;
+  const vCountA = outer.attributes.position.count;
+
+  const pos = new Float32Array(posA.length + posB.length);
+  pos.set(posA, 0);
+  pos.set(posB, posA.length);
+  const nrm = new Float32Array(nrmA.length + nrmB.length);
+  nrm.set(nrmA, 0);
+  nrm.set(nrmB, nrmA.length);
+  const uv = new Float32Array(uvA.length + uvB.length);
+  uv.set(uvA, 0);
+  uv.set(uvB, uvA.length);
+  const idx = new Uint16Array(idxA.length + idxB.length);
+  idx.set(idxA, 0);
+  for (let i = 0; i < idxB.length; i++) {
+    idx[idxA.length + i] = idxB[i] + vCountA;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  merged.computeBoundingSphere();
+  outer.dispose();
+  inner.dispose();
+  rimPairGeo = markShared(merged);
+  return rimPairGeo;
 }
 
 let treadTex: THREE.CanvasTexture | null = null;

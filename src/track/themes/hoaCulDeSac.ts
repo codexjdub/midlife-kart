@@ -51,10 +51,10 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
     return tex;
   };
 
-  const flamingoLegGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.05, 6);
-  const flamingoBodyGeo = new THREE.SphereGeometry(0.32, 10, 8);
-  const flamingoNeckGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.72, 8);
-  const flamingoHeadGeo = new THREE.SphereGeometry(0.14, 8, 8);
+  const flamingoLegGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.05, 5);
+  const flamingoBodyGeo = new THREE.SphereGeometry(0.32, 8, 6);
+  const flamingoNeckGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.72, 6);
+  const flamingoHeadGeo = new THREE.SphereGeometry(0.14, 7, 5);
   disposables.push(flamingoLegGeo, flamingoBodyGeo, flamingoNeckGeo, flamingoHeadGeo);
 
   const addFlamingoToBatch = (
@@ -238,14 +238,14 @@ export function buildHoaCulDeSacScenery(ctx: SceneryContext): void {
 
   const barkTex = createBarkTexture(false);
   const foliageTex = createFoliageTexture();
-  const treeTrunkGeo = new THREE.CylinderGeometry(0.52, 0.88, 5.2, 8);
+  const treeTrunkGeo = new THREE.CylinderGeometry(0.52, 0.88, 5.2, 7);
   const treeTrunkMat = new THREE.MeshLambertMaterial({ map: barkTex });
-  const canopyGeo = new THREE.SphereGeometry(3.8, 12, 10);
+  const canopyGeo = new THREE.SphereGeometry(3.8, 9, 7);
   const treeLeafMat = new THREE.MeshLambertMaterial({ map: foliageTex, color: 0xffffff });
   const treeColors = [0x4ade80, 0x86efac, 0xfbbf24]; // lush greens + golden autumn maple!
 
-  const lampPoleGeo = new THREE.CylinderGeometry(0.14, 0.22, 6.4, 8);
-  const lampGlobeGeo = new THREE.SphereGeometry(0.62, 10, 8);
+  const lampPoleGeo = new THREE.CylinderGeometry(0.14, 0.22, 6.4, 6);
+  const lampGlobeGeo = new THREE.SphereGeometry(0.62, 8, 6);
 
   disposables.push(
     winTex, garTex,

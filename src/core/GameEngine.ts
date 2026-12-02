@@ -218,6 +218,8 @@ export class GameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     container.appendChild(this.renderer.domElement);
@@ -310,6 +312,8 @@ export class GameEngine {
   }
 
   private resultsSidebarOpen = false;
+  private renderFrameTick = 0;
+  private pauseFrameRendered = false;
 
   public setResultsSidebarOpen(open: boolean) {
     this.resultsSidebarOpen = open;
@@ -321,10 +325,13 @@ export class GameEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.pauseFrameRendered = false;
+    this.renderer.shadowMap.needsUpdate = true;
   };
 
   public setPaused(p: boolean) {
     this.paused = p;
+    this.pauseFrameRendered = false;
     this.audio.setPauseDuck(p);
     if (p) {
       this.audio.updateEngine(0, false, false, false);
@@ -363,6 +370,8 @@ export class GameEngine {
       }
       this.sunLight.castShadow = shadowsOn;
     }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.pauseFrameRendered = false;
     this.audio.setMusicVolume(next.musicVolume);
     this.audio.setSfxVolume(next.sfxVolume);
   }
@@ -932,6 +941,10 @@ export class GameEngine {
 
   private loop = (nowMs: number) => {
     this.animId = requestAnimationFrame(this.loop);
+    if (document.hidden) {
+      this.lastFrameMs = nowMs;
+      return;
+    }
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
@@ -959,6 +972,7 @@ export class GameEngine {
     }
 
     if (!this.paused) {
+      this.pauseFrameRendered = false;
       if (this.photoFinishFlash > 0) {
         this.photoFinishFlash = Math.max(0, this.photoFinishFlash - rawDt * 2.1);
       }
@@ -992,11 +1006,21 @@ export class GameEngine {
       this.spotlight.renderToTarget(this.renderer, rawDt);
     }
 
+    if (this.paused && this.pauseFrameRendered && !didPortrait && !didTrack && !spotlightActive) {
+      return;
+    }
+
     if (this.phase === 'DEMO' && (didPortrait || didTrack || spotlightActive)) {
       this.renderer.setClearColor(0x38bdf8, 1);
       this.renderer.clear();
     } else {
+      // 30Hz shadow map cadence halves shadow-pass GPU cost with crisp real-time shadows!
+      this.renderFrameTick++;
+      if (this.renderer.shadowMap.enabled && (this.renderFrameTick & 1) === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
       this.renderer.render(this.scene, this.camera);
+      if (this.paused) this.pauseFrameRendered = true;
       // Capture Polaroid immediately after WebGL render() so framebuffer is fresh!
       if (this.pendingPolaroidCapture) {
         this.capturedPolaroid = captureFinishPolaroid(this.renderer.domElement, this.pendingPolaroidCapture);
@@ -2064,6 +2088,7 @@ export class GameEngine {
     }
     this.playerKart.syncMesh();
     this.chaseCam.reset(this.playerKart);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   public debugGiveItem(type: ItemType, uses?: number, kartIndex?: number) {
@@ -2186,6 +2211,8 @@ export class GameEngine {
       raceTime: this.raceTime,
       renderCalls: this.renderer.info.render.calls,
       renderTriangles: this.renderer.info.render.triangles,
+      memoryGeometries: this.renderer.info.memory.geometries,
+      memoryTextures: this.renderer.info.memory.textures,
       dpr: this.currentDpr,
       smoothedFps: Math.round(this.smoothedFps),
       portraits3DLoaded: getLoaded3DPortraitCount(),

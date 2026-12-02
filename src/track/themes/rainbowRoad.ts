@@ -7,11 +7,11 @@ export function buildRainbowRoadScenery(ctx: SceneryContext): void {
   const frames = spline.frames;
 
   const ringColors = [0xff3b5c, 0xfacc15, 0x22e56b, 0x38bdf8, 0xa855f7, 0xf472b6];
-  const ringGeo = new THREE.TorusGeometry(19.5, 0.78, 12, 42);
-  const innerRingGeo = new THREE.TorusGeometry(18.1, 0.28, 8, 36);
+  const ringGeo = new THREE.TorusGeometry(19.5, 0.78, 8, 28);
+  const innerRingGeo = new THREE.TorusGeometry(18.1, 0.28, 6, 24);
   const starGeo = new THREE.OctahedronGeometry(3.8, 0);
-  const planetGeo = new THREE.SphereGeometry(20, 24, 18);
-  const planetRingGeo = new THREE.TorusGeometry(31, 2.5, 10, 36);
+  const planetGeo = new THREE.SphereGeometry(20, 18, 14);
+  const planetRingGeo = new THREE.TorusGeometry(31, 2.5, 8, 24);
   disposables.push(ringGeo, innerRingGeo, starGeo, planetGeo, planetRingGeo);
 
   const planetTex = createGasGiantTexture();

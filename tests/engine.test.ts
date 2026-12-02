@@ -22,6 +22,7 @@ import {
   buildMergedCoconutClusterGeo,
   buildMergedPalmCrownFrondGeo,
 } from '../src/track/themes/sceneryHelpers';
+import { mergeStaticChildrenByMaterial } from '../src/utils/meshMerge';
 
 test('TrackSpline builds valid closed orthonormal frames for all 6 courses (including Mega-Mart)', () => {
   assert.equal(TRACKS.length, 6);
@@ -341,4 +342,44 @@ test('InstancedBatch consolidates scenery draw calls and merged palm crown geos 
   palmFronds.dispose();
   coconuts.dispose();
   disposables.forEach((d) => d.dispose());
+});
+
+test('mergeStaticChildrenByMaterial merges static sub-meshes per material while preserving dynamic pivots and mirrored winding', () => {
+  const root = new THREE.Group();
+  const matA = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+  const matB = new THREE.MeshStandardMaterial({ color: 0x00ff00 });
+
+  const box1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+  box1.position.set(2, 0, 0);
+  const box2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+  box2.position.set(-2, 0, 0);
+  box2.scale.set(-1, 1, 1); // negative determinant mirrored mesh!
+
+  const subGroup = new THREE.Group();
+  subGroup.position.set(0, 3, 0);
+  const box3 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), matA);
+  subGroup.add(box3);
+
+  const uniqueMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), matB);
+  const dynamicPivot = new THREE.Group();
+  const dynChild = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+  dynamicPivot.add(dynChild);
+
+  root.add(box1, box2, subGroup, uniqueMesh, dynamicPivot);
+
+  const saved = mergeStaticChildrenByMaterial(root, new Set<THREE.Object3D>([dynamicPivot]));
+  assert.equal(saved, 2, '3 static matA meshes should merge into 1, saving 2 draw calls');
+  assert.ok(root.children.includes(dynamicPivot), 'excluded dynamic pivot must stay intact');
+  assert.equal(dynamicPivot.children.length, 1, 'excluded dynamic child must stay untouched');
+  assert.ok(root.children.includes(uniqueMesh), 'single-mesh bucket stays untouched');
+  assert.ok(!root.children.includes(subGroup), 'emptied static subgroup should be pruned');
+
+  const mergedMatA = root.children.find(
+    (c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && (c as THREE.Mesh).material === matA,
+  );
+  assert.ok(mergedMatA !== undefined, 'merged matA mesh must exist');
+  assert.equal(mergedMatA.geometry.attributes.position.count, 24 * 3);
+  assert.ok(mergedMatA.geometry.index instanceof THREE.BufferAttribute);
+
+  disposeObjectTree(root);
 });

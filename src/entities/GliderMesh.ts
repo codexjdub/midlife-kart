@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { markShared } from '../utils/dispose';
+import { mergeStaticChildrenByMaterial } from '../utils/meshMerge';
 
 const gliderTexCache = new Map<string, THREE.CanvasTexture>();
 let cachedWingGeo: THREE.BufferGeometry | null = null;
@@ -232,5 +233,6 @@ export function buildGliderMesh(racerId: string, envMap?: THREE.CubeTexture): TH
   canopy.position.set(0, isParasol ? 1.55 : 1.88, isParasol ? -0.1 : -0.15);
   root.add(canopy);
 
+  mergeStaticChildrenByMaterial(root);
   return root;
 }

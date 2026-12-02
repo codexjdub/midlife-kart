@@ -4,12 +4,12 @@ import { Kart } from './KartPhysics';
 import { ITEM_META, ItemType, rollItemForRank } from '../data/items';
 import { ControlInput } from '../core/InputManager';
 import { buildStudioShellMesh, buildStudioBananaMesh, buildStudioBombMesh } from './ItemModels';
-import { makeGlowSprite } from './KartBody';
-import { disposeObjectTree } from '../utils/dispose';
+import { disposeObjectTree, markShared } from '../utils/dispose';
 
 const _tmpNormal = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
 const _tmpShockPos = new THREE.Vector3();
+const _boxDummy = new THREE.Object3D();
 
 /**
  * Pure helper that finds mutually colliding projectile index pairs without mutating
@@ -43,7 +43,8 @@ export function findProjectileCollisions(
 
 export interface ItemBoxEntity {
   position: THREE.Vector3;
-  mesh: THREE.Group;
+  mesh: THREE.Object3D;
+  instanceIndex: number;
   active: boolean;
   respawnTimer: number;
 }
@@ -100,7 +101,9 @@ export interface ItemSystemEvent {
   color?: number;
 }
 
+let cachedCrystalTex: THREE.CanvasTexture | null = null;
 function createRainbowCrystalTexture(): THREE.CanvasTexture {
+  if (cachedCrystalTex) return cachedCrystalTex;
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -115,7 +118,7 @@ function createRainbowCrystalTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
 
   // Diagonal crystal shine
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(128, 0);
@@ -123,32 +126,42 @@ function createRainbowCrystalTexture(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(4, 4, 120, 120);
+  // Crisp bright beveled edge frame baked into texture (eliminates 25 LineSegments draw calls!)
+  ctx.strokeStyle = 'rgba(255,255,255,0.98)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 118, 118);
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedCrystalTex = markShared(new THREE.CanvasTexture(c));
+  cachedCrystalTex.colorSpace = THREE.SRGBColorSpace;
+  return cachedCrystalTex;
 }
 
+let cachedQSpriteTex: THREE.CanvasTexture | null = null;
 function createQuestionSpriteTexture(): THREE.CanvasTexture {
+  if (cachedQSpriteTex) return cachedQSpriteTex;
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 128, 128);
-  ctx.font = '900 94px system-ui, sans-serif';
+  // Soft baked radiant purple aura halo (eliminates 25 redundant second aura sprites!)
+  const aura = ctx.createRadialGradient(64, 64, 10, 64, 64, 62);
+  aura.addColorStop(0, 'rgba(216, 180, 254, 0.62)');
+  aura.addColorStop(0.55, 'rgba(192, 132, 252, 0.28)');
+  aura.addColorStop(1, 'rgba(192, 132, 252, 0)');
+  ctx.fillStyle = aura;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.font = '900 76px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 14;
+  ctx.lineWidth = 11;
   ctx.strokeStyle = '#0f172a';
-  ctx.strokeText('?', 64, 68);
+  ctx.strokeText('?', 64, 67);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('?', 64, 68);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  ctx.fillText('?', 64, 67);
+  cachedQSpriteTex = markShared(new THREE.CanvasTexture(c));
+  cachedQSpriteTex.colorSpace = THREE.SRGBColorSpace;
+  return cachedQSpriteTex;
 }
 
 export class ItemManager {
@@ -160,18 +173,18 @@ export class ItemManager {
   private readonly disposables: { dispose: () => void }[] = [];
   private readonly shockwaves: ShockwaveVisual[] = [];
   private readonly orbitVisuals = new Map<number, OrbitVisualState>();
+  private boxInstMesh: THREE.InstancedMesh | null = null;
   private nextProjId = 1;
   private tickAccum = 0;
 
   constructor(spline: TrackSpline, scene: THREE.Scene, includeBoxes = true) {
     scene.add(this.group);
 
-    // Iconic Mario Kart spinning translucent Rainbow Crystal `?` Item Boxes with glowing faceted frame
+    // Iconic Mario Kart spinning translucent Rainbow Crystal `?` Item Boxes (instanced cubes = 1 draw call!)
     if (includeBoxes) {
       const crystalTex = createRainbowCrystalTexture();
       const qSpriteTex = createQuestionSpriteTexture();
       const boxGeo = new THREE.BoxGeometry(2.05, 2.05, 2.05);
-      const edgeGeo = new THREE.EdgesGeometry(boxGeo);
       const boxMat = new THREE.MeshStandardMaterial({
         map: crystalTex,
         roughness: 0.1,
@@ -179,37 +192,45 @@ export class ItemManager {
         emissive: 0x4c1d95,
         emissiveIntensity: 0.45,
         transparent: true,
-        opacity: 0.74,
+        opacity: 0.72,
+        depthWrite: false,
       });
-      const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-      const qSpriteMat = new THREE.SpriteMaterial({ map: qSpriteTex, transparent: true });
-      this.disposables.push(crystalTex, qSpriteTex, boxGeo, edgeGeo, boxMat, edgeMat, qSpriteMat);
+      const qSpriteMat = new THREE.SpriteMaterial({ map: qSpriteTex, transparent: true, depthWrite: false });
+      this.disposables.push(boxGeo, boxMat, qSpriteMat);
 
-      for (const t of spline.config.itemBoxProgress) {
-        const frame = spline.getFrameAtT(t);
-        const cols = [-0.62, -0.31, 0, 0.31, 0.62];
-        for (const frac of cols) {
-          const pos = frame.position.clone().addScaledVector(frame.right, frac * frame.halfWidth);
-          pos.y += 1.85;
-          const wrap = new THREE.Group();
-          wrap.position.copy(pos);
+      const cols = [-0.62, -0.31, 0, 0.31, 0.62];
+      const totalBoxes = spline.config.itemBoxProgress.length * cols.length;
+      if (totalBoxes > 0) {
+        this.boxInstMesh = new THREE.InstancedMesh(boxGeo, boxMat, totalBoxes);
+        this.boxInstMesh.frustumCulled = false;
+        this.boxInstMesh.renderOrder = 1;
+        this.group.add(this.boxInstMesh);
+        this.disposables.push(this.boxInstMesh);
 
-          const cube = new THREE.Mesh(boxGeo, boxMat);
-          cube.rotation.set(Math.PI / 4, 0, Math.PI / 4); // Iconic tilted diamond orientation!
-          const wire = new THREE.LineSegments(edgeGeo, edgeMat);
-          cube.add(wire);
-          wrap.add(cube);
+        let idx = 0;
+        for (const t of spline.config.itemBoxProgress) {
+          const frame = spline.getFrameAtT(t);
+          for (const frac of cols) {
+            const pos = frame.position.clone().addScaledVector(frame.right, frac * frame.halfWidth);
+            pos.y += 1.85;
 
-          const aura = makeGlowSprite(0xc084fc, 4.1, 0.46);
-          wrap.add(aura);
+            _boxDummy.position.copy(pos);
+            _boxDummy.rotation.set(Math.PI / 4, 0, Math.PI / 4);
+            _boxDummy.scale.set(1, 1, 1);
+            _boxDummy.updateMatrix();
+            this.boxInstMesh.setMatrixAt(idx, _boxDummy.matrix);
 
-          const qSprite = new THREE.Sprite(qSpriteMat);
-          qSprite.scale.set(1.85, 1.85, 1);
-          wrap.add(qSprite);
+            const qSprite = new THREE.Sprite(qSpriteMat);
+            qSprite.position.copy(pos);
+            qSprite.scale.set(2.4, 2.4, 1);
+            qSprite.renderOrder = 2;
+            this.group.add(qSprite);
 
-          this.group.add(wrap);
-          this.boxes.push({ position: pos, mesh: wrap, active: true, respawnTimer: 0 });
+            this.boxes.push({ position: pos, mesh: qSprite, instanceIndex: idx, active: true, respawnTimer: 0 });
+            idx++;
+          }
         }
+        this.boxInstMesh.instanceMatrix.needsUpdate = true;
       }
     }
   }
@@ -663,21 +684,21 @@ export class ItemManager {
     }
 
     // Animate & check Rainbow Prism `?` Item Boxes
+    let boxMatricesDirty = false;
     for (const box of this.boxes) {
       if (!box.active) {
         box.respawnTimer -= dt;
         if (box.respawnTimer <= 0) {
           box.active = true;
           box.mesh.visible = true;
+        } else {
+          continue;
         }
-        continue;
       }
-      const cube = box.mesh.children[0];
-      if (cube) {
-        cube.rotation.y = time * 2.4;
-      }
-      box.mesh.position.y = box.position.y + Math.sin(time * 3.5 + box.position.x) * 0.25;
+      const bobY = box.position.y + Math.sin(time * 3.5 + box.position.x) * 0.25;
+      box.mesh.position.y = bobY;
 
+      let pickedUp = false;
       for (const k of karts) {
         const dx = k.position.x - box.position.x;
         const dz = k.position.z - box.position.z;
@@ -685,6 +706,7 @@ export class ItemManager {
           box.active = false;
           box.mesh.visible = false;
           box.respawnTimer = 4.2;
+          pickedUp = true;
           const rolled = shellStorm
             ? { type: (Math.random() < 0.5 ? 'triple_green_shells' : 'triple_red_shells') as ItemType, uses: 3 }
             : rollItemForRank(k.rank);
@@ -700,6 +722,24 @@ export class ItemManager {
           break;
         }
       }
+
+      if (this.boxInstMesh) {
+        if (pickedUp) {
+          _boxDummy.position.set(0, -9999, 0);
+          _boxDummy.rotation.set(0, 0, 0);
+          _boxDummy.scale.set(0, 0, 0);
+        } else {
+          _boxDummy.position.set(box.position.x, bobY, box.position.z);
+          _boxDummy.rotation.set(Math.PI / 4, time * 2.4, Math.PI / 4);
+          _boxDummy.scale.set(1, 1, 1);
+        }
+        _boxDummy.updateMatrix();
+        this.boxInstMesh.setMatrixAt(box.instanceIndex, _boxDummy.matrix);
+        boxMatricesDirty = true;
+      }
+    }
+    if (boxMatricesDirty && this.boxInstMesh) {
+      this.boxInstMesh.instanceMatrix.needsUpdate = true;
     }
 
     // Advance item roulette timers

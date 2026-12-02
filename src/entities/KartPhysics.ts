@@ -937,7 +937,7 @@ export class Kart {
       const dz = this.position.z - c.position.z;
       if (dx * dx + dz * dz < 6.4 && Math.abs(this.position.y - (c.position.y - 1.0)) < 3.5) {
         c.active = false;
-        c.mesh.visible = false;
+        if (c.mesh) c.mesh.visible = false;
         c.respawnTimer = 8.0;
         if (this.coins < 10) this.coins++;
         if (allowUltimates) this.addCrisis('coin');

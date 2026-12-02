@@ -120,7 +120,7 @@ export function createPalmFrondTexture(): THREE.CanvasTexture {
 
 export function buildCurvedPalmFrondGeo(): THREE.BufferGeometry {
   // Arched 3D curved frond plane (base at origin, curves outward along +Z and droops gracefully downward!)
-  const geo = new THREE.PlaneGeometry(3.2, 7.6, 2, 8);
+  const geo = new THREE.PlaneGeometry(3.2, 7.6, 2, 5);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
