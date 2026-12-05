@@ -313,7 +313,14 @@ const clearGpFocus = () => {
 };
 window.addEventListener('pointerdown', clearGpFocus, { passive: true });
 
-function getVisibleMenuButtons(): HTMLElement[] {
+interface FocusItem {
+  el: HTMLElement;
+  rect: DOMRect;
+  cx: number;
+  cy: number;
+}
+
+function getVisibleMenuItems(): FocusItem[] {
   const settingsModal = document.querySelector('#settings-modal-layer:not(.hidden)');
   const pauseModal = document.querySelector('#hud-pause-modal:not(.hidden)');
   const menusLayer = document.getElementById('menus-layer');
@@ -322,12 +329,122 @@ function getVisibleMenuButtons(): HTMLElement[] {
     pauseModal ??
     (menusLayer && !menusLayer.classList.contains('hidden') ? menusLayer : null);
   if (!scope) return [];
-  const all = Array.from(scope.querySelectorAll<HTMLElement>('button, input[type="range"], input[type="checkbox"]'));
-  return all.filter((el) => {
-    if ((el as HTMLButtonElement).disabled) return false;
+  const all = scope.querySelectorAll<HTMLElement>('button, input[type="range"], input[type="checkbox"]');
+  const items: FocusItem[] = [];
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    if ((el as HTMLButtonElement).disabled) continue;
+    if (el.closest('.hidden')) continue;
     const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && !el.closest('.hidden');
-  });
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    items.push({
+      el,
+      rect,
+      cx: rect.left + rect.width * 0.5,
+      cy: rect.top + rect.height * 0.5,
+    });
+  }
+  return items;
+}
+
+function findSpatialNeighbor(
+  cur: FocusItem,
+  items: FocusItem[],
+  dir: 'up' | 'down' | 'left' | 'right',
+): HTMLElement {
+  if (dir === 'left' || dir === 'right') {
+    const isRight = dir === 'right';
+    const sameRowBand = (cand: FocusItem) =>
+      Math.abs(cand.cy - cur.cy) <= Math.max(cur.rect.height, cand.rect.height) * 0.65 + 10;
+
+    // 1) Nearest item strictly left/right in the same visual row
+    let best: FocusItem | null = null;
+    let bestScore = Infinity;
+    const sameRowPeers: FocusItem[] = [];
+    for (const cand of items) {
+      if (cand.el === cur.el) continue;
+      if (sameRowBand(cand)) {
+        sameRowPeers.push(cand);
+        const dx = isRight ? cand.cx - cur.cx : cur.cx - cand.cx;
+        if (dx > 4) {
+          const score = dx + Math.abs(cand.cy - cur.cy) * 0.6;
+          if (score < bestScore) {
+            bestScore = score;
+            best = cand;
+          }
+        }
+      }
+    }
+    if (best) return best.el;
+
+    // 2) Wrap horizontally within the same multi-item row
+    if (sameRowPeers.length > 0) {
+      let wrapItem = sameRowPeers[0];
+      for (const cand of sameRowPeers) {
+        if (isRight ? cand.cx < wrapItem.cx : cand.cx > wrapItem.cx) {
+          wrapItem = cand;
+        }
+      }
+      return wrapItem.el;
+    }
+
+    // 3) Broader cone for staggered side-by-side panels (e.g. Driver Select left grid <-> right card)
+    let coneBest: FocusItem | null = null;
+    let coneScore = Infinity;
+    for (const cand of items) {
+      if (cand.el === cur.el) continue;
+      const dx = isRight ? cand.cx - cur.cx : cur.cx - cand.cx;
+      const dy = Math.abs(cand.cy - cur.cy);
+      if (dx > 16 && dy < dx * 0.85) {
+        const score = dx + dy * 1.8;
+        if (score < coneScore) {
+          coneScore = score;
+          coneBest = cand;
+        }
+      }
+    }
+    return coneBest ? coneBest.el : cur.el;
+  }
+
+  // Vertical navigation (up / down): strictly move across visual rows, preferring aligned columns
+  const isDown = dir === 'down';
+  const minVertGap = Math.min(cur.rect.height * 0.45, 16) + 4;
+  let best: FocusItem | null = null;
+  let bestScore = Infinity;
+  for (const cand of items) {
+    if (cand.el === cur.el) continue;
+    const dy = isDown ? cand.cy - cur.cy : cur.cy - cand.cy;
+    if (dy <= minVertGap) continue;
+    const horizOverlap = Math.min(cur.rect.right, cand.rect.right) - Math.max(cur.rect.left, cand.rect.left);
+    const horizGap = horizOverlap >= 0 ? 0 : -horizOverlap;
+    const score = dy + horizGap * 2.4 + Math.abs(cand.cx - cur.cx) * 0.35;
+    if (score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  if (best) return best.el;
+
+  // Wrap top <-> bottom preferring horizontal alignment
+  let wrapBest: FocusItem | null = null;
+  let wrapScore = Infinity;
+  let extremeY = isDown ? Infinity : -Infinity;
+  for (const cand of items) {
+    if (isDown ? cand.cy < extremeY : cand.cy > extremeY) {
+      extremeY = cand.cy;
+    }
+  }
+  for (const cand of items) {
+    if (cand.el === cur.el) continue;
+    if (Math.abs(cand.cy - extremeY) <= Math.max(cur.rect.height, cand.rect.height) * 0.75 + 14) {
+      const score = Math.abs(cand.cx - cur.cx);
+      if (score < wrapScore) {
+        wrapScore = score;
+        wrapBest = cand;
+      }
+    }
+  }
+  return wrapBest ? wrapBest.el : cur.el;
 }
 
 function stepControllerMenus() {
@@ -356,45 +473,80 @@ function stepControllerMenus() {
     }
 
     if (engine.input.isGamepadConnected()) {
-      const targets = getVisibleMenuButtons();
-      if (targets.length > 0) {
-        const nav = engine.input.pollMenuNav();
-        if (nav.back) {
-          if (menus.isSettingsOpen()) {
-            menus.closeSettingsModal();
-          } else if (engine.isPaused()) {
-            engine.audio.playUiClick();
-            engine.setPaused(false);
-            hud.setPausedUI(false);
-            clearGpFocus();
-          } else {
-            const backBtn = targets.find((el) => el.id.includes('back') || el.id.includes('close') || el.id.includes('menu'));
-            if (backBtn) backBtn.click();
-          }
-        } else if (nav.dir) {
-          let idx = gpFocusedEl ? targets.indexOf(gpFocusedEl) : -1;
-          if (idx === -1) {
-            idx = targets.findIndex((el) => el.classList.contains('selected') || el.classList.contains('active'));
-            if (idx === -1) idx = 0;
-          } else if (nav.dir === 'right' || nav.dir === 'down') {
-            idx = (idx + 1) % targets.length;
-          } else {
-            idx = (idx - 1 + targets.length) % targets.length;
-          }
-          clearGpFocus();
-          gpFocusedEl = targets[idx];
-          gpFocusedEl.classList.add('gp-focus');
-          gpFocusedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          engine.audio.playUiClick();
-        } else if (nav.confirm) {
-          if (!gpFocusedEl || !targets.includes(gpFocusedEl)) {
-            gpFocusedEl =
-              targets.find((el) => el.classList.contains('btn-primary')) ?? targets[0];
-          }
-          gpFocusedEl?.click();
-        }
-      } else if (gpFocusedEl) {
+      if (gpFocusedEl && !document.contains(gpFocusedEl)) {
         clearGpFocus();
+      }
+      const nav = engine.input.pollMenuNav();
+      if (nav.back || nav.dir || nav.confirm) {
+        const items = getVisibleMenuItems();
+        if (items.length > 0) {
+          if (nav.back) {
+            if (menus.isSettingsOpen()) {
+              menus.closeSettingsModal();
+            } else if (engine.isPaused()) {
+              engine.audio.playUiClick();
+              engine.setPaused(false);
+              hud.setPausedUI(false);
+              clearGpFocus();
+            } else {
+              const backItem = items.find(
+                (it) => it.el.id.includes('back') || it.el.id.includes('close') || it.el.id.includes('menu'),
+              );
+              if (backItem) backItem.el.click();
+            }
+          } else if (nav.dir) {
+            const curItem = gpFocusedEl ? items.find((it) => it.el === gpFocusedEl) ?? null : null;
+            // Allow Left/Right on a focused range slider (Music/SFX Volume, Deadzone) to adjust its value!
+            if (
+              curItem &&
+              curItem.el instanceof HTMLInputElement &&
+              curItem.el.type === 'range' &&
+              (nav.dir === 'left' || nav.dir === 'right')
+            ) {
+              const min = Number(curItem.el.min || 0);
+              const max = Number(curItem.el.max || 100);
+              const step = Number(curItem.el.step || 1);
+              const delta = Math.max(step, Math.round((max - min) / 20)) * (nav.dir === 'right' ? 1 : -1);
+              const nextVal = Math.max(min, Math.min(max, Number(curItem.el.value) + delta));
+              if (nextVal !== Number(curItem.el.value)) {
+                curItem.el.value = String(nextVal);
+                curItem.el.dispatchEvent(new Event('input', { bubbles: true }));
+                engine.audio.playUiClick();
+              }
+            } else {
+              let nextEl: HTMLElement;
+              if (!curItem) {
+                const preferred =
+                  items.find((it) => it.el.classList.contains('selected')) ??
+                  items.find((it) => it.el.classList.contains('active')) ??
+                  items.find((it) => it.el.classList.contains('btn-primary')) ??
+                  items[0];
+                nextEl = preferred.el;
+              } else {
+                nextEl = findSpatialNeighbor(curItem, items, nav.dir);
+              }
+              if (nextEl !== gpFocusedEl) {
+                clearGpFocus();
+                gpFocusedEl = nextEl;
+                gpFocusedEl.classList.add('gp-focus');
+                gpFocusedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                engine.audio.playUiClick();
+              }
+            }
+          } else if (nav.confirm) {
+            const curItem = gpFocusedEl ? items.find((it) => it.el === gpFocusedEl) ?? null : null;
+            if (!curItem) {
+              const preferred = items.find((it) => it.el.classList.contains('btn-primary')) ?? items[0];
+              gpFocusedEl = preferred.el;
+            }
+            gpFocusedEl?.click();
+            if (gpFocusedEl && !document.contains(gpFocusedEl)) {
+              clearGpFocus();
+            }
+          }
+        } else if (gpFocusedEl) {
+          clearGpFocus();
+        }
       }
     } else if (gpFocusedEl) {
       clearGpFocus();

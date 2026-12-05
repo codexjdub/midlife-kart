@@ -375,15 +375,25 @@ export class InputManager {
     const axX = pad.axes[0] ?? 0;
     const axY = pad.axes[1] ?? 0;
     let rawDir: 'up' | 'down' | 'left' | 'right' | '' = '';
-    if (pad.buttons[12]?.pressed || axY < -0.55) rawDir = 'up';
-    else if (pad.buttons[13]?.pressed || axY > 0.55) rawDir = 'down';
-    else if (pad.buttons[14]?.pressed || axX < -0.55) rawDir = 'left';
-    else if (pad.buttons[15]?.pressed || axX > 0.55) rawDir = 'right';
+    if (pad.buttons[12]?.pressed) rawDir = 'up';
+    else if (pad.buttons[13]?.pressed) rawDir = 'down';
+    else if (pad.buttons[14]?.pressed) rawDir = 'left';
+    else if (pad.buttons[15]?.pressed) rawDir = 'right';
+    else if (Math.abs(axX) > 0.55 || Math.abs(axY) > 0.55) {
+      if (Math.abs(axX) >= Math.abs(axY)) {
+        rawDir = axX < 0 ? 'left' : 'right';
+      } else {
+        rawDir = axY < 0 ? 'up' : 'down';
+      }
+    }
 
     const now = performance.now();
     let dir: 'up' | 'down' | 'left' | 'right' | null = null;
     if (rawDir) {
-      if (rawDir !== this.lastMenuDir || now - this.lastMenuRepeatMs > 230) {
+      if (rawDir !== this.lastMenuDir) {
+        dir = rawDir;
+        this.lastMenuRepeatMs = now + 200; // 360ms initial hold delay before auto-repeat
+      } else if (now - this.lastMenuRepeatMs > 160) {
         dir = rawDir;
         this.lastMenuRepeatMs = now;
       }
