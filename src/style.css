@@ -2079,15 +2079,277 @@ button:active {
   cursor: not-allowed;
 }
 
+.settings-card-wide {
+  max-width: 544px;
+  padding: 13px 18px;
+}
+
+.settings-card-wide .settings-header {
+  margin-bottom: 8px;
+}
+
+.settings-card-wide .settings-tabs {
+  margin-bottom: 8px;
+}
+
+.settings-card-wide .controller-status-box {
+  padding: 7px 11px;
+  margin-bottom: 8px;
+}
+
+.settings-card-wide .settings-footer {
+  margin-top: 8px;
+}
+
+.settings-card-wide .settings-footer .btn-primary {
+  padding: 10px 16px;
+}
+
+.ctrl-tester-stage {
+  background: linear-gradient(180deg, #0b1224 0%, #111c36 100%);
+  border: 2px solid #1e293b;
+  border-radius: 16px;
+  padding: 7px 10px 7px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
+.ctrl-svg {
+  width: 100%;
+  max-width: 288px;
+  height: auto;
+  display: block;
+  overflow: visible;
+  user-select: none;
+}
+
+.ctrl-shell {
+  fill: #1e293b;
+  stroke: #475569;
+  stroke-width: 2.2;
+}
+
+.ctrl-shell-accent {
+  fill: #0f172a;
+  stroke: rgba(148, 163, 184, 0.16);
+  stroke-width: 1.2;
+}
+
+.ctrl-part {
+  cursor: pointer;
+}
+
+.ctrl-btn-shape {
+  fill: #27354d;
+  stroke: #64748b;
+  stroke-width: 1.5;
+  transition: fill 0.06s ease, stroke 0.06s ease;
+}
+
+.ctrl-dpad-hub {
+  fill: #27354d;
+}
+
+.ctrl-trigger-bg {
+  fill: #1e293b;
+}
+
+.ctrl-trigger-fill {
+  fill: #ef4444;
+}
+
+.ctrl-trigger-fill.ctrl-trigger-gas {
+  fill: #22c55e;
+}
+
+.ctrl-trigger-stroke {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 1.5;
+}
+
+.ctrl-stick-well {
+  fill: #0b1120;
+  stroke: #475569;
+  stroke-width: 1.6;
+}
+
+.ctrl-dz-ring {
+  fill: rgba(56, 189, 248, 0.08);
+  stroke: rgba(56, 189, 248, 0.45);
+  stroke-width: 1;
+  stroke-dasharray: 2.5 2;
+}
+
+.ctrl-stick-knob {
+  fill: #334155;
+  stroke: #94a3b8;
+  stroke-width: 1.8;
+}
+
+.ctrl-home-led {
+  fill: #334155;
+  stroke: #64748b;
+  stroke-width: 1.2;
+}
+
+.ctrl-home-led.connected {
+  fill: #22c55e;
+  stroke: #86efac;
+  filter: drop-shadow(0 0 4px rgba(34, 197, 94, 0.9));
+}
+
+.ctrl-svg-lbl {
+  fill: #f1f5f9;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.ctrl-svg-face {
+  fill: #f8fafc;
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.ctrl-svg-tiny {
+  fill: #cbd5e1;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.ctrl-svg-micro {
+  fill: #cbd5e1;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 7px;
+  font-weight: 800;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* Hover & Live Active Illumination */
+.ctrl-part:hover .ctrl-btn-shape,
+.ctrl-part:hover .ctrl-trigger-stroke,
+.ctrl-part:hover .ctrl-stick-knob {
+  stroke: #38bdf8;
+}
+
+.ctrl-part.active .ctrl-btn-shape {
+  fill: #facc15;
+  stroke: #fef08a;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.9));
+}
+
+.ctrl-part.active .ctrl-face-bot {
+  fill: #22c55e;
+  stroke: #bbf7d0;
+  filter: drop-shadow(0 0 7px rgba(34, 197, 94, 0.95));
+}
+
+.ctrl-part.active .ctrl-face-right {
+  fill: #ef4444;
+  stroke: #fecaca;
+  filter: drop-shadow(0 0 7px rgba(239, 68, 68, 0.95));
+}
+
+.ctrl-part.active .ctrl-face-left {
+  fill: #a855f7;
+  stroke: #e9d5ff;
+  filter: drop-shadow(0 0 7px rgba(168, 85, 247, 0.95));
+}
+
+.ctrl-part.active .ctrl-face-top {
+  fill: #f59e0b;
+  stroke: #fde68a;
+  filter: drop-shadow(0 0 7px rgba(245, 158, 11, 0.95));
+}
+
+.ctrl-part.active .ctrl-trigger-stroke {
+  stroke: #fef08a;
+  stroke-width: 2;
+}
+
+.ctrl-part.active .ctrl-stick-knob {
+  fill: #38bdf8;
+  stroke: #e0f2fe;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.9));
+}
+
+.ctrl-part.active .ctrl-svg-face,
+.ctrl-part.active .ctrl-svg-lbl,
+.ctrl-part.active .ctrl-svg-tiny,
+.ctrl-part.active .ctrl-svg-micro {
+  fill: #0f172a;
+}
+
+.ctrl-action-readout {
+  width: 100%;
+  text-align: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctrl-action-readout.has-input {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.72);
+  color: #fef08a;
+}
+
+.ctrl-controls-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.settings-group.compact {
+  margin-bottom: 0;
+}
+
+.ctrl-toggles-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.settings-toggle-row.compact-toggle {
+  padding: 8px 11px;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
 .controller-bindings-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px 10px;
-  padding: 10px 12px;
+  gap: 5px 10px;
+  padding: 9px 11px;
   background: #0f172a;
   border-radius: 14px;
   color: #e2e8f0;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .ctrl-bind-row {
@@ -2095,9 +2357,23 @@ button:active {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  padding: 2px 6px;
+  border-radius: 8px;
   font-size: 11.5px;
   font-weight: 700;
   color: #cbd5e1;
+  transition: background 0.08s ease, color 0.08s ease;
+}
+
+.ctrl-bind-row.active {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fef08a;
+}
+
+.ctrl-bind-row.active kbd {
+  background: #facc15;
+  border-color: #fef08a;
+  color: #0f172a;
 }
 
 .ctrl-bind-row kbd {
@@ -2113,7 +2389,7 @@ button:active {
 }
 
 .settings-footer {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 /* ==================== V3.4 GRAND POLISH ANIMATIONS ==================== */

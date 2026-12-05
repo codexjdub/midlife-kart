@@ -223,6 +223,7 @@ const menus = new Menus(appRoot, {
     syncFpsVisibility(settings.showFps);
   },
   onGetGamepadInfo: () => engine.input.getGamepadInfo(),
+  onPollGamepadLive: () => engine.input.pollRawGamepadState(),
   onTestRumble: () => engine.input.testRumble(),
 });
 menusRef = menus;
@@ -331,6 +332,15 @@ function getVisibleMenuButtons(): HTMLElement[] {
 
 function stepControllerMenus() {
   if (!document.hidden) {
+    // While the Controller Tester tab is open, let every button (A, B, Start, Stick, D-pad) test freely without closing Settings!
+    if (menus.isControllerTabOpen()) {
+      engine.input.pollPausePressed();
+      engine.input.pollMenuNav();
+      clearGpFocus();
+      requestAnimationFrame(stepControllerMenus);
+      return;
+    }
+
     // Start / Options button toggles pause mid-race (also refreshes gamepadConnected with zero DOM work)
     const pausePressed = engine.input.pollPausePressed();
     if (pausePressed) {

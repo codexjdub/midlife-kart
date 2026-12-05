@@ -13,6 +13,45 @@ export interface GamepadGlyphLabels {
   pause: string;
   confirm: string;
   back: string;
+  // Individual physical button labels (standard Gamepad API indices 0..9)
+  faceBottom: string; // buttons[0]
+  faceRight: string;  // buttons[1]
+  faceLeft: string;   // buttons[2]
+  faceTop: string;    // buttons[3]
+  lb: string;         // buttons[4]
+  rb: string;         // buttons[5]
+  lt: string;         // buttons[6]
+  rt: string;         // buttons[7]
+  view: string;       // buttons[8]
+  start: string;      // buttons[9]
+}
+
+export interface GamepadLiveState {
+  connected: boolean;
+  deadzone: number;
+  invertGliderPitch: boolean;
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  lt: number;
+  rt: number;
+  faceBottom: boolean;
+  faceRight: boolean;
+  faceLeft: boolean;
+  faceTop: boolean;
+  lb: boolean;
+  rb: boolean;
+  ltPressed: boolean;
+  rtPressed: boolean;
+  view: boolean;
+  start: boolean;
+  l3: boolean;
+  r3: boolean;
+  dUp: boolean;
+  dDown: boolean;
+  dLeft: boolean;
+  dRight: boolean;
 }
 
 const GLYPH_TABLES: Record<ResolvedGlyphStyle, GamepadGlyphLabels> = {
@@ -27,6 +66,16 @@ const GLYPH_TABLES: Record<ResolvedGlyphStyle, GamepadGlyphLabels> = {
     pause: 'Start',
     confirm: 'A',
     back: 'B',
+    faceBottom: 'A',
+    faceRight: 'B',
+    faceLeft: 'X',
+    faceTop: 'Y',
+    lb: 'LB',
+    rb: 'RB',
+    lt: 'LT',
+    rt: 'RT',
+    view: 'VIEW',
+    start: 'MENU',
   },
   playstation: {
     gas: '×/R2',
@@ -39,6 +88,16 @@ const GLYPH_TABLES: Record<ResolvedGlyphStyle, GamepadGlyphLabels> = {
     pause: 'Options',
     confirm: '×',
     back: '○',
+    faceBottom: '×',
+    faceRight: '○',
+    faceLeft: '□',
+    faceTop: '△',
+    lb: 'L1',
+    rb: 'R1',
+    lt: 'L2',
+    rt: 'R2',
+    view: 'SHARE',
+    start: 'OPT',
   },
   switch: {
     gas: 'B/ZR',
@@ -51,6 +110,16 @@ const GLYPH_TABLES: Record<ResolvedGlyphStyle, GamepadGlyphLabels> = {
     pause: '+',
     confirm: 'B',
     back: 'A',
+    faceBottom: 'B',
+    faceRight: 'A',
+    faceLeft: 'Y',
+    faceTop: 'X',
+    lb: 'L',
+    rb: 'R',
+    lt: 'ZL',
+    rt: 'ZR',
+    view: '−',
+    start: '+',
   },
 };
 
@@ -61,16 +130,6 @@ export function getGlyphLabels(style: ResolvedGlyphStyle): GamepadGlyphLabels {
 export function detectGamepadGlyphStyle(id: string): ResolvedGlyphStyle {
   const lower = id.toLowerCase();
   if (
-    lower.includes('dualsense') ||
-    lower.includes('dualshock') ||
-    lower.includes('playstation') ||
-    lower.includes('054c') ||
-    lower.includes('sony') ||
-    lower.includes('wireless controller')
-  ) {
-    return 'playstation';
-  }
-  if (
     lower.includes('nintendo') ||
     lower.includes('switch') ||
     lower.includes('pro controller') ||
@@ -78,6 +137,16 @@ export function detectGamepadGlyphStyle(id: string): ResolvedGlyphStyle {
     lower.includes('057e')
   ) {
     return 'switch';
+  }
+  if (
+    lower.includes('dualsense') ||
+    lower.includes('dualshock') ||
+    lower.includes('playstation') ||
+    lower.includes('054c') ||
+    lower.includes('sony') ||
+    (lower.startsWith('wireless controller') && !lower.includes('8bitdo') && !lower.includes('xbox'))
+  ) {
+    return 'playstation';
   }
   return 'xbox';
 }
@@ -185,6 +254,76 @@ export class InputManager {
       name: cleanName || 'Game Controller',
       detectedStyle: this.detectedGlyphStyle,
     };
+  }
+
+  private readonly rawLiveBuf: GamepadLiveState = {
+    connected: false,
+    deadzone: 0.15,
+    invertGliderPitch: false,
+    lx: 0,
+    ly: 0,
+    rx: 0,
+    ry: 0,
+    lt: 0,
+    rt: 0,
+    faceBottom: false,
+    faceRight: false,
+    faceLeft: false,
+    faceTop: false,
+    lb: false,
+    rb: false,
+    ltPressed: false,
+    rtPressed: false,
+    view: false,
+    start: false,
+    l3: false,
+    r3: false,
+    dUp: false,
+    dDown: false,
+    dLeft: false,
+    dRight: false,
+  };
+
+  /** Zero-allocation snapshot of raw axes & button states for the live Settings Controller tester. */
+  public pollRawGamepadState(): GamepadLiveState {
+    const pad = this.getActiveGamepad();
+    const s = this.rawLiveBuf;
+    s.deadzone = this.deadzone;
+    s.invertGliderPitch = this.invertGliderPitch;
+    if (!pad) {
+      s.connected = false;
+      s.lx = s.ly = s.rx = s.ry = s.lt = s.rt = 0;
+      s.faceBottom = s.faceRight = s.faceLeft = s.faceTop = false;
+      s.lb = s.rb = s.ltPressed = s.rtPressed = false;
+      s.view = s.start = s.l3 = s.r3 = false;
+      s.dUp = s.dDown = s.dLeft = s.dRight = false;
+      return s;
+    }
+    const b = pad.buttons;
+    s.connected = true;
+    s.lx = pad.axes[0] ?? 0;
+    s.ly = pad.axes[1] ?? 0;
+    s.rx = pad.axes[2] ?? 0;
+    s.ry = pad.axes[3] ?? 0;
+    s.lt = b[6]?.value ?? (b[6]?.pressed ? 1 : 0);
+    s.rt = b[7]?.value ?? (b[7]?.pressed ? 1 : 0);
+    s.faceBottom = Boolean(b[0]?.pressed);
+    s.faceRight = Boolean(b[1]?.pressed);
+    s.faceLeft = Boolean(b[2]?.pressed);
+    s.faceTop = Boolean(b[3]?.pressed);
+    s.lb = Boolean(b[4]?.pressed);
+    s.rb = Boolean(b[5]?.pressed);
+    s.ltPressed = s.lt > 0.25 || Boolean(b[6]?.pressed);
+    s.rtPressed = s.rt > 0.25 || Boolean(b[7]?.pressed);
+    s.view = Boolean(b[8]?.pressed);
+    s.start = Boolean(b[9]?.pressed);
+    s.l3 = Boolean(b[10]?.pressed);
+    s.r3 = Boolean(b[11]?.pressed);
+    s.dUp = Boolean(b[12]?.pressed);
+    s.dDown = Boolean(b[13]?.pressed);
+    s.dLeft = Boolean(b[14]?.pressed);
+    s.dRight = Boolean(b[15]?.pressed);
+    return s;
   }
 
   public rumble(strong = 0.45, weak = 0.3, durationMs = 140, force = false) {

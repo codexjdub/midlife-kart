@@ -3,7 +3,7 @@ import { CUPS, CupId, TRACKS, TrackConfig, getCupById } from '../data/tracks';
 import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
 import { ControllerGlyphStyle, GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
-import { getGlyphLabels, ResolvedGlyphStyle } from '../core/InputManager';
+import { GamepadLiveState, getGlyphLabels, ResolvedGlyphStyle } from '../core/InputManager';
 import { getUltimateMeta } from '../entities/UltimateSystem';
 import { PolaroidPhotoData } from '../effects/PhotoFinish';
 import { formatTime, ordinalSuffix } from './HUD';
@@ -66,6 +66,7 @@ export interface MenuCallbacks {
   onGetSettings?: () => GameSettings;
   onUpdateSettings?: (settings: GameSettings) => void;
   onGetGamepadInfo?: () => { connected: boolean; name: string; detectedStyle: ResolvedGlyphStyle };
+  onPollGamepadLive?: () => GamepadLiveState;
   onTestRumble?: () => boolean;
 }
 
@@ -83,6 +84,7 @@ export class Menus {
   private readonly settingsLayer: HTMLElement;
   private readonly callbacks: MenuCallbacks;
   private settingsCleanup: (() => void) | null = null;
+  private settingsControllerTabActive = false;
 
   private mode: GameMode = 'grand_prix';
   private selectedCC: EngineClass = 100;
@@ -111,9 +113,14 @@ export class Menus {
     return !this.settingsLayer.classList.contains('hidden');
   }
 
+  public isControllerTabOpen(): boolean {
+    return this.isSettingsOpen() && this.settingsControllerTabActive;
+  }
+
   public closeSettingsModal() {
     this.settingsCleanup?.();
     this.settingsCleanup = null;
+    this.settingsControllerTabActive = false;
     (document.activeElement as HTMLElement | null)?.blur();
     this.settingsLayer.classList.add('hidden');
     this.settingsLayer.innerHTML = '';
@@ -198,6 +205,8 @@ export class Menus {
         </div>
       `;
 
+      this.settingsControllerTabActive = activeTab === 'controller';
+
       const controllerBody = `
         <div class="controller-status-box ${padInfo.connected ? 'connected' : ''}" id="ctrl-status-box">
           <div class="ctrl-status-left">
@@ -206,14 +215,14 @@ export class Menus {
               <div class="ctrl-status-title">${padInfo.connected ? escHtml(padInfo.name) : 'No Controller Detected'}</div>
               <small class="settings-hint">${
                 padInfo.connected
-                  ? `Connected • Auto layout: ${
+                  ? `Live Test Active • ${
                       padInfo.detectedStyle === 'playstation'
                         ? 'PlayStation'
                         : padInfo.detectedStyle === 'switch'
                           ? 'Nintendo Switch'
-                          : 'Xbox / Standard'
+                          : 'Xbox / 8BitDo X-Input'
                     }`
-                  : 'Connect USB / Bluetooth gamepad & press any button'
+                  : 'Connect USB / Bluetooth gamepad & press any button (or hover diagram)'
               }</small>
             </div>
           </div>
@@ -222,54 +231,153 @@ export class Menus {
           </button>
         </div>
 
-        <div class="settings-group">
-          <label class="settings-label">Button Prompt Icons</label>
-          <div class="settings-pills settings-pills-4">
-            ${(['auto', 'xbox', 'playstation', 'switch'] as ControllerGlyphStyle[])
-              .map(
-                (st) => `<button class="settings-pill ${draft.controllerGlyphs === st ? 'active' : ''}" data-glyph="${st}" tabindex="-1">${
-                  st === 'auto' ? 'Auto' : st === 'xbox' ? 'Xbox' : st === 'playstation' ? 'PlayStation' : 'Switch'
-                }</button>`,
-              )
-              .join('')}
+        <div class="ctrl-tester-stage">
+          <svg class="ctrl-svg" id="ctrl-diagram-svg" viewBox="0 0 380 176" role="img" aria-label="Interactive Game Controller Tester">
+            <!-- Analog Triggers (LT / RT) with live pressure fill -->
+            <g class="ctrl-part" id="svg-lt" data-part="lt" data-action="brake" data-desc="Brake / Reverse (${g.lt})">
+              <rect class="ctrl-trigger-bg" x="44" y="4" width="66" height="17" rx="7" />
+              <rect class="ctrl-trigger-fill" id="svg-lt-fill" x="44" y="4" width="0" height="17" rx="7" />
+              <rect class="ctrl-trigger-stroke" x="44" y="4" width="66" height="17" rx="7" />
+              <text class="ctrl-svg-lbl" x="77" y="16">${g.lt}</text>
+            </g>
+            <g class="ctrl-part" id="svg-rt" data-part="rt" data-action="gas" data-desc="Accelerate (${g.rt})">
+              <rect class="ctrl-trigger-bg" x="270" y="4" width="66" height="17" rx="7" />
+              <rect class="ctrl-trigger-fill ctrl-trigger-gas" id="svg-rt-fill" x="270" y="4" width="0" height="17" rx="7" />
+              <rect class="ctrl-trigger-stroke" x="270" y="4" width="66" height="17" rx="7" />
+              <text class="ctrl-svg-lbl" x="303" y="16">${g.rt}</text>
+            </g>
+
+            <!-- Shoulders / Bumpers (LB / RB) -->
+            <g class="ctrl-part" id="svg-lb" data-part="lb" data-action="item" data-desc="Use / Hold Item (${g.lb})">
+              <rect class="ctrl-btn-shape" x="36" y="24" width="84" height="17" rx="8" />
+              <text class="ctrl-svg-lbl" x="78" y="36">${g.lb}</text>
+            </g>
+            <g class="ctrl-part" id="svg-rb" data-part="rb" data-action="drift" data-desc="Drift / Jump Trick (${g.rb})">
+              <rect class="ctrl-btn-shape" x="260" y="24" width="84" height="17" rx="8" />
+              <text class="ctrl-svg-lbl" x="302" y="36">${g.rb}</text>
+            </g>
+
+            <!-- Sculpted 8BitDo / Modern Ergonomic Wireless Shell -->
+            <path class="ctrl-shell" d="M 96 42 L 284 42 C 322 42 346 66 350 106 L 354 142 C 356 160 342 172 324 170 C 308 168 296 154 282 138 C 272 128 258 124 242 124 L 138 124 C 122 124 108 128 98 138 C 84 154 72 168 56 170 C 38 172 24 160 26 142 L 30 106 C 34 66 58 42 96 42 Z" />
+            <path class="ctrl-shell-accent" d="M 102 48 L 278 48 C 312 48 334 68 338 104 L 341 138 C 342 151 334 159 322 158 C 311 157 301 145 289 131 C 277 119 262 115 244 115 L 136 115 C 118 115 103 119 91 131 C 79 145 69 157 58 158 C 46 159 38 151 39 138 L 42 104 C 46 68 68 48 102 48 Z" />
+
+            <!-- Left Analog Stick (Steer + Glider Pitch + L3 Rear View) -->
+            <g class="ctrl-part" id="svg-lstick" data-part="lstick" data-action="steer" data-desc="Steer / Glider Pitch • Click ${g.rear} for Rear View">
+              <circle class="ctrl-stick-well" cx="102" cy="80" r="22" />
+              <circle class="ctrl-dz-ring" id="svg-dz-ring" cx="102" cy="80" r="${(22 * draft.controllerDeadzone).toFixed(1)}" />
+              <circle class="ctrl-stick-knob" id="svg-lstick-knob" cx="102" cy="80" r="12" />
+              <text class="ctrl-svg-tiny" id="svg-lstick-lbl" x="102" y="83">L</text>
+            </g>
+
+            <!-- D-Pad (8BitDo Crisp Cross: Steer Left/Right + Glider Pitch Up/Down) -->
+            <g class="ctrl-dpad">
+              <rect class="ctrl-dpad-hub" x="139" y="109" width="12" height="12" rx="2" />
+              <g class="ctrl-part" id="svg-dup" data-part="dup" data-action="steer" data-desc="Glider Pitch (D-Pad Up)">
+                <rect class="ctrl-btn-shape" x="139" y="95" width="12" height="15" rx="3" />
+              </g>
+              <g class="ctrl-part" id="svg-ddown" data-part="ddown" data-action="steer" data-desc="Glider Pitch (D-Pad Down)">
+                <rect class="ctrl-btn-shape" x="139" y="120" width="12" height="15" rx="3" />
+              </g>
+              <g class="ctrl-part" id="svg-dleft" data-part="dleft" data-action="steer" data-desc="Steer Left (D-Pad Left)">
+                <rect class="ctrl-btn-shape" x="125" y="109" width="15" height="12" rx="3" />
+              </g>
+              <g class="ctrl-part" id="svg-dright" data-part="dright" data-action="steer" data-desc="Steer Right (D-Pad Right)">
+                <rect class="ctrl-btn-shape" x="150" y="109" width="15" height="12" rx="3" />
+              </g>
+            </g>
+
+            <!-- Center Controls (View/Share, Status LED, Start/Menu) -->
+            <g class="ctrl-part" id="svg-view" data-part="view" data-action="rear" data-desc="Rear-View Mirror (${g.view})">
+              <rect class="ctrl-btn-shape" x="154" y="72" width="26" height="13" rx="6.5" />
+              <text class="ctrl-svg-micro" x="167" y="81">${g.view}</text>
+            </g>
+            <circle class="ctrl-home-led ${padInfo.connected ? 'connected' : ''}" cx="190" cy="78.5" r="5" />
+            <g class="ctrl-part" id="svg-start" data-part="start" data-action="rear" data-desc="Pause / Resume (${g.pause})">
+              <rect class="ctrl-btn-shape" x="200" y="72" width="26" height="13" rx="6.5" />
+              <text class="ctrl-svg-micro" x="213" y="81">${g.start}</text>
+            </g>
+
+            <!-- Right Analog Stick -->
+            <g class="ctrl-part" id="svg-rstick" data-part="rstick" data-action="rstick" data-desc="Right Stick (Aux)">
+              <circle class="ctrl-stick-well" cx="235" cy="115" r="19" />
+              <circle class="ctrl-stick-knob" id="svg-rstick-knob" cx="235" cy="115" r="10.5" />
+              <text class="ctrl-svg-tiny" id="svg-rstick-lbl" x="235" y="118">R</text>
+            </g>
+
+            <!-- Face Buttons Diamond (Y / X / B / A or △ / □ / ○ / × or X / Y / A / B) -->
+            <g class="ctrl-part" id="svg-ftop" data-part="ftop" data-action="ult" data-desc="Midlife Crisis Ultimate (${g.faceTop})">
+              <circle class="ctrl-btn-shape ctrl-face-top" cx="278" cy="59" r="11.5" />
+              <text class="ctrl-svg-face" x="278" y="63.5">${g.faceTop}</text>
+            </g>
+            <g class="ctrl-part" id="svg-fleft" data-part="fleft" data-action="swap" data-desc="Tandem Seat Swap (${g.faceLeft})">
+              <circle class="ctrl-btn-shape ctrl-face-left" cx="257" cy="80" r="11.5" />
+              <text class="ctrl-svg-face" x="257" y="84.5">${g.faceLeft}</text>
+            </g>
+            <g class="ctrl-part" id="svg-fright" data-part="fright" data-action="brake" data-desc="Brake / Reverse (${g.faceRight})">
+              <circle class="ctrl-btn-shape ctrl-face-right" cx="299" cy="80" r="11.5" />
+              <text class="ctrl-svg-face" x="299" y="84.5">${g.faceRight}</text>
+            </g>
+            <g class="ctrl-part" id="svg-fbot" data-part="fbot" data-action="gas" data-desc="Accelerate (${g.faceBottom})">
+              <circle class="ctrl-btn-shape ctrl-face-bot" cx="278" cy="101" r="11.5" />
+              <text class="ctrl-svg-face" x="278" y="105.5">${g.faceBottom}</text>
+            </g>
+          </svg>
+
+          <div class="ctrl-action-readout" id="ctrl-action-readout">
+            Press any button or move stick to test • Hover buttons to inspect
           </div>
         </div>
 
-        <div class="settings-group">
-          <label class="settings-label">Left Stick Deadzone <span id="val-deadzone">${dzPct}%</span></label>
-          <input id="inp-deadzone" type="range" min="5" max="35" step="1" value="${dzPct}" class="settings-slider" />
+        <div class="ctrl-controls-row">
+          <div class="settings-group compact">
+            <label class="settings-label">Prompt Icons</label>
+            <div class="settings-pills settings-pills-4">
+              ${(['auto', 'xbox', 'playstation', 'switch'] as ControllerGlyphStyle[])
+                .map(
+                  (st) => `<button class="settings-pill ${draft.controllerGlyphs === st ? 'active' : ''}" data-glyph="${st}" tabindex="-1">${
+                    st === 'auto' ? 'Auto' : st === 'xbox' ? 'Xbox' : st === 'playstation' ? 'PS' : 'Switch'
+                  }</button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="settings-group compact">
+            <label class="settings-label">Stick Deadzone <span id="val-deadzone">${dzPct}%</span></label>
+            <input id="inp-deadzone" type="range" min="5" max="35" step="1" value="${dzPct}" class="settings-slider" />
+          </div>
         </div>
 
-        <div class="settings-group settings-toggle-row">
-          <div>
-            <div class="settings-label">📳 Vibration / Rumble</div>
-            <small class="settings-hint">Tactile feedback on boosts, drifts, tricks &amp; hits</small>
-          </div>
-          <input id="inp-ctrl-rumble" type="checkbox" ${draft.controllerRumble ? 'checked' : ''} class="settings-check" />
-        </div>
-
-        <div class="settings-group settings-toggle-row">
-          <div>
-            <div class="settings-label">🪂 Invert Glider Pitch</div>
-            <small class="settings-hint">Flip stick Up/Down when soaring off Glider Ramps</small>
-          </div>
-          <input id="inp-invert-pitch" type="checkbox" ${draft.invertGliderPitch ? 'checked' : ''} class="settings-check" />
+        <div class="ctrl-toggles-row">
+          <label class="settings-toggle-row compact-toggle">
+            <div>
+              <div class="settings-label">📳 Rumble</div>
+              <small class="settings-hint">Boost &amp; hit haptics</small>
+            </div>
+            <input id="inp-ctrl-rumble" type="checkbox" ${draft.controllerRumble ? 'checked' : ''} class="settings-check" />
+          </label>
+          <label class="settings-toggle-row compact-toggle">
+            <div>
+              <div class="settings-label">🪂 Invert Pitch</div>
+              <small class="settings-hint">Flip Glider Up/Down</small>
+            </div>
+            <input id="inp-invert-pitch" type="checkbox" ${draft.invertGliderPitch ? 'checked' : ''} class="settings-check" />
+          </label>
         </div>
 
         <div class="controller-bindings-grid" aria-label="Controller Button Mapping">
-          <div class="ctrl-bind-row"><span>Steer / Pitch</span><kbd>Stick / D-Pad</kbd></div>
-          <div class="ctrl-bind-row"><span>Accelerate</span><kbd>${g.gas}</kbd></div>
-          <div class="ctrl-bind-row"><span>Brake / Reverse</span><kbd>${g.brake}</kbd></div>
-          <div class="ctrl-bind-row"><span>Drift / Trick</span><kbd>${g.drift}</kbd></div>
-          <div class="ctrl-bind-row"><span>Use / Hold Item</span><kbd>${g.item}</kbd></div>
-          <div class="ctrl-bind-row"><span>Ultimate</span><kbd>${g.ult}</kbd></div>
-          <div class="ctrl-bind-row"><span>Tandem Swap</span><kbd>${g.swap}</kbd></div>
-          <div class="ctrl-bind-row"><span>Rear / Pause</span><kbd>${g.rear} · ${g.pause}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="steer"><span>Steer / Pitch</span><kbd>Stick / D-Pad</kbd></div>
+          <div class="ctrl-bind-row" data-bind="gas"><span>Accelerate</span><kbd>${g.gas}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="brake"><span>Brake / Reverse</span><kbd>${g.brake}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="drift"><span>Drift / Trick</span><kbd>${g.drift}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="item"><span>Use / Hold Item</span><kbd>${g.item}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="ult"><span>Ultimate</span><kbd>${g.ult}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="swap"><span>Tandem Swap</span><kbd>${g.swap}</kbd></div>
+          <div class="ctrl-bind-row" data-bind="rear"><span>Rear / Pause</span><kbd>${g.rear} · ${g.pause}</kbd></div>
         </div>
       `;
 
       this.settingsLayer.innerHTML = `
-        <div class="settings-card" role="dialog" aria-label="Game Settings">
+        <div class="settings-card ${activeTab === 'controller' ? 'settings-card-wide' : ''}" role="dialog" aria-label="Game Settings">
           <div class="settings-header">
             <h3>⚙ SETTINGS</h3>
             <button id="btn-settings-close" class="btn-ghost" tabindex="-1">✕ Close</button>
@@ -370,12 +478,15 @@ export class Menus {
           });
         });
 
+        const dzRingEl = this.settingsLayer.querySelector('#svg-dz-ring') as SVGCircleElement | null;
         const dzSlider = this.settingsLayer.querySelector('#inp-deadzone') as HTMLInputElement;
         const dzLabel = this.settingsLayer.querySelector('#val-deadzone')!;
         dzSlider.addEventListener('input', () => {
           const pct = Number(dzSlider.value);
           dzLabel.textContent = `${pct}%`;
-          draft = { ...draft, controllerDeadzone: Math.round(pct) / 100 };
+          const dz = Math.round(pct) / 100;
+          draft = { ...draft, controllerDeadzone: dz };
+          if (dzRingEl) dzRingEl.setAttribute('r', (22 * dz).toFixed(1));
           applyDraft();
         });
 
@@ -400,23 +511,204 @@ export class Menus {
           this.callbacks.onTestRumble?.();
         });
 
-        // Refresh status live if user connects/disconnects a controller while Controller tab is open
-        let lastKey = `${padInfo.connected}:${padInfo.name}`;
-        const checkPadChange = () => {
+        // Cache interactive SVG refs once for smooth 60 FPS live controller testing
+        const readoutEl = this.settingsLayer.querySelector('#ctrl-action-readout') as HTMLElement;
+        const partEls = {
+          lt: this.settingsLayer.querySelector('#svg-lt'),
+          rt: this.settingsLayer.querySelector('#svg-rt'),
+          lb: this.settingsLayer.querySelector('#svg-lb'),
+          rb: this.settingsLayer.querySelector('#svg-rb'),
+          lstick: this.settingsLayer.querySelector('#svg-lstick'),
+          rstick: this.settingsLayer.querySelector('#svg-rstick'),
+          dup: this.settingsLayer.querySelector('#svg-dup'),
+          ddown: this.settingsLayer.querySelector('#svg-ddown'),
+          dleft: this.settingsLayer.querySelector('#svg-dleft'),
+          dright: this.settingsLayer.querySelector('#svg-dright'),
+          view: this.settingsLayer.querySelector('#svg-view'),
+          start: this.settingsLayer.querySelector('#svg-start'),
+          ftop: this.settingsLayer.querySelector('#svg-ftop'),
+          fleft: this.settingsLayer.querySelector('#svg-fleft'),
+          fright: this.settingsLayer.querySelector('#svg-fright'),
+          fbot: this.settingsLayer.querySelector('#svg-fbot'),
+        };
+        const ltFillEl = this.settingsLayer.querySelector('#svg-lt-fill') as SVGRectElement | null;
+        const rtFillEl = this.settingsLayer.querySelector('#svg-rt-fill') as SVGRectElement | null;
+        const lKnobEl = this.settingsLayer.querySelector('#svg-lstick-knob') as SVGCircleElement | null;
+        const lLblEl = this.settingsLayer.querySelector('#svg-lstick-lbl') as SVGTextElement | null;
+        const rKnobEl = this.settingsLayer.querySelector('#svg-rstick-knob') as SVGCircleElement | null;
+        const rLblEl = this.settingsLayer.querySelector('#svg-rstick-lbl') as SVGTextElement | null;
+        const bindRows = new Map<string, HTMLElement>();
+        this.settingsLayer.querySelectorAll<HTMLElement>('[data-bind]').forEach((row) => {
+          bindRows.set(row.dataset.bind!, row);
+        });
+
+        // Mouse hover/click inspection on SVG buttons (so users can check bindings even before pressing!)
+        let hoveredDesc: string | null = null;
+        let hoveredAction: string | null = null;
+        this.settingsLayer.querySelectorAll<SVGElement>('.ctrl-part').forEach((el) => {
+          el.addEventListener('mouseenter', () => {
+            hoveredDesc = el.getAttribute('data-desc');
+            hoveredAction = el.getAttribute('data-action');
+          });
+          el.addEventListener('mouseleave', () => {
+            hoveredDesc = null;
+            hoveredAction = null;
+          });
+        });
+
+        let rafId = 0;
+        let lastReadout = '';
+        let lastConnectedKey = `${padInfo.connected}:${padInfo.name}`;
+        let lastCheckMs = performance.now();
+
+        const stepLiveTester = () => {
+          const now = performance.now();
+          if (now - lastCheckMs > 500) {
+            lastCheckMs = now;
+            const next = getPadInfo();
+            const key = `${next.connected}:${next.name}`;
+            if (key !== lastConnectedKey) {
+              lastConnectedKey = key;
+              render();
+              return;
+            }
+          }
+
+          const live = this.callbacks.onPollGamepadLive?.();
+          const activeActions = new Set<string>();
+          const callouts: string[] = [];
+
+          if (live && live.connected) {
+            // Update movable analog sticks
+            const lxOff = Math.max(-1, Math.min(1, live.lx)) * 10;
+            const lyOff = Math.max(-1, Math.min(1, live.ly)) * 10;
+            if (lKnobEl) {
+              lKnobEl.setAttribute('cx', (102 + lxOff).toFixed(1));
+              lKnobEl.setAttribute('cy', (80 + lyOff).toFixed(1));
+            }
+            if (lLblEl) {
+              lLblEl.setAttribute('x', (102 + lxOff).toFixed(1));
+              lLblEl.setAttribute('y', (83 + lyOff).toFixed(1));
+            }
+            const rxOff = Math.max(-1, Math.min(1, live.rx)) * 9;
+            const ryOff = Math.max(-1, Math.min(1, live.ry)) * 9;
+            if (rKnobEl) {
+              rKnobEl.setAttribute('cx', (235 + rxOff).toFixed(1));
+              rKnobEl.setAttribute('cy', (115 + ryOff).toFixed(1));
+            }
+            if (rLblEl) {
+              rLblEl.setAttribute('x', (235 + rxOff).toFixed(1));
+              rLblEl.setAttribute('y', (118 + ryOff).toFixed(1));
+            }
+
+            // Analog trigger fill bars (0..66px)
+            if (ltFillEl) ltFillEl.setAttribute('width', (Math.max(0, Math.min(1, live.lt)) * 66).toFixed(1));
+            if (rtFillEl) rtFillEl.setAttribute('width', (Math.max(0, Math.min(1, live.rt)) * 66).toFixed(1));
+
+            const steerActive = Math.abs(live.lx) > live.deadzone;
+            const pitchActive = Math.abs(live.ly) > Math.max(0.18, live.deadzone);
+            const rStickActive = Math.abs(live.rx) > 0.25 || Math.abs(live.ry) > 0.25 || live.r3;
+
+            partEls.lt?.classList.toggle('active', live.ltPressed);
+            partEls.rt?.classList.toggle('active', live.rtPressed);
+            partEls.lb?.classList.toggle('active', live.lb);
+            partEls.rb?.classList.toggle('active', live.rb);
+            partEls.lstick?.classList.toggle('active', steerActive || pitchActive || live.l3);
+            partEls.rstick?.classList.toggle('active', rStickActive);
+            partEls.dup?.classList.toggle('active', live.dUp);
+            partEls.ddown?.classList.toggle('active', live.dDown);
+            partEls.dleft?.classList.toggle('active', live.dLeft);
+            partEls.dright?.classList.toggle('active', live.dRight);
+            partEls.view?.classList.toggle('active', live.view);
+            partEls.start?.classList.toggle('active', live.start);
+            partEls.ftop?.classList.toggle('active', live.faceTop);
+            partEls.fleft?.classList.toggle('active', live.faceLeft);
+            partEls.fright?.classList.toggle('active', live.faceRight);
+            partEls.fbot?.classList.toggle('active', live.faceBottom);
+
+            if (live.faceBottom || live.rtPressed) {
+              activeActions.add('gas');
+              const src = live.rtPressed && !live.faceBottom ? `${g.rt} ${Math.round(live.rt * 100)}%` : g.faceBottom;
+              callouts.push(`ACCELERATE (${src})`);
+            }
+            if (live.faceRight || live.ltPressed) {
+              activeActions.add('brake');
+              const src = live.ltPressed && !live.faceRight ? `${g.lt} ${Math.round(live.lt * 100)}%` : g.faceRight;
+              callouts.push(`BRAKE (${src})`);
+            }
+            if (live.rb) {
+              activeActions.add('drift');
+              callouts.push(`DRIFT / TRICK (${g.rb})`);
+            }
+            if (live.lb) {
+              activeActions.add('item');
+              callouts.push(`USE / HOLD ITEM (${g.lb})`);
+            }
+            if (live.faceTop) {
+              activeActions.add('ult');
+              callouts.push(`ULTIMATE (${g.faceTop})`);
+            }
+            if (live.faceLeft) {
+              activeActions.add('swap');
+              callouts.push(`TANDEM SWAP (${g.faceLeft})`);
+            }
+            if (live.view || live.l3) {
+              activeActions.add('rear');
+              callouts.push(`REAR VIEW (${live.l3 ? g.rear : g.view})`);
+            }
+            if (live.start) {
+              activeActions.add('rear');
+              callouts.push(`PAUSE (${g.pause})`);
+            }
+            if (steerActive || live.dLeft || live.dRight) {
+              activeActions.add('steer');
+              const dir = live.dLeft || live.lx < 0 ? '◄ LEFT' : 'RIGHT ►';
+              const pct = live.dLeft || live.dRight ? 100 : Math.round(((Math.abs(live.lx) - live.deadzone) / (1 - live.deadzone)) * 100);
+              callouts.push(`STEER ${dir} ${pct}%`);
+            } else if (pitchActive || live.dUp || live.dDown) {
+              activeActions.add('steer');
+              const rawClimb = live.dDown || (!live.dUp && live.ly > 0);
+              const climb = live.invertGliderPitch ? !rawClimb : rawClimb;
+              callouts.push(`GLIDER ${climb ? '▲ CLIMB' : '▼ DIVE'}`);
+            }
+          }
+
+          if (callouts.length === 0 && hoveredAction) {
+            activeActions.add(hoveredAction);
+          }
+
+          bindRows.forEach((row, key) => {
+            row.classList.toggle('active', activeActions.has(key));
+          });
+
+          const nextText =
+            callouts.length > 0
+              ? callouts.join('  •  ')
+              : hoveredDesc ?? 'Press any button or move stick to test • Hover buttons to inspect';
+          if (nextText !== lastReadout) {
+            lastReadout = nextText;
+            readoutEl.textContent = nextText;
+            readoutEl.classList.toggle('has-input', callouts.length > 0 || Boolean(hoveredDesc));
+          }
+
+          rafId = requestAnimationFrame(stepLiveTester);
+        };
+
+        const onPadEvent = () => {
           const next = getPadInfo();
           const key = `${next.connected}:${next.name}`;
-          if (key !== lastKey) {
-            lastKey = key;
+          if (key !== lastConnectedKey) {
+            lastConnectedKey = key;
             render();
           }
         };
-        const pollId = window.setInterval(checkPadChange, 600);
-        window.addEventListener('gamepadconnected', checkPadChange);
-        window.addEventListener('gamepaddisconnected', checkPadChange);
+        window.addEventListener('gamepadconnected', onPadEvent);
+        window.addEventListener('gamepaddisconnected', onPadEvent);
+        rafId = requestAnimationFrame(stepLiveTester);
         this.settingsCleanup = () => {
-          window.clearInterval(pollId);
-          window.removeEventListener('gamepadconnected', checkPadChange);
-          window.removeEventListener('gamepaddisconnected', checkPadChange);
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('gamepadconnected', onPadEvent);
+          window.removeEventListener('gamepaddisconnected', onPadEvent);
         };
       }
 
