@@ -337,6 +337,60 @@ const getFocusRestoreSelector = (el: HTMLElement): string | null => {
   if (el.dataset.tab) return `[data-tab="${el.dataset.tab}"]`;
   return null;
 };
+// Global browser audio unlock + controller autoplay notice:
+// Browsers do not count W3C Gamepad API polling as a user gesture for Web Audio autoplay policy,
+// so if a player navigates/races purely with a controller before any click/key, show a one-click pill
+// and immediately unlock audio on the very first click, tap, or keypress anywhere on the page!
+let audioUnlockPill: HTMLButtonElement | null = null;
+let controllerTriedAudio = false;
+
+const syncAudioUnlockPill = () => {
+  const show = controllerTriedAudio && engine.audio.isAutoplayBlocked();
+  if (show) {
+    if (!audioUnlockPill) {
+      audioUnlockPill = document.createElement('button');
+      audioUnlockPill.id = 'audio-unlock-pill';
+      audioUnlockPill.className = 'audio-unlock-pill';
+      audioUnlockPill.type = 'button';
+      audioUnlockPill.tabIndex = -1;
+      audioUnlockPill.innerHTML =
+        '<span class="audio-pill-icon">🔇</span><span>Sound paused by browser — <strong>click or press any key once</strong></span>';
+      audioUnlockPill.addEventListener('click', () => {
+        engine.audio.unlock();
+      });
+      document.body.appendChild(audioUnlockPill);
+    }
+    audioUnlockPill.classList.remove('hidden');
+  } else if (audioUnlockPill) {
+    audioUnlockPill.classList.add('hidden');
+  }
+};
+
+const handleUserAudioGesture = () => {
+  const wasBlocked = engine.audio.isAutoplayBlocked() || !engine.audio.isUnlocked();
+  if (wasBlocked) {
+    engine.audio.unlock();
+    if (controllerTriedAudio) {
+      window.setTimeout(() => {
+        if (engine.audio.isUnlocked()) {
+          controllerTriedAudio = false;
+          engine.audio.playUiConfirm();
+        }
+        syncAudioUnlockPill();
+      }, 30);
+    }
+  }
+};
+
+window.addEventListener('pointerdown', handleUserAudioGesture, { capture: true, passive: true });
+window.addEventListener('touchstart', handleUserAudioGesture, { capture: true, passive: true });
+window.addEventListener('keydown', handleUserAudioGesture, { capture: true, passive: true });
+window.addEventListener('gamepadconnected', () => {
+  engine.audio.unlock();
+  syncAudioUnlockPill();
+});
+engine.audio.onUnlockStateChange(() => syncAudioUnlockPill());
+
 window.addEventListener('pointerdown', clearGpFocus, { passive: true });
 
 interface FocusItem {
@@ -504,6 +558,9 @@ function stepControllerMenus() {
       }
       const nav = engine.input.pollMenuNav();
       if (nav.back || nav.dir || nav.confirm) {
+        controllerTriedAudio = true;
+        engine.audio.unlock();
+        syncAudioUnlockPill();
         const items = getVisibleMenuItems();
         if (items.length > 0) {
           if (nav.back) {

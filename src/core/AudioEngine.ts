@@ -200,6 +200,17 @@ export class AudioEngine {
   private bgmTheme: TrackTheme = 'mario_circuit';
   private starMode = false;
   private nextNoteTime = 0;
+  private stateListeners = new Set<(unlocked: boolean) => void>();
+
+  private notifyStateChange() {
+    const unlocked = this.isUnlocked();
+    this.stateListeners.forEach((fn) => fn(unlocked));
+  }
+
+  public onUnlockStateChange(fn: (unlocked: boolean) => void): () => void {
+    this.stateListeners.add(fn);
+    return () => this.stateListeners.delete(fn);
+  }
 
   public unlock() {
     if (!this.ctx) {
@@ -208,15 +219,20 @@ export class AudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
+      this.ctx.onstatechange = () => this.notifyStateChange();
       this.setupMasterBus();
       this.setupEngineSynth();
     }
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx
+        .resume()
+        .then(() => this.notifyStateChange())
+        .catch(() => this.notifyStateChange());
     }
     if (!this.sfxPreloadStarted) {
       this.preloadSfxPack();
     }
+    this.notifyStateChange();
   }
 
   public preloadSfxPack() {
@@ -242,6 +258,10 @@ export class AudioEngine {
 
   public isUnlocked(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  public isAutoplayBlocked(): boolean {
+    return !this.muted && Boolean(this.ctx && this.ctx.state !== 'running');
   }
 
   private playSample(
@@ -380,6 +400,7 @@ export class AudioEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.03);
     }
+    this.notifyStateChange();
   }
 
   public isMuted(): boolean {
