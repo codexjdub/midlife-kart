@@ -70,14 +70,14 @@ export class SpotlightStudio {
   constructor() {
     this.studioEnv = createEnvCubeTexture('mario_circuit');
 
-    // Hero 3-point studio lighting
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 1.2);
-    const key = new THREE.DirectionalLight(0xfffaf0, 1.9);
-    key.position.set(4.5, 6.8, 6.5);
-    const fill = new THREE.DirectionalLight(0xbae6fd, 0.78);
-    fill.position.set(-5.2, 3.4, 4.0);
-    const rim = new THREE.DirectionalLight(0xffffff, 1.15);
-    rim.position.set(-2.4, 5.5, -6.2);
+    // Hero 3-point Pixar-style studio lighting
+    const hemi = new THREE.HemisphereLight(0xfff7ed, 0x3b4252, 1.15);
+    const key = new THREE.DirectionalLight(0xfff4e0, 2.05);
+    key.position.set(3.8, 6.2, 6.5);
+    const fill = new THREE.DirectionalLight(0xc7e9ff, 0.85);
+    fill.position.set(-5.0, 3.0, 4.2);
+    const rim = new THREE.DirectionalLight(0xffffff, 1.45);
+    rim.position.set(-2.2, 5.4, -6.0);
     this.scene.add(hemi, key, fill, rim);
 
     // Curved studio cyclorama dome

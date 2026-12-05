@@ -1,2 +1,2 @@
-export const APP_VERSION = 'v4.0';
-export const APP_BUILD_LABEL = 'AAA Overdrive Edition';
+export const APP_VERSION = 'v4.1';
+export const APP_BUILD_LABEL = 'Caricature 3D Edition';

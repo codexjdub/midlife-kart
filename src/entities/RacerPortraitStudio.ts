@@ -4,7 +4,7 @@ import { buildKartMesh } from './KartMesh';
 import { createEnvCubeTexture } from '../effects/WorldShaders';
 import { getCachedPreview, setCachedPreview } from '../core/PreviewCache';
 
-const BUST_SIZE = 192;
+const BUST_SIZE = 256;
 
 const loaded3DIds = new Set<string>();
 const readyListeners = new Set<(racer: RacerConfig) => void>();
@@ -107,13 +107,13 @@ function ensureStudio() {
   studioScene = new THREE.Scene();
   studioEnv = createEnvCubeTexture('mario_circuit');
 
-  const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 1.2);
-  const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.85);
-  keyLight.position.set(4.5, 6.5, 6.2);
-  const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.72);
-  fillLight.position.set(-5.2, 3.2, 4.0);
-  const rimLight = new THREE.DirectionalLight(0xffffff, 1.1);
-  rimLight.position.set(-2.5, 5.5, -6.0);
+  const hemi = new THREE.HemisphereLight(0xfff7ed, 0x3b4252, 1.15);
+  const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.05);
+  keyLight.position.set(3.8, 5.8, 6.4);
+  const fillLight = new THREE.DirectionalLight(0xc7e9ff, 0.85);
+  fillLight.position.set(-5.0, 2.8, 4.4);
+  const rimLight = new THREE.DirectionalLight(0xffffff, 1.45);
+  rimLight.position.set(-2.2, 5.4, -5.8);
   studioScene.add(hemi, keyLight, fillLight, rimLight);
 
   backdropMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthWrite: false });
@@ -218,10 +218,10 @@ export function stepPendingRacerPortrait(renderer: THREE.WebGLRenderer): boolean
   backdropMat.map = backdropTex;
   backdropMat.needsUpdate = true;
 
-  const headHeight = racer.id === 'barb' ? 2.52 : racer.id === 'debra' ? 2.42 : 2.26;
-  const dist = racer.id === 'barb' || racer.id === 'debra' ? 3.85 : 3.32;
-  studioCam.position.set(dist * 0.32, headHeight + 0.18, dist);
-  studioCam.lookAt(0, headHeight - 0.1, 0.05);
+  const headHeight = racer.id === 'barb' ? 2.58 : racer.id === 'debra' || racer.id === 'brenda' ? 2.40 : 2.28;
+  const dist = racer.id === 'barb' ? 4.05 : racer.id === 'debra' || racer.id === 'carl' || racer.id === 'brenda' ? 3.72 : 3.22;
+  studioCam.position.set(dist * 0.28, headHeight + 0.14, dist);
+  studioCam.lookAt(0, headHeight - 0.12, 0.06);
 
   const dpr = renderer.getPixelRatio();
   const cssSize = Math.min(
