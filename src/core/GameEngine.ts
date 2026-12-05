@@ -36,7 +36,7 @@ import { ParticleSystem } from '../effects/ParticleSystem';
 import { SkidMarkSystem } from '../effects/SkidMarkSystem';
 import { createEnvCubeTexture } from '../effects/WorldShaders';
 import { ChaseCamera } from '../effects/ChaseCamera';
-import { InputManager, ControlInput } from './InputManager';
+import { InputManager, ControlInput, ResolvedGlyphStyle } from './InputManager';
 import { AudioEngine } from './AudioEngine';
 import { GameSettings, loadSettings } from './Settings';
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhostIfFaster } from './GhostRecorder';
@@ -95,6 +95,7 @@ export interface RaceSnapshot {
   photoFinishActive: boolean;
   allowUltimates: boolean;
   gamepadConnected?: boolean;
+  gamepadGlyphStyle?: ResolvedGlyphStyle;
 }
 
 const GP_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
@@ -380,6 +381,12 @@ export class GameEngine {
     this.pauseFrameRendered = false;
     this.audio.setMusicVolume(next.musicVolume);
     this.audio.setSfxVolume(next.sfxVolume);
+    this.input.applyControllerSettings({
+      rumble: next.controllerRumble,
+      deadzone: next.controllerDeadzone,
+      glyphStyle: next.controllerGlyphs,
+      invertGliderPitch: next.invertGliderPitch,
+    });
   }
 
   public getSettings(): GameSettings {
@@ -2098,6 +2105,7 @@ export class GameEngine {
       photoFinishActive: this.photoFinishTimer > 0,
       allowUltimates: !this.isTimeTrial,
       gamepadConnected: this.input.isGamepadConnected(),
+      gamepadGlyphStyle: this.input.getResolvedGlyphStyle(),
     });
   }
 

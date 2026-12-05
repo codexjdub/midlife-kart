@@ -222,6 +222,8 @@ const menus = new Menus(appRoot, {
     hud.setVoiceAnnouncer(settings.voiceAnnouncer);
     syncFpsVisibility(settings.showFps);
   },
+  onGetGamepadInfo: () => engine.input.getGamepadInfo(),
+  onTestRumble: () => engine.input.testRumble(),
 });
 menusRef = menus;
 
@@ -311,7 +313,7 @@ const clearGpFocus = () => {
 window.addEventListener('pointerdown', clearGpFocus, { passive: true });
 
 function getVisibleMenuButtons(): HTMLElement[] {
-  const settingsModal = document.querySelector('.settings-modal:not(.hidden)');
+  const settingsModal = document.querySelector('#settings-modal-layer:not(.hidden)');
   const pauseModal = document.querySelector('#hud-pause-modal:not(.hidden)');
   const menusLayer = document.getElementById('menus-layer');
   const scope =

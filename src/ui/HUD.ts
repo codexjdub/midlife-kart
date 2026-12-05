@@ -3,6 +3,7 @@ import { ALL_ITEMS, ITEM_META } from '../data/items';
 import { TrackSpline } from '../track/TrackSpline';
 import { getUltimateMeta } from '../entities/UltimateSystem';
 import { BroadcastChyron } from './BroadcastChyron';
+import { getGlyphLabels } from '../core/InputManager';
 
 export function formatTime(sec: number): string {
   if (!isFinite(sec) || sec < 0) return '--:--.--';
@@ -559,18 +560,20 @@ export class HUD {
       this.secondaryBoxEl.classList.toggle('hidden', !hasCoPilot);
       this.touchSwapBtnEl.classList.toggle('hidden', !hasCoPilot);
     }
-    const ctrlKey = `${snap.gamepadConnected ? 'gp' : 'kb'}:${hasCoPilot ? 1 : 0}`;
+    const glyphStyle = snap.gamepadGlyphStyle ?? 'xbox';
+    const glyphs = getGlyphLabels(glyphStyle);
+    const ctrlKey = `${snap.gamepadConnected ? glyphStyle : 'kb'}:${hasCoPilot ? 1 : 0}`;
     if (ctrlKey !== this.cachedCtrlKey) {
       this.cachedCtrlKey = ctrlKey;
       if (snap.gamepadConnected) {
-        this.secondaryLabelEl.textContent = 'SWAP [X]';
+        this.secondaryLabelEl.textContent = `SWAP [${glyphs.swap}]`;
         this.controlsStripEl.innerHTML =
-          `<span><kbd>A/RT</kbd> Gas</span>` +
-          `<span><kbd>RB</kbd> Drift</span>` +
-          `<span><kbd>LB</kbd> Item</span>` +
-          `<span><kbd>Y</kbd> Ult</span>` +
-          (hasCoPilot ? `<span><kbd>X</kbd> Swap</span>` : '') +
-          `<span><kbd>Start</kbd> Pause</span>`;
+          `<span><kbd>${glyphs.gas}</kbd> Gas</span>` +
+          `<span><kbd>${glyphs.drift}</kbd> Drift</span>` +
+          `<span><kbd>${glyphs.item}</kbd> Item</span>` +
+          `<span><kbd>${glyphs.ult}</kbd> Ult</span>` +
+          (hasCoPilot ? `<span><kbd>${glyphs.swap}</kbd> Swap</span>` : '') +
+          `<span><kbd>${glyphs.pause}</kbd> Pause</span>`;
       } else {
         this.secondaryLabelEl.textContent = 'SWAP [TAB]';
         this.controlsStripEl.innerHTML =
@@ -665,7 +668,7 @@ export class HUD {
         const pct = Math.round(p.crisisMeter);
         const wStr = `${pct}%`;
         const bgStr = pct >= 100 ? ultMeta.color : '';
-        const ultKey = snap.gamepadConnected ? 'Y' : 'Q';
+        const ultKey = snap.gamepadConnected ? glyphs.ult : 'Q';
         const lbl = pct >= 100 ? `⚡ [${ultKey}] ${ultMeta.icon} ${ultMeta.name}` : `CRISIS METER ${pct}%`;
         if (wStr !== this.cachedCrisisWidth) {
           this.cachedCrisisWidth = wStr;
@@ -863,7 +866,7 @@ export class HUD {
           this.itemUsesEl.classList.add('hidden');
         }
       }
-      const itemKey = snap.gamepadConnected ? 'LB' : 'E';
+      const itemKey = snap.gamepadConnected ? glyphs.item : 'E';
       const lbl =
         p.goldenMushroomTimer > 0
           ? `MASH [${itemKey}] ${p.goldenMushroomTimer.toFixed(1)}s`

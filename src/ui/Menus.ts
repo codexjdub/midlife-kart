@@ -2,7 +2,8 @@ import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { CUPS, CupId, TRACKS, TrackConfig, getCupById } from '../data/tracks';
 import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
-import { GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
+import { ControllerGlyphStyle, GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
+import { getGlyphLabels, ResolvedGlyphStyle } from '../core/InputManager';
 import { getUltimateMeta } from '../entities/UltimateSystem';
 import { PolaroidPhotoData } from '../effects/PhotoFinish';
 import { formatTime, ordinalSuffix } from './HUD';
@@ -64,6 +65,8 @@ export interface MenuCallbacks {
   onGetTrackPreviews?: (onReady?: (trackId: string, dataUrl: string) => void) => Map<string, string>;
   onGetSettings?: () => GameSettings;
   onUpdateSettings?: (settings: GameSettings) => void;
+  onGetGamepadInfo?: () => { connected: boolean; name: string; detectedStyle: ResolvedGlyphStyle };
+  onTestRumble?: () => boolean;
 }
 
 const TRACK_EMBLEMS: Record<string, string> = {
@@ -79,6 +82,7 @@ export class Menus {
   private readonly root: HTMLElement;
   private readonly settingsLayer: HTMLElement;
   private readonly callbacks: MenuCallbacks;
+  private settingsCleanup: (() => void) | null = null;
 
   private mode: GameMode = 'grand_prix';
   private selectedCC: EngineClass = 100;
@@ -108,6 +112,8 @@ export class Menus {
   }
 
   public closeSettingsModal() {
+    this.settingsCleanup?.();
+    this.settingsCleanup = null;
     (document.activeElement as HTMLElement | null)?.blur();
     this.settingsLayer.classList.add('hidden');
     this.settingsLayer.innerHTML = '';
@@ -118,13 +124,150 @@ export class Menus {
     if (muteBtn) muteBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
   }
 
-  public openSettingsModal() {
+  public openSettingsModal(initialTab: 'general' | 'controller' = 'general') {
     this.callbacks.onUiClick?.();
+    this.settingsCleanup?.();
+    this.settingsCleanup = null;
     const current = this.callbacks.onGetSettings?.() ?? loadSettings();
     let draft: GameSettings = { ...current };
+    let activeTab: 'general' | 'controller' = initialTab;
+
+    const getPadInfo = () =>
+      this.callbacks.onGetGamepadInfo?.() ?? { connected: false, name: '', detectedStyle: 'xbox' as ResolvedGlyphStyle };
+
+    const escHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     const render = () => {
+      this.settingsCleanup?.();
+      this.settingsCleanup = null;
       this.settingsLayer.classList.remove('hidden');
+
+      const padInfo = getPadInfo();
+      const resolvedStyle: ResolvedGlyphStyle =
+        draft.controllerGlyphs === 'auto' ? padInfo.detectedStyle : draft.controllerGlyphs;
+      const g = getGlyphLabels(resolvedStyle);
+      const dzPct = Math.round(draft.controllerDeadzone * 100);
+
+      const generalBody = `
+        <div class="settings-group">
+          <label class="settings-label">Graphics Quality</label>
+          <div class="settings-pills">
+            ${(['high', 'medium', 'low'] as GraphicsQuality[])
+              .map(
+                (q) => `<button class="settings-pill ${draft.graphics === q ? 'active' : ''}" data-gfx="${q}" tabindex="-1">${
+                  q === 'high' ? 'High (Shadows + HD)' : q === 'medium' ? 'Medium (Balanced)' : 'Low (Max FPS)'
+                }</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label">Music Volume <span id="val-music-vol">${Math.round(draft.musicVolume * 100)}%</span></label>
+          <input id="inp-music-vol" type="range" min="0" max="100" value="${Math.round(draft.musicVolume * 100)}" class="settings-slider" />
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label">Sound Effects Volume <span id="val-sfx-vol">${Math.round(draft.sfxVolume * 100)}%</span></label>
+          <input id="inp-sfx-vol" type="range" min="0" max="100" value="${Math.round(draft.sfxVolume * 100)}" class="settings-slider" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">Dynamic Resolution Scaling</div>
+            <small class="settings-hint">Automatically adjusts resolution if FPS drops below 50</small>
+          </div>
+          <input id="inp-dyn-res" type="checkbox" ${draft.dynamicResolution ? 'checked' : ''} class="settings-check" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">🎙 Broadcast Voice Announcer</div>
+            <small class="settings-hint">Speaks big Ultimate, Mutation &amp; Photo-Finish callouts via browser TTS</small>
+          </div>
+          <input id="inp-voice-tts" type="checkbox" ${draft.voiceAnnouncer ? 'checked' : ''} class="settings-check" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">📊 Show Live FPS Counter</div>
+            <small class="settings-hint">Displays real measured frame rate &amp; frame time</small>
+          </div>
+          <input id="inp-show-fps" type="checkbox" ${draft.showFps ? 'checked' : ''} class="settings-check" />
+        </div>
+      `;
+
+      const controllerBody = `
+        <div class="controller-status-box ${padInfo.connected ? 'connected' : ''}" id="ctrl-status-box">
+          <div class="ctrl-status-left">
+            <span class="ctrl-status-dot"></span>
+            <div class="ctrl-status-text">
+              <div class="ctrl-status-title">${padInfo.connected ? escHtml(padInfo.name) : 'No Controller Detected'}</div>
+              <small class="settings-hint">${
+                padInfo.connected
+                  ? `Connected • Auto layout: ${
+                      padInfo.detectedStyle === 'playstation'
+                        ? 'PlayStation'
+                        : padInfo.detectedStyle === 'switch'
+                          ? 'Nintendo Switch'
+                          : 'Xbox / Standard'
+                    }`
+                  : 'Connect USB / Bluetooth gamepad & press any button'
+              }</small>
+            </div>
+          </div>
+          <button id="btn-test-rumble" class="btn-ghost ctrl-rumble-btn" tabindex="-1" ${padInfo.connected ? '' : 'disabled'}>
+            📳 Test
+          </button>
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label">Button Prompt Icons</label>
+          <div class="settings-pills settings-pills-4">
+            ${(['auto', 'xbox', 'playstation', 'switch'] as ControllerGlyphStyle[])
+              .map(
+                (st) => `<button class="settings-pill ${draft.controllerGlyphs === st ? 'active' : ''}" data-glyph="${st}" tabindex="-1">${
+                  st === 'auto' ? 'Auto' : st === 'xbox' ? 'Xbox' : st === 'playstation' ? 'PlayStation' : 'Switch'
+                }</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label">Left Stick Deadzone <span id="val-deadzone">${dzPct}%</span></label>
+          <input id="inp-deadzone" type="range" min="5" max="35" step="1" value="${dzPct}" class="settings-slider" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">📳 Vibration / Rumble</div>
+            <small class="settings-hint">Tactile feedback on boosts, drifts, tricks &amp; hits</small>
+          </div>
+          <input id="inp-ctrl-rumble" type="checkbox" ${draft.controllerRumble ? 'checked' : ''} class="settings-check" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">🪂 Invert Glider Pitch</div>
+            <small class="settings-hint">Flip stick Up/Down when soaring off Glider Ramps</small>
+          </div>
+          <input id="inp-invert-pitch" type="checkbox" ${draft.invertGliderPitch ? 'checked' : ''} class="settings-check" />
+        </div>
+
+        <div class="controller-bindings-grid" aria-label="Controller Button Mapping">
+          <div class="ctrl-bind-row"><span>Steer / Pitch</span><kbd>Stick / D-Pad</kbd></div>
+          <div class="ctrl-bind-row"><span>Accelerate</span><kbd>${g.gas}</kbd></div>
+          <div class="ctrl-bind-row"><span>Brake / Reverse</span><kbd>${g.brake}</kbd></div>
+          <div class="ctrl-bind-row"><span>Drift / Trick</span><kbd>${g.drift}</kbd></div>
+          <div class="ctrl-bind-row"><span>Use / Hold Item</span><kbd>${g.item}</kbd></div>
+          <div class="ctrl-bind-row"><span>Ultimate</span><kbd>${g.ult}</kbd></div>
+          <div class="ctrl-bind-row"><span>Tandem Swap</span><kbd>${g.swap}</kbd></div>
+          <div class="ctrl-bind-row"><span>Rear / Pause</span><kbd>${g.rear} · ${g.pause}</kbd></div>
+        </div>
+      `;
+
       this.settingsLayer.innerHTML = `
         <div class="settings-card" role="dialog" aria-label="Game Settings">
           <div class="settings-header">
@@ -132,52 +275,16 @@ export class Menus {
             <button id="btn-settings-close" class="btn-ghost" tabindex="-1">✕ Close</button>
           </div>
 
-          <div class="settings-group">
-            <label class="settings-label">Graphics Quality</label>
-            <div class="settings-pills">
-              ${(['high', 'medium', 'low'] as GraphicsQuality[])
-                .map(
-                  (q) => `<button class="settings-pill ${draft.graphics === q ? 'active' : ''}" data-gfx="${q}" tabindex="-1">${
-                    q === 'high' ? 'High (Shadows + HD)' : q === 'medium' ? 'Medium (Balanced)' : 'Low (Max FPS)'
-                  }</button>`,
-                )
-                .join('')}
-            </div>
+          <div class="settings-tabs" role="tablist">
+            <button id="tab-settings-general" class="settings-tab ${activeTab === 'general' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'general'}" tabindex="-1">
+              ⚙ General
+            </button>
+            <button id="tab-settings-controller" class="settings-tab ${activeTab === 'controller' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'controller'}" tabindex="-1">
+              🎮 Controller${padInfo.connected ? ' <span class="tab-live-dot"></span>' : ''}
+            </button>
           </div>
 
-          <div class="settings-group">
-            <label class="settings-label">Music Volume <span id="val-music-vol">${Math.round(draft.musicVolume * 100)}%</span></label>
-            <input id="inp-music-vol" type="range" min="0" max="100" value="${Math.round(draft.musicVolume * 100)}" class="settings-slider" />
-          </div>
-
-          <div class="settings-group">
-            <label class="settings-label">Sound Effects Volume <span id="val-sfx-vol">${Math.round(draft.sfxVolume * 100)}%</span></label>
-            <input id="inp-sfx-vol" type="range" min="0" max="100" value="${Math.round(draft.sfxVolume * 100)}" class="settings-slider" />
-          </div>
-
-          <div class="settings-group settings-toggle-row">
-            <div>
-              <div class="settings-label">Dynamic Resolution Scaling</div>
-              <small class="settings-hint">Automatically adjusts resolution if FPS drops below 50</small>
-            </div>
-            <input id="inp-dyn-res" type="checkbox" ${draft.dynamicResolution ? 'checked' : ''} class="settings-check" />
-          </div>
-
-          <div class="settings-group settings-toggle-row">
-            <div>
-              <div class="settings-label">🎙 Broadcast Voice Announcer</div>
-              <small class="settings-hint">Speaks big Ultimate, Mutation &amp; Photo-Finish callouts via browser TTS</small>
-            </div>
-            <input id="inp-voice-tts" type="checkbox" ${draft.voiceAnnouncer ? 'checked' : ''} class="settings-check" />
-          </div>
-
-          <div class="settings-group settings-toggle-row">
-            <div>
-              <div class="settings-label">📊 Show Live FPS Counter</div>
-              <small class="settings-hint">Displays real measured frame rate &amp; frame time</small>
-            </div>
-            <input id="inp-show-fps" type="checkbox" ${draft.showFps ? 'checked' : ''} class="settings-check" />
-          </div>
+          ${activeTab === 'general' ? generalBody : controllerBody}
 
           <div class="settings-footer">
             <button id="btn-settings-done" class="btn-primary full-w" tabindex="-1">Save &amp; Close</button>
@@ -190,54 +297,128 @@ export class Menus {
         this.callbacks.onUpdateSettings?.({ ...draft });
       };
 
-      this.settingsLayer.querySelectorAll('[data-gfx]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          (e.currentTarget as HTMLElement | null)?.blur();
-          this.callbacks.onUiClick?.();
-          draft = { ...draft, graphics: (btn as HTMLElement).dataset.gfx as GraphicsQuality };
-          applyDraft();
-          render();
+      this.settingsLayer.querySelector('#tab-settings-general')!.addEventListener('click', () => {
+        if (activeTab === 'general') return;
+        this.callbacks.onUiClick?.();
+        activeTab = 'general';
+        render();
+      });
+      this.settingsLayer.querySelector('#tab-settings-controller')!.addEventListener('click', () => {
+        if (activeTab === 'controller') return;
+        this.callbacks.onUiClick?.();
+        activeTab = 'controller';
+        render();
+      });
+
+      if (activeTab === 'general') {
+        this.settingsLayer.querySelectorAll('[data-gfx]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLElement | null)?.blur();
+            this.callbacks.onUiClick?.();
+            draft = { ...draft, graphics: (btn as HTMLElement).dataset.gfx as GraphicsQuality };
+            applyDraft();
+            render();
+          });
         });
-      });
 
-      const musicSlider = this.settingsLayer.querySelector('#inp-music-vol') as HTMLInputElement;
-      const musicLabel = this.settingsLayer.querySelector('#val-music-vol')!;
-      musicSlider.addEventListener('input', () => {
-        const pct = Number(musicSlider.value);
-        musicLabel.textContent = `${pct}%`;
-        draft = { ...draft, musicVolume: pct / 100 };
-        applyDraft();
-      });
+        const musicSlider = this.settingsLayer.querySelector('#inp-music-vol') as HTMLInputElement;
+        const musicLabel = this.settingsLayer.querySelector('#val-music-vol')!;
+        musicSlider.addEventListener('input', () => {
+          const pct = Number(musicSlider.value);
+          musicLabel.textContent = `${pct}%`;
+          draft = { ...draft, musicVolume: pct / 100 };
+          applyDraft();
+        });
 
-      const sfxSlider = this.settingsLayer.querySelector('#inp-sfx-vol') as HTMLInputElement;
-      const sfxLabel = this.settingsLayer.querySelector('#val-sfx-vol')!;
-      sfxSlider.addEventListener('input', () => {
-        const pct = Number(sfxSlider.value);
-        sfxLabel.textContent = `${pct}%`;
-        draft = { ...draft, sfxVolume: pct / 100 };
-        applyDraft();
-      });
+        const sfxSlider = this.settingsLayer.querySelector('#inp-sfx-vol') as HTMLInputElement;
+        const sfxLabel = this.settingsLayer.querySelector('#val-sfx-vol')!;
+        sfxSlider.addEventListener('input', () => {
+          const pct = Number(sfxSlider.value);
+          sfxLabel.textContent = `${pct}%`;
+          draft = { ...draft, sfxVolume: pct / 100 };
+          applyDraft();
+        });
 
-      const dynCheck = this.settingsLayer.querySelector('#inp-dyn-res') as HTMLInputElement;
-      dynCheck.addEventListener('change', () => {
-        this.callbacks.onUiClick?.();
-        draft = { ...draft, dynamicResolution: dynCheck.checked };
-        applyDraft();
-      });
+        const dynCheck = this.settingsLayer.querySelector('#inp-dyn-res') as HTMLInputElement;
+        dynCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, dynamicResolution: dynCheck.checked };
+          applyDraft();
+        });
 
-      const voiceCheck = this.settingsLayer.querySelector('#inp-voice-tts') as HTMLInputElement;
-      voiceCheck.addEventListener('change', () => {
-        this.callbacks.onUiClick?.();
-        draft = { ...draft, voiceAnnouncer: voiceCheck.checked };
-        applyDraft();
-      });
+        const voiceCheck = this.settingsLayer.querySelector('#inp-voice-tts') as HTMLInputElement;
+        voiceCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, voiceAnnouncer: voiceCheck.checked };
+          applyDraft();
+        });
 
-      const fpsCheck = this.settingsLayer.querySelector('#inp-show-fps') as HTMLInputElement;
-      fpsCheck.addEventListener('change', () => {
-        this.callbacks.onUiClick?.();
-        draft = { ...draft, showFps: fpsCheck.checked };
-        applyDraft();
-      });
+        const fpsCheck = this.settingsLayer.querySelector('#inp-show-fps') as HTMLInputElement;
+        fpsCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, showFps: fpsCheck.checked };
+          applyDraft();
+        });
+      } else {
+        this.settingsLayer.querySelectorAll('[data-glyph]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLElement | null)?.blur();
+            this.callbacks.onUiClick?.();
+            draft = { ...draft, controllerGlyphs: (btn as HTMLElement).dataset.glyph as ControllerGlyphStyle };
+            applyDraft();
+            render();
+          });
+        });
+
+        const dzSlider = this.settingsLayer.querySelector('#inp-deadzone') as HTMLInputElement;
+        const dzLabel = this.settingsLayer.querySelector('#val-deadzone')!;
+        dzSlider.addEventListener('input', () => {
+          const pct = Number(dzSlider.value);
+          dzLabel.textContent = `${pct}%`;
+          draft = { ...draft, controllerDeadzone: Math.round(pct) / 100 };
+          applyDraft();
+        });
+
+        const rumbleCheck = this.settingsLayer.querySelector('#inp-ctrl-rumble') as HTMLInputElement;
+        rumbleCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, controllerRumble: rumbleCheck.checked };
+          applyDraft();
+          if (rumbleCheck.checked) this.callbacks.onTestRumble?.();
+        });
+
+        const invertCheck = this.settingsLayer.querySelector('#inp-invert-pitch') as HTMLInputElement;
+        invertCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, invertGliderPitch: invertCheck.checked };
+          applyDraft();
+        });
+
+        const testBtn = this.settingsLayer.querySelector('#btn-test-rumble') as HTMLButtonElement;
+        testBtn.addEventListener('click', () => {
+          this.callbacks.onUiClick?.();
+          this.callbacks.onTestRumble?.();
+        });
+
+        // Refresh status live if user connects/disconnects a controller while Controller tab is open
+        let lastKey = `${padInfo.connected}:${padInfo.name}`;
+        const checkPadChange = () => {
+          const next = getPadInfo();
+          const key = `${next.connected}:${next.name}`;
+          if (key !== lastKey) {
+            lastKey = key;
+            render();
+          }
+        };
+        const pollId = window.setInterval(checkPadChange, 600);
+        window.addEventListener('gamepadconnected', checkPadChange);
+        window.addEventListener('gamepaddisconnected', checkPadChange);
+        this.settingsCleanup = () => {
+          window.clearInterval(pollId);
+          window.removeEventListener('gamepadconnected', checkPadChange);
+          window.removeEventListener('gamepaddisconnected', checkPadChange);
+        };
+      }
 
       const closeModal = () => {
         this.callbacks.onUiClick?.();
