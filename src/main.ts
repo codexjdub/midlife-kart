@@ -311,6 +311,32 @@ const clearGpFocus = () => {
     gpFocusedEl = null;
   }
 };
+const setGpFocus = (el: HTMLElement | null) => {
+  if (gpFocusedEl && gpFocusedEl !== el) {
+    gpFocusedEl.classList.remove('gp-focus');
+  }
+  gpFocusedEl = el;
+  if (gpFocusedEl) {
+    gpFocusedEl.classList.add('gp-focus');
+    gpFocusedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+};
+const isLiveSelectCard = (el: HTMLElement): boolean =>
+  el.classList.contains('char-tile') ||
+  el.classList.contains('track-card') ||
+  el.classList.contains('copilot-chip');
+
+const getFocusRestoreSelector = (el: HTMLElement): string | null => {
+  if (el.id) return `#${el.id}`;
+  if (el.classList.contains('char-tile') && el.dataset.id) return `.char-tile[data-id="${el.dataset.id}"]`;
+  if (el.classList.contains('track-card') && el.dataset.track) return `.track-card[data-track="${el.dataset.track}"]`;
+  if (el.classList.contains('copilot-chip') && el.dataset.copilot) return `.copilot-chip[data-copilot="${el.dataset.copilot}"]`;
+  if (el.dataset.cup) return `[data-cup="${el.dataset.cup}"]`;
+  if (el.dataset.format) return `[data-format="${el.dataset.format}"]`;
+  if (el.dataset.cc) return `[data-cc="${el.dataset.cc}"]`;
+  if (el.dataset.tab) return `[data-tab="${el.dataset.tab}"]`;
+  return null;
+};
 window.addEventListener('pointerdown', clearGpFocus, { passive: true });
 
 interface FocusItem {
@@ -516,32 +542,63 @@ function stepControllerMenus() {
             } else {
               let nextEl: HTMLElement;
               if (!curItem) {
-                const preferred =
-                  items.find((it) => it.el.classList.contains('selected')) ??
-                  items.find((it) => it.el.classList.contains('active')) ??
-                  items.find((it) => it.el.classList.contains('btn-primary')) ??
-                  items[0];
-                nextEl = preferred.el;
+                // On Driver/Course Select, move directly from the currently selected card on the very first D-pad/stick tap!
+                const selectedCard = items.find(
+                  (it) => it.el.classList.contains('selected') && isLiveSelectCard(it.el),
+                );
+                if (selectedCard) {
+                  nextEl = findSpatialNeighbor(selectedCard, items, nav.dir);
+                } else {
+                  const preferred =
+                    items.find((it) => it.el.classList.contains('selected')) ??
+                    items.find((it) => it.el.classList.contains('active')) ??
+                    items.find((it) => it.el.classList.contains('btn-primary')) ??
+                    items[0];
+                  nextEl = preferred.el;
+                }
               } else {
                 nextEl = findSpatialNeighbor(curItem, items, nav.dir);
               }
               if (nextEl !== gpFocusedEl) {
-                clearGpFocus();
-                gpFocusedEl = nextEl;
-                gpFocusedEl.classList.add('gp-focus');
-                gpFocusedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                engine.audio.playUiClick();
+                const autoSelect = isLiveSelectCard(nextEl) && !nextEl.classList.contains('selected');
+                if (autoSelect) {
+                  const restoreSel = getFocusRestoreSelector(nextEl);
+                  const needsClickSfx = nextEl.classList.contains('char-tile');
+                  nextEl.click();
+                  const rebound = restoreSel ? document.querySelector<HTMLElement>(restoreSel) : null;
+                  setGpFocus(rebound ?? (document.contains(nextEl) ? nextEl : null));
+                  if (needsClickSfx) engine.audio.playUiClick();
+                } else {
+                  setGpFocus(nextEl);
+                  engine.audio.playUiClick();
+                }
               }
             }
           } else if (nav.confirm) {
             const curItem = gpFocusedEl ? items.find((it) => it.el === gpFocusedEl) ?? null : null;
             if (!curItem) {
               const preferred = items.find((it) => it.el.classList.contains('btn-primary')) ?? items[0];
-              gpFocusedEl = preferred.el;
-            }
-            gpFocusedEl?.click();
-            if (gpFocusedEl && !document.contains(gpFocusedEl)) {
-              clearGpFocus();
+              setGpFocus(preferred.el);
+              preferred.el.click();
+              if (!document.contains(preferred.el)) clearGpFocus();
+            } else if (isLiveSelectCard(curItem.el) && curItem.el.classList.contains('selected')) {
+              // Pressing A on the already-selected Driver / Co-Pilot / Course immediately confirms & advances!
+              const confirmBtn =
+                document.querySelector<HTMLElement>('#btn-confirm-racer') ??
+                document.querySelector<HTMLElement>('#btn-start-single');
+              if (confirmBtn) {
+                clearGpFocus();
+                confirmBtn.click();
+              } else {
+                curItem.el.click();
+              }
+            } else {
+              const restoreSel = getFocusRestoreSelector(curItem.el);
+              curItem.el.click();
+              if (gpFocusedEl && !document.contains(gpFocusedEl)) {
+                const rebound = restoreSel ? document.querySelector<HTMLElement>(restoreSel) : null;
+                setGpFocus(rebound);
+              }
             }
           }
         } else if (gpFocusedEl) {
