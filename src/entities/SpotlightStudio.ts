@@ -173,9 +173,9 @@ export class SpotlightStudio {
     this.rimRingMat.color.set(racer.color);
 
     // Adjust camera framing cleanly for Barb's tall perm / Debra's afro with crisp headroom
-    const distScale = racer.id === 'barb' || racer.id === 'debra' ? 1.18 : 1.07;
+    const distScale = racer.id === 'barb' ? 1.24 : racer.id === 'debra' ? 1.2 : 1.07;
     this.camera.position.set(0, 2.58 * distScale, 6.55 * distScale);
-    this.camera.lookAt(0, 1.44, 0);
+    this.camera.lookAt(0, racer.id === 'barb' ? 1.54 : 1.44, 0);
   }
 
   /**

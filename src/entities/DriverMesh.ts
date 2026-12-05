@@ -192,67 +192,77 @@ const backOf = (n: THREE.Vector3) => Math.max(0, -n.z);
 
 const HAIR_DEFS: Record<string, HairDef> = {
   barb: {
-    front: 0.6, side: 0.42, back: -1.05,
-    T: (n, lat) => 0.1 + 0.42 * Math.pow(up(n), 1.25) + 0.2 * backOf(n) + 0.16 * Math.abs(n.x) + 0.07 * Math.max(0, n.z) * smoothstep(0.35, 0.75, lat),
-    puffs: { count: 150, radius: 0.34, amp: 0.075, seed: 11 },
+    // Option A skyscraper gravity-defying HOA beehive perm!
+    front: 0.56, side: 0.4, back: -1.05,
+    T: (n, lat) =>
+      0.11 +
+      0.56 * Math.pow(up(n), 1.08) +
+      0.22 * backOf(n) +
+      0.19 * Math.abs(n.x) +
+      0.11 * Math.max(0, n.z) * smoothstep(0.32, 0.78, lat),
+    puffs: { count: 165, radius: 0.34, amp: 0.088, seed: 11 },
     tex: 'curly',
-    palette: ['#c89a48', '#e6c070', '#fae6a8', '#8a5f24'],
+    palette: ['#cfa042', '#edd078', '#fff0b8', '#8c5e1f'],
     paintAlpha: 1,
   },
   gary: {
-    front: 0.84, side: 0.5, back: -0.8,
-    T: (n, lat, lon) => (0.032 + 0.03 * Math.abs(n.x)) * (1 - 0.55 * smoothstep(0.95, 1.35, lat)) + 0.006 * Math.abs(Math.sin(lon * 22)),
+    // Shiny-bald midlife chrome-dome with low neat gray-brown horseshoe fringe!
+    front: 1.5, side: -0.64, back: -0.78, bald: 0.22,
+    T: (n) => 0.028 + 0.045 * Math.pow(Math.abs(n.x), 2.2) + 0.03 * backOf(n),
     tex: 'straight',
-    palette: ['#5e5045', '#7c6b5d', '#a8998a', '#3a3029'],
-    paintAlpha: 0.9,
+    palette: ['#5e5248', '#7d7066', '#b5aaa0', '#3a312b'],
+    paintAlpha: 0.85,
   },
   brenda: {
-    front: 0.66, side: 0.44, back: -0.85,
-    T: (n) => 0.07 + 0.11 * up(n) + 0.06 * backOf(n),
-    puffs: { count: 210, radius: 0.22, amp: 0.06, seed: 23 },
+    front: 0.64, side: 0.42, back: -0.88,
+    T: (n) => 0.08 + 0.13 * up(n) + 0.07 * backOf(n) + 0.06 * Math.abs(n.x),
+    puffs: { count: 210, radius: 0.24, amp: 0.07, seed: 23 },
     tex: 'curly',
-    palette: ['#6a2618', '#93412c', '#c2684a', '#40160c'],
+    palette: ['#6a2618', '#96422d', '#c76c4d', '#40160c'],
     paintAlpha: 1,
   },
   rick: {
-    front: 0.76, side: 0.46, back: -0.8,
+    front: 0.74, side: 0.44, back: -0.82,
     T: (n, lat, lon) =>
-      0.05 + 0.13 * Math.pow(up(n), 0.7) + 0.07 * Math.max(0, n.z) * up(n) +
-      0.022 * Math.pow(Math.abs(Math.sin(lon * 8 + lat * 1.5)), 0.6) * smoothstep(0.2, 0.9, lat),
-    puffs: { count: 46, radius: 0.26, amp: 0.045, sharp: 2, seed: 37 },
+      0.055 + 0.16 * Math.pow(up(n), 0.72) + 0.085 * Math.max(0, n.z) * up(n) +
+      0.026 * Math.pow(Math.abs(Math.sin(lon * 8 + lat * 1.5)), 0.6) * smoothstep(0.2, 0.9, lat),
+    puffs: { count: 48, radius: 0.26, amp: 0.052, sharp: 2, seed: 37 },
     tex: 'straight',
-    palette: ['#4a4541', '#6d6762', '#cbc7c2', '#2a2725'],
+    palette: ['#4d4844', '#726d68', '#d4d0cb', '#2a2725'],
     paintAlpha: 1,
   },
   linda: {
-    front: 0.7, side: 0.44, back: -0.7,
-    T: (n) => 0.05 + 0.05 * up(n),
-    puffs: { count: 80, radius: 0.2, amp: 0.1, sharp: 3, seed: 41 },
+    front: 0.68, side: 0.42, back: -0.74,
+    T: (n) => 0.06 + 0.07 * up(n) + 0.08 * backOf(n) + 0.06 * Math.abs(n.x),
+    puffs: { count: 85, radius: 0.22, amp: 0.11, sharp: 2.6, seed: 41 },
     tex: 'straight',
-    palette: ['#5a4a42', '#7d6c62', '#cfc6be', '#2f2622'],
+    palette: ['#5a483f', '#826d61', '#d6cbc2', '#2f241f'],
     paintAlpha: 1,
   },
   vern: {
-    front: 0.98, side: 0.42, back: -0.8,
-    T: (n, lat, lon) => 0.036 + 0.02 * up(n) + 0.012 * Math.abs(Math.sin(lon * 15)),
+    // Slicked-back silver pompadour crown + mullet
+    front: 0.88, side: 0.4, back: -0.85,
+    T: (n, lat, lon) =>
+      0.05 + 0.11 * Math.pow(up(n), 0.9) + 0.08 * Math.max(0, n.z) * smoothstep(0.45, 0.9, lat) + 0.015 * Math.abs(Math.sin(lon * 15)),
     tex: 'straight',
-    palette: ['#8f949c', '#b4b9c1', '#eef1f5', '#5b6068'],
+    palette: ['#8d939c', '#b7bcc5', '#f1f4f8', '#565c66'],
     paintAlpha: 1,
   },
   debra: {
-    front: 0.7, side: 0.32, back: -0.9,
-    T: (n, lat) => 0.12 + 0.3 * smoothstep(-0.5, 0.55, lat) + 0.17 * backOf(n) + 0.12 * Math.abs(n.x),
-    puffs: { count: 280, radius: 0.2, amp: 0.05, seed: 53 },
+    front: 0.68, side: 0.3, back: -0.92,
+    T: (n, lat) => 0.14 + 0.34 * smoothstep(-0.5, 0.55, lat) + 0.19 * backOf(n) + 0.15 * Math.abs(n.x),
+    puffs: { count: 290, radius: 0.21, amp: 0.058, seed: 53 },
     tex: 'afro',
-    palette: ['#1a1416', '#2e2529', '#4e4247', '#0a0708'],
+    palette: ['#1a1416', '#2e2529', '#52464b', '#0a0708'],
     paintAlpha: 1,
   },
   carl: {
-    front: 1.5, side: -0.7, back: -0.75, bald: 0.42,
-    T: (n) => 0.05 + 0.16 * Math.pow(Math.abs(n.x), 2) + 0.05 * backOf(n),
-    puffs: { count: 80, radius: 0.3, amp: 0.13, sharp: 1.4, seed: 67 },
+    // Wild horizontal Einstein gray-white side tufts!
+    front: 1.5, side: -0.72, back: -0.76, bald: 0.44,
+    T: (n) => 0.055 + 0.29 * Math.pow(Math.abs(n.x), 1.65) + 0.06 * backOf(n),
+    puffs: { count: 92, radius: 0.32, amp: 0.17, sharp: 1.35, seed: 67 },
     tex: 'wild',
-    palette: ['#9aa0a8', '#c3c8cf', '#f4f6f8', '#686d75'],
+    palette: ['#9ea5ae', '#cbd0d7', '#f8fafc', '#686d75'],
     paintAlpha: 1,
   },
 };
@@ -412,7 +422,7 @@ function getHairTexture(id: string, def: HairDef): THREE.CanvasTexture {
 //  PAINTED FACE TEXTURES — expressive, age-appropriate, unique per character
 // =====================================================================================
 
-type MouthStyle = 'grin' | 'laugh' | 'smirk' | 'toothy' | 'cocky' | 'grinStache';
+type MouthStyle = 'grin' | 'laugh' | 'smirk' | 'toothy' | 'cocky' | 'grinStache' | 'manicGrin' | 'grit' | 'roar' | 'caffeineOoh';
 type Expression = 'happy' | 'blink' | 'shock';
 
 interface FaceStyle {
@@ -424,6 +434,7 @@ interface FaceStyle {
   brow: number;
   browThick: number;
   browArch: number;
+  browTilt?: number; // negative = angry inward V-furrow, positive = wide-eyed alarmed
   lip?: number;
   mouth: MouthStyle;
   stubble?: number;
@@ -432,17 +443,20 @@ interface FaceStyle {
   freckles?: boolean;
   beautyMark?: boolean;
   goldTooth?: boolean;
+  caffeinated?: boolean;
+  baldShine?: boolean;
 }
 
 const FACE_STYLES: Record<string, FaceStyle> = {
-  barb: { eye: 0x2f7fe0, lidDrop: 0.14, lashes: true, eyeshadow: 0x38bdf8, eyeScale: 1, brow: 0x8a6430, browThick: 7, browArch: 11, lip: 0xd0153f, mouth: 'grin', wrinkles: 0.4, blush: 0.85, beautyMark: true },
-  gary: { eye: 0x6b7f2a, lidDrop: 0.08, lashes: false, eyeScale: 1, brow: 0x4e4036, browThick: 9, browArch: 6, mouth: 'grin', stubble: 0x5a4a40, wrinkles: 0.5, blush: 0.55 },
-  brenda: { eye: 0x16a34a, lidDrop: 0.0, lashes: true, eyeScale: 1.06, brow: 0x6d2a1c, browThick: 7, browArch: 12, lip: 0xe0607e, mouth: 'laugh', wrinkles: 0.3, blush: 0.95, freckles: true },
-  rick: { eye: 0x5b3a1e, lidDrop: 0.22, lashes: false, eyeScale: 0.96, brow: 0x3e3833, browThick: 11, browArch: 4, mouth: 'grinStache', stubble: 0x4a3a30, wrinkles: 0.6, blush: 0.8 },
-  linda: { eye: 0x0ea5e9, lidDrop: 0.16, lashes: true, eyeshadow: 0xe879f9, eyeScale: 1, brow: 0x5c4033, browThick: 6, browArch: 10, lip: 0xec4899, mouth: 'smirk', wrinkles: 0.42, blush: 0.7 },
-  vern: { eye: 0x6b4423, lidDrop: 0.3, lashes: false, eyeScale: 0.96, brow: 0x8a8d92, browThick: 10, browArch: 5, mouth: 'cocky', stubble: 0x7a7a7a, wrinkles: 0.7, blush: 0.5, goldTooth: true },
-  debra: { eye: 0x4a2c1a, lidDrop: 0.05, lashes: true, eyeshadow: 0xc026d3, eyeScale: 1.04, brow: 0x1f1512, browThick: 7, browArch: 12, lip: 0xb3135a, mouth: 'laugh', wrinkles: 0.25, blush: 0.55 },
-  carl: { eye: 0x2563eb, lidDrop: 0.04, lashes: false, eyeScale: 1.24, brow: 0xa0a4a8, browThick: 10, browArch: 9, mouth: 'toothy', wrinkles: 0.5, blush: 0.5 },
+  // Option A Unhinged Caricature Cast!
+  barb: { eye: 0x2575e6, lidDrop: 0.04, lashes: true, eyeshadow: 0x38bdf8, eyeScale: 1.12, brow: 0x8a5e24, browThick: 8, browArch: 16, browTilt: -9, lip: 0xd81042, mouth: 'manicGrin', wrinkles: 0.55, blush: 0.95, beautyMark: true },
+  gary: { eye: 0x5c7224, lidDrop: 0.14, lashes: false, eyeScale: 1.0, brow: 0x45382f, browThick: 12, browArch: 4, browTilt: -14, mouth: 'grit', stubble: 0x4f4036, wrinkles: 0.78, blush: 0.65, baldShine: true },
+  brenda: { eye: 0x16a34a, lidDrop: -0.05, lashes: true, eyeScale: 1.28, brow: 0x6a281a, browThick: 7.5, browArch: 16, browTilt: 8, lip: 0xe84d7a, mouth: 'caffeineOoh', wrinkles: 0.5, blush: 1.0, freckles: true, caffeinated: true },
+  rick: { eye: 0x5b3a1e, lidDrop: 0.18, lashes: false, eyeScale: 1.0, brow: 0x3b3530, browThick: 13, browArch: 6, browTilt: -12, mouth: 'roar', stubble: 0x47382e, wrinkles: 0.72, blush: 0.9 },
+  linda: { eye: 0x0ea5e9, lidDrop: 0.02, lashes: true, eyeshadow: 0xe879f9, eyeScale: 1.14, brow: 0x573b2e, browThick: 7, browArch: 14, browTilt: -6, lip: 0xec328c, mouth: 'manicGrin', wrinkles: 0.5, blush: 0.85 },
+  vern: { eye: 0x6b4423, lidDrop: 0.28, lashes: false, eyeScale: 0.98, brow: 0x80858c, browThick: 12, browArch: 7, browTilt: -7, mouth: 'cocky', stubble: 0x686a70, wrinkles: 0.82, blush: 0.55, goldTooth: true },
+  debra: { eye: 0x4a2c1a, lidDrop: 0.0, lashes: true, eyeshadow: 0xd946ef, eyeScale: 1.12, brow: 0x1a110e, browThick: 8.5, browArch: 14, browTilt: -8, lip: 0xc0125d, mouth: 'roar', wrinkles: 0.35, blush: 0.7 },
+  carl: { eye: 0x2563eb, lidDrop: 0.0, lashes: false, eyeScale: 1.36, brow: 0x90969e, browThick: 12, browArch: 10, browTilt: -13, mouth: 'grit', wrinkles: 0.82, blush: 0.65 },
 };
 
 const EYE_DX = 58;
@@ -458,20 +472,20 @@ function drawEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: nu
   // Eyeshadow / lid shading
   if (st.eyeshadow && expr !== 'shock') {
     const g = ctx.createRadialGradient(cx, cy - ry * 0.6, 4, cx, cy - ry * 0.5, rx * 1.5);
-    g.addColorStop(0, rgba(st.eyeshadow, 0.7));
+    g.addColorStop(0, rgba(st.eyeshadow, 0.78));
     g.addColorStop(1, rgba(st.eyeshadow, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(cx, cy - ry * 0.45, rx * 1.45, ry * 0.95, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy - ry * 0.45, rx * 1.48, ry * 0.98, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Socket shadow
-  const sock = ctx.createRadialGradient(cx, cy, rx * 0.6, cx, cy, rx * 1.6);
-  sock.addColorStop(0, 'rgba(110,50,30,0.16)');
+  // Socket shadow (extra purple sleepless caffeine rings for Brenda!)
+  const sock = ctx.createRadialGradient(cx, cy + (st.caffeinated ? 10 : 0), rx * 0.55, cx, cy + (st.caffeinated ? 10 : 0), rx * 1.65);
+  sock.addColorStop(0, st.caffeinated ? 'rgba(108,52,131,0.34)' : 'rgba(110,50,30,0.2)');
   sock.addColorStop(1, 'rgba(110,50,30,0)');
   ctx.fillStyle = sock;
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx * 1.6, ry * 1.4, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + (st.caffeinated ? 8 : 0), rx * 1.65, ry * 1.45, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (expr === 'blink') {
@@ -509,10 +523,27 @@ function drawEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: nu
   ctx.fillStyle = sg;
   ctx.fillRect(cx - rx - 2, cy - ry - 2, rx * 2 + 4, ry * 2 + 4);
 
-  // Iris (looks a touch toward the centre — friendly "at you" gaze)
-  const irisR = (expr === 'shock' ? 12.5 : 17) * st.eyeScale;
-  const ix = cx - side * 2.5;
-  const iy = cy + (expr === 'shock' ? 0 : 3);
+  // Subtle jittery caffeine bloodshot veins on Brenda!
+  if (st.caffeinated) {
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.42)';
+    ctx.lineWidth = 1.4;
+    for (const s2 of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + s2 * rx * 0.96, cy - 4);
+      ctx.lineTo(cx + s2 * rx * 0.72, cy - 1);
+      ctx.lineTo(cx + s2 * rx * 0.6, cy + 5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + s2 * rx * 0.92, cy + 10);
+      ctx.lineTo(cx + s2 * rx * 0.68, cy + 8);
+      ctx.stroke();
+    }
+  }
+
+  // Iris (smaller jittery bug-eyed iris for caffeinated Brenda; intense magnified iris for Carl!)
+  const irisR = (expr === 'shock' || st.caffeinated ? 11.5 : 16.5) * st.eyeScale;
+  const ix = cx - side * (st.caffeinated ? 1.5 : 2.5);
+  const iy = cy + (expr === 'shock' || st.caffeinated ? 0 : 3);
   const ig = ctx.createRadialGradient(ix, iy, irisR * 0.15, ix, iy, irisR);
   ig.addColorStop(0, mixCss(st.eye, 0xffffff, 0.35));
   ig.addColorStop(0.55, css(st.eye));
@@ -523,7 +554,7 @@ function drawEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: nu
   ctx.arc(ix, iy, irisR, 0, Math.PI * 2);
   ctx.fill();
   // Iris radial fibres
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
   ctx.lineWidth = 1;
   for (let k = 0; k < 18; k++) {
     const a = (k / 18) * Math.PI * 2;
@@ -535,24 +566,24 @@ function drawEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: nu
   // Pupil
   ctx.fillStyle = '#0b0705';
   ctx.beginPath();
-  ctx.arc(ix, iy, irisR * 0.45, 0, Math.PI * 2);
+  ctx.arc(ix, iy, irisR * (st.caffeinated ? 0.38 : 0.48), 0, Math.PI * 2);
   ctx.fill();
   // Catchlights
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(ix + irisR * 0.38, iy - irisR * 0.42, irisR * 0.3, 0, Math.PI * 2);
+  ctx.arc(ix + irisR * 0.38, iy - irisR * 0.42, irisR * 0.32, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 0.75;
+  ctx.globalAlpha = 0.78;
   ctx.beginPath();
-  ctx.arc(ix - irisR * 0.35, iy + irisR * 0.4, irisR * 0.12, 0, Math.PI * 2);
+  ctx.arc(ix - irisR * 0.35, iy + irisR * 0.4, irisR * 0.14, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  // Upper lid (relaxed middle-aged droop)
-  const drop = expr === 'shock' ? 0 : st.lidDrop;
+  // Upper lid
+  const drop = expr === 'shock' ? 0 : Math.max(0, st.lidDrop);
   const ly = cy - ry + drop * 2 * ry;
   if (drop > 0) {
-    ctx.fillStyle = mixCss(skin, st.eyeshadow ?? 0x7a3a22, st.eyeshadow ? 0.45 : 0.12);
+    ctx.fillStyle = mixCss(skin, st.eyeshadow ?? 0x7a3a22, st.eyeshadow ? 0.45 : 0.14);
     ctx.beginPath();
     ctx.moveTo(cx - rx - 3, cy - ry - 3);
     ctx.lineTo(cx + rx + 3, cy - ry - 3);
@@ -574,98 +605,100 @@ function drawEye(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: nu
   const hw = rx * Math.sqrt(Math.max(0, 1 - yRel * yRel));
   ctx.strokeStyle = lineCol;
   ctx.lineCap = 'round';
-  ctx.lineWidth = st.lashes ? 6 : 4.5;
+  ctx.lineWidth = st.lashes ? 6.5 : 4.8;
   ctx.beginPath();
   if (drop > 0.01) {
     ctx.moveTo(cx - hw - 2, ly + 1);
     ctx.quadraticCurveTo(cx, ly + 8, cx + hw + 2, ly + 1);
   } else {
-    ctx.ellipse(cx, cy, rx + 0.5, ry + 0.5, 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.ellipse(cx, cy, rx + 0.5, ry + 0.5, 0, Math.PI * 1.06, Math.PI * 1.94);
   }
   ctx.stroke();
   if (st.lashes) {
     // Outer-corner flicks
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
     const ox = cx + side * (hw + 1);
     const oy = drop > 0.01 ? ly + 1 : cy - ry * 0.35;
     for (let k = 0; k < 3; k++) {
       ctx.beginPath();
       ctx.moveTo(ox - side * k * 7, oy - k * 3);
-      ctx.lineTo(ox - side * k * 7 + side * 8, oy - k * 3 - 8);
+      ctx.lineTo(ox - side * k * 7 + side * 9, oy - k * 3 - 9);
       ctx.stroke();
     }
   }
   // Lid crease
-  ctx.strokeStyle = 'rgba(110,55,35,0.38)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(110,55,35,0.42)';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.ellipse(cx, cy - 2, rx + 5, ry + 6, 0, Math.PI * 1.15, Math.PI * 1.85);
   ctx.stroke();
   // Lower lid
-  ctx.strokeStyle = 'rgba(110,55,35,0.42)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(110,55,35,0.48)';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.ellipse(cx, cy, rx, ry, 0, Math.PI * 0.12, Math.PI * 0.88);
   ctx.stroke();
 }
 
 function drawBrow(ctx: CanvasRenderingContext2D, cx: number, cy: number, side: number, st: FaceStyle, expr: Expression) {
   const ry = 31 * st.eyeScale;
   const lift = expr === 'shock' ? 16 : 0;
-  const by = cy - ry - 15 - lift;
-  const innerX = cx - side * 26;
-  const outerX = cx + side * 32;
-  const innerY = by + (expr === 'shock' ? -6 : 4);
-  const outerY = by + (expr === 'shock' ? 6 : 2);
-  const archY = by - st.browArch - (expr === 'shock' ? 4 : 0);
+  const tilt = expr === 'shock' ? 10 : (st.browTilt ?? 0);
+  const by = cy - ry - 14 - lift;
+  const innerX = cx - side * 28;
+  const outerX = cx + side * 34;
+  // Negative tilt drops inner brow down into an intense angry/manic caricature furrow!
+  const innerY = by - tilt * 0.95 + (expr === 'shock' ? -4 : 3);
+  const outerY = by + tilt * 0.55 + (expr === 'shock' ? 4 : 0);
+  const archY = by - st.browArch - (expr === 'shock' ? 4 : 0) - Math.max(0, -tilt * 0.25);
   const th = st.browThick;
   ctx.fillStyle = css(st.brow);
   ctx.beginPath();
-  ctx.moveTo(innerX, innerY + th * 0.55);
-  ctx.quadraticCurveTo((innerX + outerX) / 2, archY + th * 0.5, outerX, outerY + th * 0.15);
-  ctx.quadraticCurveTo((innerX + outerX) / 2, archY - th * 0.6, innerX, innerY - th * 0.55);
+  ctx.moveTo(innerX, innerY + th * 0.62);
+  ctx.quadraticCurveTo((innerX + outerX) / 2, archY + th * 0.52, outerX, outerY + th * 0.2);
+  ctx.quadraticCurveTo((innerX + outerX) / 2, archY - th * 0.65, innerX, innerY - th * 0.58);
   ctx.closePath();
   ctx.fill();
   // Hair-stroke texture
-  ctx.strokeStyle = mixCss(st.brow, 0x000000, 0.3);
-  ctx.lineWidth = 1.2;
-  for (let k = 0; k < 9; k++) {
-    const t = k / 8;
+  ctx.strokeStyle = mixCss(st.brow, 0x000000, 0.34);
+  ctx.lineWidth = 1.4;
+  for (let k = 0; k < 10; k++) {
+    const t = k / 9;
     const x = innerX + (outerX - innerX) * t;
     const y = innerY + (outerY - innerY) * t + (archY - by) * 4 * t * (1 - t);
     ctx.beginPath();
-    ctx.moveTo(x, y + th * 0.3);
-    ctx.lineTo(x + side * 5, y - th * 0.35);
+    ctx.moveTo(x, y + th * 0.32);
+    ctx.lineTo(x + side * 5, y - th * 0.38);
     ctx.stroke();
   }
 }
 
 function drawMouth(ctx: CanvasRenderingContext2D, st: FaceStyle, skin: number, expr: Expression) {
   const mx = FCX;
-  const my = MOUTH_Y + (st.mouth === 'grinStache' ? 6 : 0);
-  const lipCol = st.lip !== undefined ? css(st.lip) : mixCss(skin, 0x8a2a2a, 0.42);
-  const lipW = st.lip !== undefined ? 5 : 3;
-  const cavity = '#4a1418';
-  const tongue = '#d4606a';
+  const my = MOUTH_Y + (st.mouth === 'grinStache' || st.mouth === 'roar' ? 6 : 0);
+  const lipCol = st.lip !== undefined ? css(st.lip) : mixCss(skin, 0x8a2a2a, 0.46);
+  const lipW = st.lip !== undefined ? 5.5 : 3.4;
+  const cavity = '#451015';
+  const tongue = '#db5e6a';
 
   if (expr === 'shock') {
     ctx.fillStyle = cavity;
     ctx.beginPath();
-    ctx.ellipse(mx, my + 8, 15, 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(mx, my + 8, 17, 23, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(mx - 16, my - 14, 32, 8);
+    ctx.fillRect(mx - 18, my - 16, 36, 9);
     ctx.fillStyle = tongue;
     ctx.beginPath();
-    ctx.ellipse(mx, my + 26, 12, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(mx, my + 27, 13, 9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     ctx.strokeStyle = lipCol;
     ctx.lineWidth = lipW;
     ctx.beginPath();
-    ctx.ellipse(mx, my + 8, 15, 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(mx, my + 8, 17, 23, 0, 0, Math.PI * 2);
     ctx.stroke();
     return;
   }
@@ -678,50 +711,50 @@ function drawMouth(ctx: CanvasRenderingContext2D, st: FaceStyle, skin: number, e
     ctx.beginPath();
     ctx.moveTo(lx, ly);
     ctx.quadraticCurveTo(mx, my + 3, rx, ry);
-    ctx.quadraticCurveTo(mx + w * 0.1, my + depth, lx, ly);
+    ctx.quadraticCurveTo(mx + w * 0.08, my + depth, lx, ly);
     ctx.closePath();
     ctx.fillStyle = cavity;
     ctx.fill();
     ctx.save();
     ctx.clip();
     // Upper teeth
-    ctx.fillStyle = '#fbf8f2';
+    ctx.fillStyle = '#fdfbf7';
     ctx.beginPath();
     ctx.moveTo(lx, ly - 4);
     ctx.quadraticCurveTo(mx, my - 4, rx, ry - 4);
-    ctx.lineTo(rx, ry + 9);
-    ctx.quadraticCurveTo(mx, my + 17, lx, ly + 9);
+    ctx.lineTo(rx, ry + 11);
+    ctx.quadraticCurveTo(mx, my + 19, lx, ly + 11);
     ctx.closePath();
     ctx.fill();
     if (teethLower) {
       ctx.beginPath();
-      ctx.moveTo(lx, my + depth * 0.62);
-      ctx.quadraticCurveTo(mx, my + depth * 0.42, rx, my + depth * 0.62);
-      ctx.lineTo(rx, my + depth);
-      ctx.lineTo(lx, my + depth);
+      ctx.moveTo(lx, my + depth * 0.56);
+      ctx.quadraticCurveTo(mx, my + depth * 0.4, rx, my + depth * 0.56);
+      ctx.lineTo(rx, my + depth + 2);
+      ctx.lineTo(lx, my + depth + 2);
       ctx.closePath();
       ctx.fill();
     } else {
       ctx.fillStyle = tongue;
       ctx.beginPath();
-      ctx.ellipse(mx + 3, my + depth * 0.78, w * 0.48, depth * 0.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(mx + 2, my + depth * 0.78, w * 0.52, depth * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     // Tooth separations
-    ctx.strokeStyle = 'rgba(150,130,120,0.55)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(130,110,100,0.62)';
+    ctx.lineWidth = 1.3;
     for (let k = -3; k <= 3; k++) {
       const x = mx + k * (w / 4.2);
       ctx.beginPath();
       ctx.moveTo(x, my - 6);
-      ctx.lineTo(x, my + 10 - Math.abs(k) * 1.5);
+      ctx.lineTo(x, my + (teethLower ? depth : 12 - Math.abs(k) * 1.4));
       ctx.stroke();
     }
     if (st.goldTooth) {
       ctx.fillStyle = '#f5c518';
-      ctx.fillRect(mx + w * 0.42, my - 4, w / 4.4, 13);
+      ctx.fillRect(mx + w * 0.4, my - 4, w / 4.2, 15);
       ctx.fillStyle = '#fff6c2';
-      ctx.fillRect(mx + w * 0.45, my - 2, 2.5, 6);
+      ctx.fillRect(mx + w * 0.44, my - 2, 3, 7);
     }
     ctx.restore();
     // Lips
@@ -731,45 +764,118 @@ function drawMouth(ctx: CanvasRenderingContext2D, st: FaceStyle, skin: number, e
     ctx.beginPath();
     ctx.moveTo(lx, ly);
     ctx.quadraticCurveTo(mx, my + 3, rx, ry);
-    ctx.quadraticCurveTo(mx + w * 0.1, my + depth, lx, ly);
+    ctx.quadraticCurveTo(mx + w * 0.08, my + depth, lx, ly);
     ctx.closePath();
     ctx.stroke();
     if (st.lip !== undefined) {
-      // Fuller lower lip with gloss
       ctx.fillStyle = lipCol;
       ctx.beginPath();
-      ctx.moveTo(lx + 6, ly + 4);
-      ctx.quadraticCurveTo(mx, my + depth + 9, rx - 6, ry + 4);
-      ctx.quadraticCurveTo(mx, my + depth + 1, lx + 6, ly + 4);
+      ctx.moveTo(lx + 5, ly + 4);
+      ctx.quadraticCurveTo(mx, my + depth + 11, rx - 5, ry + 4);
+      ctx.quadraticCurveTo(mx, my + depth + 1, lx + 5, ly + 4);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
       ctx.beginPath();
-      ctx.ellipse(mx - 6, my + depth + 3, 9, 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(mx - 6, my + depth + 4, 10, 2.6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     // Smile dimples / cheek push
-    ctx.strokeStyle = 'rgba(120,55,35,0.4)';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(110,48,30,0.48)';
+    ctx.lineWidth = 2.4;
     for (const [x, y, s] of [[lx, ly, -1], [rx, ry, 1]] as [number, number, number][]) {
       ctx.beginPath();
-      ctx.arc(x + s * 3, y - 1, 6, s > 0 ? -0.9 : Math.PI - 0.6, s > 0 ? 0.6 : Math.PI + 0.9);
+      ctx.arc(x + s * 3, y - 1, 7, s > 0 ? -0.9 : Math.PI - 0.6, s > 0 ? 0.6 : Math.PI + 0.9);
       ctx.stroke();
     }
   };
 
   switch (st.mouth) {
+    case 'manicGrin':
+      // Unhinged Option A wide HOA-boss toothy grin!
+      openSmile(56, 42, -2, true);
+      break;
+    case 'roar':
+      // Huge booming Option A BBQ Boss / Zumba Fury open roar!
+      openSmile(56, 62, 0, false);
+      break;
+    case 'grit': {
+      // Option A intense clenched-teeth lawn-dad / stressed accountant scowl!
+      const w = 48;
+      const h = 24;
+      ctx.fillStyle = '#fdfbf7';
+      ctx.beginPath();
+      ctx.moveTo(mx - w, my + 12);
+      ctx.quadraticCurveTo(mx, my - 10, mx + w, my + 12);
+      ctx.quadraticCurveTo(mx, my + h + 4, mx - w, my + 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      // Horizontal bite line
+      ctx.strokeStyle = '#3b1c18';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(mx - w, my + 11);
+      ctx.quadraticCurveTo(mx, my + 3, mx + w, my + 11);
+      ctx.stroke();
+      // Vertical tooth dividers
+      ctx.strokeStyle = 'rgba(95,70,60,0.72)';
+      ctx.lineWidth = 1.6;
+      for (let k = -4; k <= 4; k++) {
+        const x = mx + k * 10.5;
+        ctx.beginPath();
+        ctx.moveTo(x, my - 10);
+        ctx.lineTo(x, my + h + 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = '#3d1c16';
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(mx - w, my + 12);
+      ctx.quadraticCurveTo(mx, my - 10, mx + w, my + 12);
+      ctx.quadraticCurveTo(mx, my + h + 4, mx - w, my + 12);
+      ctx.closePath();
+      ctx.stroke();
+      // Deep scowl corner creases
+      ctx.strokeStyle = 'rgba(110,45,25,0.52)';
+      ctx.lineWidth = 2.5;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(mx + s * (w + 4), my + 4);
+        ctx.quadraticCurveTo(mx + s * (w + 10), my + 16, mx + s * (w + 2), my + 24);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'caffeineOoh': {
+      // Option A Brenda wide-eyed pursed iced-coffee-straw mouth!
+      ctx.fillStyle = lipCol;
+      ctx.beginPath();
+      ctx.ellipse(mx, my + 6, 19, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = cavity;
+      ctx.beginPath();
+      ctx.ellipse(mx, my + 6, 10, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(mx - 4, my + 15, 7, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
     case 'grin':
-      openSmile(44, 36);
+      openSmile(48, 38);
       break;
     case 'grinStache':
-      openSmile(48, 34);
+      openSmile(52, 40);
       break;
     case 'laugh':
-      openSmile(46, 50);
+      openSmile(50, 54);
       break;
     case 'toothy':
-      openSmile(40, 30, 0, true);
-      // Carl's endearing overbite
+      openSmile(44, 34, 0, true);
       ctx.fillStyle = '#fbf8f2';
       ctx.fillRect(FCX - 9, my - 4, 8, 15);
       ctx.fillRect(FCX + 1, my - 4, 8, 15);
@@ -779,33 +885,27 @@ function drawMouth(ctx: CanvasRenderingContext2D, st: FaceStyle, skin: number, e
       ctx.strokeRect(FCX + 1, my - 4, 8, 15);
       break;
     case 'cocky':
-      openSmile(42, 28, -5);
+      openSmile(48, 32, -7);
       break;
     case 'smirk': {
-      // Closed knowing smirk with glossy lipstick
       ctx.fillStyle = lipCol;
       ctx.beginPath();
-      ctx.moveTo(mx - 36, my + 1);
+      ctx.moveTo(mx - 38, my + 1);
       ctx.quadraticCurveTo(mx - 10, my - 9, mx, my - 5);
-      ctx.quadraticCurveTo(mx + 12, my - 10, mx + 40, my - 9);
-      ctx.quadraticCurveTo(mx + 8, my + 18, mx - 36, my + 1);
+      ctx.quadraticCurveTo(mx + 12, my - 10, mx + 44, my - 10);
+      ctx.quadraticCurveTo(mx + 8, my + 19, mx - 38, my + 1);
       ctx.fill();
       ctx.strokeStyle = '#5a1420';
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(mx - 36, my + 1);
-      ctx.quadraticCurveTo(mx, my + 5, mx + 40, my - 9);
+      ctx.moveTo(mx - 38, my + 1);
+      ctx.quadraticCurveTo(mx, my + 5, mx + 44, my - 10);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
       ctx.beginPath();
       ctx.ellipse(mx - 4, my + 9, 9, 2.4, -0.1, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(120,55,35,0.4)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mx + 44, my - 11, 6, -0.6, 1.2);
-      ctx.stroke();
       break;
     }
   }
@@ -917,38 +1017,66 @@ function paintFace(racer: RacerConfig, expr: Expression): HTMLCanvasElement {
   ctx.fill();
   ctx.restore();
 
-  // Age lines — laugh lines, crow's feet, forehead creases
+  // Shiny bald dome specular sun-glint + sun-kissed crown warmth (Gary!)
+  if (st.baldShine) {
+    const domeGlow = ctx.createRadialGradient(FCX - 28, 72, 6, FCX - 20, 82, 92);
+    domeGlow.addColorStop(0, 'rgba(255,255,255,0.62)');
+    domeGlow.addColorStop(0.35, 'rgba(255,250,242,0.28)');
+    domeGlow.addColorStop(1, 'rgba(255,250,242,0)');
+    ctx.fillStyle = domeGlow;
+    ctx.beginPath();
+    ctx.ellipse(FCX - 22, 82, 84, 52, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+    // Crisp specular twin glint dots on the bald forehead/crown
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.beginPath();
+    ctx.ellipse(FCX - 42, 74, 24, 11, -0.32, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Age lines — laugh lines, crow's feet, forehead creases, angry brow furrows
   const wr = st.wrinkles;
   if (wr > 0) {
     ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(120,55,35,${0.3 * wr + 0.08})`;
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = `rgba(115,48,28,${0.36 * wr + 0.1})`;
+    ctx.lineWidth = 2.6;
     for (const s of [-1, 1]) {
       // Nasolabial folds
       ctx.beginPath();
       ctx.moveTo(FCX + s * 30, 280);
-      ctx.quadraticCurveTo(FCX + s * 56, 300, FCX + s * 54, 326);
+      ctx.quadraticCurveTo(FCX + s * 58, 302, FCX + s * 56, 330);
       ctx.stroke();
       // Crow's feet
       const ex = FCX + s * (EYE_DX + 32);
       for (let k = -1; k <= 1; k++) {
         ctx.beginPath();
         ctx.moveTo(ex, EYE_Y + k * 7);
-        ctx.lineTo(ex + s * 12, EYE_Y + k * 11);
+        ctx.lineTo(ex + s * 13, EYE_Y + k * 11);
         ctx.stroke();
       }
       // Under-eye bags
       ctx.beginPath();
-      ctx.ellipse(FCX + s * EYE_DX, EYE_Y + 6, 22, 34, 0, Math.PI * 0.3, Math.PI * 0.7);
+      ctx.ellipse(FCX + s * EYE_DX, EYE_Y + 8, 24, 34, 0, Math.PI * 0.28, Math.PI * 0.72);
       ctx.stroke();
     }
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = `rgba(120,55,35,${0.22 * wr})`;
+    // Angry vertical "11" brow-bridge furrows for intense characters
+    if ((st.browTilt ?? 0) <= -8) {
+      ctx.strokeStyle = `rgba(110,44,24,${0.48 * wr})`;
+      ctx.lineWidth = 2.8;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(FCX + s * 10, EYE_Y - 46);
+        ctx.quadraticCurveTo(FCX + s * 12, EYE_Y - 28, FCX + s * 9, EYE_Y - 14);
+        ctx.stroke();
+      }
+    }
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = `rgba(115,48,28,${0.28 * wr})`;
     for (let k = 0; k < 3; k++) {
-      const y = 150 - k * 13;
+      const y = 152 - k * 14;
       ctx.beginPath();
-      ctx.moveTo(FCX - 54 + k * 6, y + 3);
-      ctx.quadraticCurveTo(FCX, y - 4, FCX + 54 - k * 6, y + 3);
+      ctx.moveTo(FCX - 58 + k * 6, y + 4);
+      ctx.quadraticCurveTo(FCX, y - 5, FCX + 58 - k * 6, y + 4);
       ctx.stroke();
     }
   }
@@ -1111,25 +1239,25 @@ function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
         ctx.ellipse(x, y, rx + 2, ry + 2, rot, Math.PI * 1.55, Math.PI * 1.95);
         ctx.stroke();
       }
-      // Open cardigan → black scoop-neck top
-      ctx.fillStyle = '#17141a';
+      // Open leopard blazer → hot-pink Option A blouse!
+      ctx.fillStyle = '#ec4899';
       ctx.beginPath();
-      ctx.moveTo(F - 46, 0);
+      ctx.moveTo(F - 48, 0);
       ctx.quadraticCurveTo(F - 30, 160, F - 16, H);
       ctx.lineTo(F + 16, H);
-      ctx.quadraticCurveTo(F + 30, 160, F + 46, 0);
+      ctx.quadraticCurveTo(F + 30, 160, F + 48, 0);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = skin;
       ctx.beginPath();
       ctx.ellipse(F, 0, 36, 34, 0, 0, Math.PI);
       ctx.fill();
-      // Cardigan ribbed edge
-      ctx.strokeStyle = '#5a3415';
+      // Blazer collar lapel edge
+      ctx.strokeStyle = '#3b200d';
       ctx.lineWidth = 8;
       for (const s of [-1, 1]) {
         ctx.beginPath();
-        ctx.moveTo(F + s * 50, 0);
+        ctx.moveTo(F + s * 52, 0);
         ctx.quadraticCurveTo(F + s * 34, 160, F + s * 20, H);
         ctx.stroke();
       }
@@ -1143,58 +1271,61 @@ function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
       break;
     }
     case 'gary': {
-      ctx.fillStyle = '#f8fafc';
+      // Option A classic lawn-dad green polo + khaki belt hem + fanny-pack strap!
+      ctx.fillStyle = '#2f8f3c';
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#1f6fd6';
-      for (let y = 6; y < H; y += 30) ctx.fillRect(0, y, W, 15);
-      fabricNoise(0.04);
+      ctx.fillStyle = '#247530';
+      for (let y = 10; y < H; y += 34) ctx.fillRect(0, y, W, 10);
+      fabricNoise(0.05);
+      // Khaki waistband & brown belt peeking at hem
+      ctx.fillStyle = '#c8b08a';
+      ctx.fillRect(0, H - 30, W, 30);
+      ctx.fillStyle = '#5c3a21';
+      ctx.fillRect(0, H - 32, W, 12);
+      ctx.fillStyle = '#d4a017';
+      ctx.fillRect(F - 14, H - 34, 28, 16);
       // Polo placket + buttons
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(F - 11, 0, 22, 70);
-      ctx.strokeStyle = '#94a3b8';
+      ctx.fillStyle = '#236e2d';
+      ctx.fillRect(F - 12, 0, 24, 76);
+      ctx.strokeStyle = '#185020';
       ctx.lineWidth = 2;
-      ctx.strokeRect(F - 11, 0, 22, 70);
-      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeRect(F - 12, 0, 24, 76);
+      ctx.fillStyle = '#f8fafc';
       for (const y of [22, 48]) {
         ctx.beginPath();
-        ctx.arc(F, y, 4, 0, Math.PI * 2);
+        ctx.arc(F, y, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Fanny-pack crossbody strap
-      ctx.strokeStyle = '#13294b';
-      ctx.lineWidth = 18;
+      // Dad fanny-pack crossbody strap
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 16;
       ctx.beginPath();
       ctx.moveTo(F - 70, -4);
       ctx.lineTo(F + 70, H + 4);
       ctx.stroke();
-      ctx.strokeStyle = '#3b82f6';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(F - 76, -4);
-      ctx.lineTo(F + 64, H + 4);
-      ctx.stroke();
       break;
     }
     case 'brenda': {
-      ctx.fillStyle = '#90c8e8';
+      // Option A vibrant sky-blue fluffy terry bathrobe!
+      ctx.fillStyle = '#3898e0';
       ctx.fillRect(0, 0, W, H);
       for (let i = 0; i < 5000; i++) {
-        ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.25)' : 'rgba(50,110,150,0.16)';
+        ctx.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(20,75,130,0.18)';
         ctx.beginPath();
-        ctx.arc(r() * W, r() * H, 1.4, 0, Math.PI * 2);
+        ctx.arc(r() * W, r() * H, 1.5, 0, Math.PI * 2);
         ctx.fill();
       }
       // Pink polka-dot PJs peeking out of the robe V
       ctx.fillStyle = '#f9a8d4';
       ctx.beginPath();
-      ctx.moveTo(F - 60, 0);
-      ctx.lineTo(F, 170);
-      ctx.lineTo(F + 60, 0);
+      ctx.moveTo(F - 56, 0);
+      ctx.lineTo(F, 165);
+      ctx.lineTo(F + 56, 0);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      for (let y = 8; y < 160; y += 18) {
-        for (let x = F - 56; x < F + 56; x += 18) {
+      for (let y = 8; y < 155; y += 18) {
+        for (let x = F - 52; x < F + 52; x += 18) {
           ctx.beginPath();
           ctx.arc(x + ((y / 18) % 2) * 9, y, 3, 0, Math.PI * 2);
           ctx.fill();
@@ -1215,9 +1346,9 @@ function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
       ctx.lineTo(F - 8, 190);
       ctx.stroke();
       // Belt
-      ctx.fillStyle = '#6fb1d8';
+      ctx.fillStyle = '#257ec4';
       ctx.fillRect(0, 196, W, 22);
-      ctx.fillStyle = '#5fa0c8';
+      ctx.fillStyle = '#1d69a8';
       ctx.beginPath();
       ctx.ellipse(F + 30, 207, 16, 12, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1226,51 +1357,39 @@ function getOutfitTexture(racer: RacerConfig): THREE.CanvasTexture {
       break;
     }
     case 'rick': {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#c81e1e');
-      g.addColorStop(1, '#e85d0c');
-      ctx.fillStyle = g;
+      // Option A warm plaid flannel shirt under bold crimson GRILL MASTER apron!
+      ctx.fillStyle = '#b47b49';
       ctx.fillRect(0, 0, W, H);
-      // Hot-rod flames licking up from the hem
-      for (let x = -20; x < W + 20; x += 34) {
-        const h = 120 + r() * 90;
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.moveTo(x, H);
-        ctx.bezierCurveTo(x + 4, H - h * 0.5, x + 30, H - h * 0.7, x + 12, H - h);
-        ctx.bezierCurveTo(x + 40, H - h * 0.6, x + 34, H - h * 0.3, x + 40, H);
-        ctx.fill();
-        ctx.fillStyle = '#fb923c';
-        ctx.beginPath();
-        ctx.moveTo(x + 8, H);
-        ctx.bezierCurveTo(x + 10, H - h * 0.35, x + 26, H - h * 0.5, x + 18, H - h * 0.7);
-        ctx.bezierCurveTo(x + 34, H - h * 0.4, x + 30, H - h * 0.2, x + 34, H);
-        ctx.fill();
-      }
-      // Black BBQ apron
-      ctx.fillStyle = '#16181d';
+      ctx.fillStyle = 'rgba(120,45,20,0.45)';
+      for (let x = 0; x < W; x += 28) ctx.fillRect(x, 0, 12, H);
+      ctx.fillStyle = 'rgba(40,30,24,0.35)';
+      for (let y = 0; y < H; y += 28) ctx.fillRect(0, y, W, 10);
+      fabricNoise(0.05);
+      // Crimson red BBQ apron
+      ctx.fillStyle = '#c81e1e';
       ctx.beginPath();
-      ctx.moveTo(F - 62, 58);
-      ctx.lineTo(F + 62, 58);
-      ctx.lineTo(F + 96, 120);
-      ctx.lineTo(F + 96, H);
-      ctx.lineTo(F - 96, H);
-      ctx.lineTo(F - 96, 120);
+      ctx.moveTo(F - 66, 54);
+      ctx.lineTo(F + 66, 54);
+      ctx.lineTo(F + 98, 118);
+      ctx.lineTo(F + 98, H);
+      ctx.lineTo(F - 98, H);
+      ctx.lineTo(F - 98, 118);
       ctx.closePath();
       ctx.fill();
-      ctx.fillRect(F - 60, 0, 14, 60);
-      ctx.fillRect(F + 46, 0, 14, 60);
-      ctx.strokeStyle = '#f8fafc';
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(F - 62, 0, 14, 58);
+      ctx.fillRect(F + 48, 0, 14, 58);
+      ctx.strokeStyle = '#fef08a';
       ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 2;
-      ctx.strokeRect(F - 88, 66, 176, 184);
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(F - 90, 64, 180, 184);
       ctx.setLineDash([]);
-      bigText('BBQ', 118, 38, '#ffffff');
-      bigText('BOSS', 160, 38, '#f97316');
-      // Pocket
-      ctx.strokeStyle = '#475569';
+      bigText('GRILL', 118, 36, '#ffffff', '#7f1d1d');
+      bigText('MASTER', 158, 32, '#fef08a', '#7f1d1d');
+      // Apron pocket
+      ctx.strokeStyle = '#7f1d1d';
       ctx.lineWidth = 3;
-      ctx.strokeRect(F - 40, 190, 80, 44);
+      ctx.strokeRect(F - 42, 190, 84, 44);
       break;
     }
     case 'linda': {
@@ -1484,27 +1603,66 @@ function lensPath(style: string, outer: number, scale = 1): THREE.Vector2[] {
   return pts;
 }
 
+let flameShadeTexCache: THREE.CanvasTexture | null = null;
+function getFlameShadeTexture(): THREE.CanvasTexture {
+  if (flameShadeTexCache) return flameShadeTexCache;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  const bg = ctx.createLinearGradient(0, 0, 0, 96);
+  bg.addColorStop(0, '#111827');
+  bg.addColorStop(0.45, '#27272a');
+  bg.addColorStop(1, '#7c2d12');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 96);
+  // Fiery flames reflected on both lenses!
+  for (let x = 8; x < 256; x += 22) {
+    const h = 44 + ((x * 37) % 34);
+    ctx.fillStyle = '#ea580c';
+    ctx.beginPath();
+    ctx.moveTo(x - 10, 96);
+    ctx.quadraticCurveTo(x - 4, 96 - h * 0.6, x + 2, 96 - h);
+    ctx.quadraticCurveTo(x + 12, 96 - h * 0.55, x + 14, 96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(x - 5, 96);
+    ctx.quadraticCurveTo(x, 96 - h * 0.4, x + 3, 96 - h * 0.68);
+    ctx.quadraticCurveTo(x + 8, 96 - h * 0.35, x + 9, 96);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Chrome top specular streak
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(0, 8, 256, 10);
+  const tex = markShared(new THREE.CanvasTexture(c));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  flameShadeTexCache = tex;
+  return tex;
+}
+
 function buildGlasses(racer: RacerConfig, mats: DriverMaterialFactory, headGroup: THREE.Group) {
   const style = racer.appearance.glasses;
   if (style === 'none') return;
   const env = mats.envMap ?? null;
 
   if (style === 'mirror') {
-    // Big Rick's wraparound fiery orange-gold mirrored sport shades
+    // Big Rick's Option A chrome-rimmed flame wraparound sport shades!
     const shadeMat = new THREE.MeshPhongMaterial({
-      color: 0xd9480f,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.3,
+      map: getFlameShadeTexture(),
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.25,
       specular: 0xfef08a,
-      shininess: 140,
+      shininess: 160,
       envMap: env,
-      reflectivity: 0.24,
+      reflectivity: 0.26,
       combine: THREE.AddOperation,
       side: THREE.DoubleSide,
     });
     mats.register(shadeMat);
-    const geo = new THREE.CylinderGeometry(0.535, 0.535, 0.165, 32, 1, true, -0.96, 1.92);
-    // Pinch at the centre (nose bridge) & slight lower sport curve
+    const geo = new THREE.CylinderGeometry(0.535, 0.535, 0.175, 32, 1, true, -0.96, 1.92);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -1516,46 +1674,47 @@ function buildGlasses(racer: RacerConfig, mats: DriverMaterialFactory, headGroup
     const shades = new THREE.Mesh(geo, shadeMat);
     shades.scale.set(1.0, 1.0, 0.97);
     shades.position.set(0, 0.115, 0.0);
-    const frameMat = mats.makePaintMat(0x111827, 0.25, 0.4, 0.8);
-    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.02, 6, 32, 1.96), frameMat);
+    const frameMat = mats.makePaintMat(0xd4d4d8, 0.12, 0.9, 1.2);
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.022, 6, 32, 1.96), frameMat);
     brow.rotation.set(Math.PI / 2, 0, Math.PI / 2 - 0.98);
-    brow.position.set(0, 0.2, 0);
+    brow.position.set(0, 0.205, 0);
     brow.scale.set(1, 0.97, 1);
-    const lowerRim = new THREE.Mesh(new THREE.TorusGeometry(0.538, 0.012, 6, 32, 1.88), frameMat);
+    const lowerRim = new THREE.Mesh(new THREE.TorusGeometry(0.538, 0.014, 6, 32, 1.88), frameMat);
     lowerRim.rotation.set(Math.PI / 2, 0, Math.PI / 2 - 0.94);
-    lowerRim.position.set(0, 0.025, 0);
+    lowerRim.position.set(0, 0.022, 0);
     lowerRim.scale.set(1, 0.97, 1);
     headGroup.add(shades, brow, lowerRim);
     return;
   }
 
   const frameColor =
-    style === 'cateye' ? 0xf43f7e :
+    style === 'cateye' ? 0x18181b :
     style === 'amber' ? 0xd4a017 :
     style === 'aviator' ? 0xc9a227 : 0x111827;
   const lensColor =
     style === 'amber' ? 0xf59e0b :
-    style === 'cateye' ? 0xfda4af :
-    style === 'aviator' ? 0x1e293b : 0xdbeafe;
-  const frameMat = mats.makePaintMat(frameColor, style === 'thick' ? 0.3 : 0.12, style === 'thick' ? 0.2 : 0.85, 1.0);
+    style === 'cateye' ? 0xfce7f3 :
+    style === 'aviator' ? 0x18212f : 0xe0f2fe;
+  const frameMat = mats.makePaintMat(frameColor, style === 'thick' ? 0.25 : 0.12, style === 'thick' ? 0.2 : 0.85, 1.0);
   const lensMat = new THREE.MeshPhongMaterial({
     color: lensColor,
     specular: 0xffffff,
-    shininess: 160,
+    shininess: 170,
     envMap: env,
-    reflectivity: 0.35,
+    reflectivity: 0.38,
     combine: THREE.AddOperation,
     transparent: true,
-    opacity: style === 'thick' ? 0.22 : style === 'aviator' ? 0.88 : 0.58,
+    opacity: style === 'thick' ? 0.2 : style === 'aviator' ? 0.86 : style === 'cateye' ? 0.28 : 0.62,
     depthWrite: false,
   });
 
-  const pushedUp = style === 'aviator'; // Gary wears his aviators on his forehead
-  const lat = pushedUp ? 0.62 : 0.185;
-  const thick = style === 'thick' ? 0.034 : style === 'cateye' ? 0.026 : 0.014;
+  // Option A: Gary wears his aviators right over his eyes, leaving his gleaming bald dome exposed!
+  const lat = 0.175;
+  const thick = style === 'thick' ? 0.036 : style === 'cateye' ? 0.028 : 0.015;
+  const scale = style === 'thick' ? 1.14 : style === 'cateye' ? 1.08 : 1.04;
   const group = new THREE.Group();
   for (const s of [-1, 1]) {
-    const lensPts = lensPath(style, s);
+    const lensPts = lensPath(style, s, scale);
     const outerPts = lensPts.map((p) => {
       const len = p.length();
       return p.clone().multiplyScalar((len + thick) / Math.max(0.001, len));
@@ -1563,7 +1722,7 @@ function buildGlasses(racer: RacerConfig, mats: DriverMaterialFactory, headGroup
     const frameShape = new THREE.Shape(outerPts);
     frameShape.holes.push(new THREE.Path(lensPts.slice().reverse()));
     const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
-      depth: style === 'thick' ? 0.045 : 0.022,
+      depth: style === 'thick' ? 0.048 : 0.024,
       bevelEnabled: true,
       bevelThickness: 0.008,
       bevelSize: 0.006,
@@ -1574,43 +1733,37 @@ function buildGlasses(racer: RacerConfig, mats: DriverMaterialFactory, headGroup
     const lens = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(lensPts)), lensMat);
     lens.position.z = 0.012;
     const holder = new THREE.Group();
-    const p = headSurface(lat, s * 0.36, pushedUp ? 0.06 : 0.075);
+    const p = headSurface(lat, s * 0.36, 0.075);
     holder.position.set(s * 0.19, p.y, p.z);
     holder.rotation.y = s * 0.16;
-    if (pushedUp) holder.rotation.x = -0.55;
     holder.add(frame, lens);
     if (style === 'cateye') {
-      // Rhinestones on the wing tips
+      // Sparkling white Option A rhinestones along the cat-eye wing tips!
       const gemMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      for (let k = 0; k < 3; k++) {
-        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), gemMat);
-        gem.position.set(s * (0.13 + k * 0.025), 0.07 + k * 0.018, 0.03);
+      for (let k = 0; k < 4; k++) {
+        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), gemMat);
+        gem.position.set(s * (0.115 + k * 0.024), 0.068 + k * 0.016, 0.032);
         holder.add(gem);
       }
     }
     group.add(holder);
     // Temple arm back to the ear
-    const front = new THREE.Vector3(s * 0.345, p.y + (pushedUp ? 0.02 : 0.03), p.z - 0.06);
-    const ear = headSurface(pushedUp ? 0.45 : 0.12, s * 1.5, 0.02);
+    const front = new THREE.Vector3(s * 0.345, p.y + 0.03, p.z - 0.06);
+    const ear = headSurface(0.12, s * 1.5, 0.02);
     const len = front.distanceTo(ear);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.03, len), frameMat);
     arm.position.copy(front).add(ear).multiplyScalar(0.5);
     arm.lookAt(ear);
     group.add(arm);
   }
-  const bp = headSurface(lat, 0, pushedUp ? 0.07 : 0.1);
+  const bp = headSurface(lat, 0, 0.1);
   const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.045, thick * 0.45, 6, 10, Math.PI), frameMat);
   bridge.position.set(0, bp.y + 0.03, bp.z - 0.005);
-  if (pushedUp) bridge.rotation.x = -0.55;
   group.add(bridge);
   if (style === 'aviator' || style === 'amber') {
-    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), frameMat);
+    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 6), frameMat);
     topBar.rotation.z = Math.PI / 2;
-    topBar.position.set(0, bp.y + 0.075, bp.z - 0.01);
-    if (pushedUp) {
-      topBar.position.y -= 0.02;
-      topBar.position.z -= 0.03;
-    }
+    topBar.position.set(0, bp.y + 0.078, bp.z - 0.01);
     group.add(topBar);
   }
   headGroup.add(group);
@@ -1754,34 +1907,55 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   torsoPivot.add(headGroup);
 
   const faces = getFaceSet(racer);
-  const faceMat = new THREE.MeshStandardMaterial({ map: faces.happy, roughness: 0.58, metalness: 0 });
+  const isBaldGary = id === 'gary';
+  // Gary's polished bald chrome-dome gets glossy low-roughness specular sheen!
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: faces.happy,
+    roughness: isBaldGary ? 0.26 : 0.56,
+    metalness: isBaldGary ? 0.05 : 0,
+  });
   register(faceMat);
-  const headMesh = new THREE.Mesh(getHeadGeometry(), [faceMat, skinMat]);
+  const headBackMat = isBaldGary
+    ? makeMat(app.skinColor, 0.24, 0.06)
+    : skinMat;
+  const headMesh = new THREE.Mesh(getHeadGeometry(), [faceMat, headBackMat]);
   headMesh.castShadow = true;
   headGroup.add(headMesh);
 
-  // Sculpted nose
-  const noseSize = id === 'rick' ? 0.105 : id === 'carl' ? 0.09 : id === 'barb' || id === 'linda' ? 0.075 : 0.085;
+  // Subtle per-character caricature head proportions
+  if (id === 'rick') headMesh.scale.set(1.06, 0.98, 1.03);
+  else if (id === 'gary') headMesh.scale.set(1.02, 1.04, 1.0);
+  else if (id === 'carl') headMesh.scale.set(0.96, 1.05, 0.98);
+  else if (id === 'vern') headMesh.scale.set(1.03, 1.01, 1.02);
+
+  // Exaggerated Option A sculpted noses
+  const noseSize =
+    id === 'rick' ? 0.122 :
+    id === 'gary' ? 0.105 :
+    id === 'carl' ? 0.102 :
+    id === 'vern' ? 0.098 :
+    id === 'barb' || id === 'linda' ? 0.078 : 0.088;
   const noseP = headSurface(-0.075, 0, -0.035);
   const nose = new THREE.Mesh(new THREE.SphereGeometry(noseSize, 12, 8), skinMat);
-  nose.scale.set(1.0, 0.92, id === 'carl' ? 1.35 : 1.12);
+  nose.scale.set(id === 'rick' ? 1.12 : 1.0, 0.92, id === 'carl' ? 1.42 : id === 'gary' ? 1.2 : 1.15);
   nose.position.copy(noseP);
   headGroup.add(nose);
   for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.SphereGeometry(noseSize * 0.55, 8, 6), skinMat);
+    const wing = new THREE.Mesh(new THREE.SphereGeometry(noseSize * 0.56, 8, 6), skinMat);
     wing.position.copy(noseP).add(new THREE.Vector3(s * noseSize * 0.75, -noseSize * 0.35, -noseSize * 0.25));
     headGroup.add(wing);
   }
 
-  // Ears with inner concha
+  // Ears with inner concha (extra visible on bald Gary & Einstein Carl!)
   const earInnerMat = makeMat(new THREE.Color(app.skinColor).multiplyScalar(0.78).getHex(), 0.7, 0);
+  const earScale = id === 'gary' || id === 'carl' ? 1.14 : 1.0;
   for (const s of [-1, 1]) {
     const ep = headSurface(0.02, s * Math.PI * 0.5, -0.02);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), skinMat);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12 * earScale, 10, 8), skinMat);
     ear.scale.set(0.42, 1.0, 0.72);
     ear.position.copy(ep);
     ear.rotation.y = s * 0.35;
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), earInnerMat);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.075 * earScale, 8, 6), earInnerMat);
     inner.scale.set(0.3, 1.0, 0.65);
     inner.position.copy(ep).add(new THREE.Vector3(s * 0.035, 0, 0.01));
     inner.rotation.y = s * 0.35;
@@ -1797,7 +1971,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
         pearl.position.copy(ep);
         headGroup.add(pearl);
       } else {
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 16), makePaintMat(app.earringColor, 0.1, 0.95, 1.4));
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.02, 6, 16), makePaintMat(app.earringColor, 0.1, 0.95, 1.4));
         hoop.position.copy(ep).add(new THREE.Vector3(0, -0.09, 0));
         hoop.rotation.y = Math.PI / 2;
         headGroup.add(hoop);
@@ -1819,49 +1993,25 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   const hairColorSolid = new THREE.Color(def.palette[0]).getHex();
 
   if (id === 'gary') {
-    // Windswept comb-over: sculpted combed locks swooping smoothly across and fluttering back in the breeze!
-    const lockGroup = new THREE.Group();
-    for (let k = 0; k < 3; k++) {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 6; i++) {
-        const t = i / 6;
-        const lon = -1.2 + t * 2.2;
-        const lat = 0.8 + Math.sin(t * Math.PI) * 0.36 - k * 0.09;
-        const lift = 0.018 + Math.sin(t * Math.PI) * 0.04 + Math.pow(t, 2.2) * 0.08;
-        const pt = hairSurfacePoint(def, puffs, dirFromLatLon(lat, lon), lift);
-        if (t > 0.65) {
-          const tail = t - 0.65;
-          pt.x += tail * 0.34;
-          pt.y += tail * (0.04 - k * 0.04);
-          pt.z -= tail * 0.24;
-        }
-        pts.push(pt);
-      }
-      const geo = taperedTube(new THREE.CatmullRomCurve3(pts), 16, 6, (t) => 0.056 * (1 - t * 0.72) + 0.012, 0.52);
-      lockGroup.add(new THREE.Mesh(geo, hairMat));
-    }
-    mergeStaticChildrenByMaterial(lockGroup);
-    combOver = new THREE.Mesh(new THREE.BufferGeometry(), hairMat);
-    combOver.add(lockGroup);
-    headGroup.add(combOver);
+    // Gary is now 100% gleaming bald midlife dad with low horseshoe fringe — no comb-over!
   } else if (id === 'brenda') {
-    // Pink foam rollers nestled into the curls
-    const curlerMat = makeMat(0xf45ca8, 0.5, 0.02);
-    const coreMat = makeMat(0xffd1e8, 0.5, 0.02);
-    const curlerGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.24, 10);
-    const coreGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.26, 8);
+    // Option A oversized wild hot-pink foam rollers sticking out all around!
+    const curlerMat = makeMat(0xf4469c, 0.45, 0.02);
+    const coreMat = makeMat(0xffe0f0, 0.5, 0.02);
+    const curlerGeo = new THREE.CylinderGeometry(0.092, 0.092, 0.27, 10);
+    const coreGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.29, 8);
     const spots: [number, number][] = [
-      [1.25, 0], [1.0, 0.0], [0.95, 0.55], [0.95, -0.55], [0.7, 1.05], [0.7, -1.05],
-      [0.6, 2.0], [0.6, -2.0], [0.9, 2.7], [0.95, Math.PI], [0.4, 1.6], [0.4, -1.6],
+      [1.24, 0], [0.98, 0.02], [0.92, 0.58], [0.92, -0.58], [0.68, 1.08], [0.68, -1.08],
+      [0.58, 2.02], [0.58, -2.02], [0.9, 2.7], [0.95, Math.PI], [0.38, 1.62], [0.38, -1.62],
     ];
-    for (const [lat, lon] of spots) {
+    for (let idx = 0; idx < spots.length; idx++) {
+      const [lat, lon] = spots[idx];
       const n = dirFromLatLon(lat, lon);
-      const p = hairSurfacePoint(def, puffs, n, 0.02);
+      const p = hairSurfacePoint(def, puffs, n, 0.045);
       const curler = new THREE.Mesh(curlerGeo, curlerMat);
       curler.add(new THREE.Mesh(coreGeo, coreMat));
       curler.position.copy(p);
-      // Axis tangent to the scalp, running side-to-side
-      const tangent = new THREE.Vector3(Math.cos(lon), 0, -Math.sin(lon)).normalize();
+      const tangent = new THREE.Vector3(Math.cos(lon), (idx % 2 ? 0.14 : -0.14), -Math.sin(lon)).normalize();
       curler.quaternion.setFromUnitVectors(_Y, tangent);
       hairBouncer.add(curler);
     }
@@ -1884,26 +2034,26 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     band.scale.set(1, 1, 0.97);
     band.position.set(0, headSurface(0.6, 0).y - 0.02, -0.01);
     band.rotation.x = -0.12;
-    const brim = new THREE.Mesh(new THREE.RingGeometry(bandR * 0.98, bandR + 0.26, 24, 1, -0.15, Math.PI + 0.3), visorMat);
+    const brim = new THREE.Mesh(new THREE.RingGeometry(bandR * 0.98, bandR + 0.28, 24, 1, -0.15, Math.PI + 0.3), visorMat);
     brim.rotation.x = -Math.PI / 2 + 0.25;
     brim.rotation.z = Math.PI;
     brim.position.set(0, band.position.y - 0.02, 0.02);
     brim.scale.set(1, 0.97, 1);
     headGroup.add(band, brim);
   } else if (id === 'vern') {
-    // Low silver ponytail + scrunchie
+    // Option A thicker swept silver mullet ponytail + scrunchie
     const start = hairSurfacePoint(def, puffs, dirFromLatLon(-0.15, Math.PI), -0.01);
     const curve = new THREE.CatmullRomCurve3([
       start,
-      start.clone().add(new THREE.Vector3(0, -0.12, -0.14)),
-      start.clone().add(new THREE.Vector3(0.02, -0.34, -0.2)),
-      start.clone().add(new THREE.Vector3(0.0, -0.52, -0.16)),
+      start.clone().add(new THREE.Vector3(0, -0.12, -0.16)),
+      start.clone().add(new THREE.Vector3(0.03, -0.34, -0.24)),
+      start.clone().add(new THREE.Vector3(0.0, -0.54, -0.2)),
     ]);
-    ponytail = new THREE.Mesh(taperedTube(curve, 14, 8, (t) => 0.1 * (1 - t) * (0.6 + 0.6 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) + 0.01), hairMat);
+    ponytail = new THREE.Mesh(taperedTube(curve, 14, 8, (t) => 0.135 * (1 - t) * (0.65 + 0.6 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) + 0.016), hairMat);
     const pivot = start.clone();
     ponytail.geometry.translate(-pivot.x, -pivot.y, -pivot.z);
     ponytail.position.copy(pivot);
-    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 6, 12), makeMat(0x111827, 0.6, 0.05));
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.032, 6, 12), makeMat(0x111827, 0.6, 0.05));
     tie.position.set(0, -0.05, -0.06);
     tie.rotation.x = 0.6;
     ponytail.add(tie);
@@ -1926,7 +2076,6 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
       nn.fromBufferAttribute(bp, i).normalize();
       const lat = Math.asin(nn.y);
       const lon = Math.atan2(nn.x, nn.z);
-      // Beard region: chin below the mouth + jawline up to the sideburns, front half only
       const chin = smoothstep(-0.48, -0.58, lat) * smoothstep(1.2, 0.9, Math.abs(lon));
       const jaw = smoothstep(0.5, 0.75, Math.abs(lon)) * smoothstep(1.75, 1.45, Math.abs(lon)) * smoothstep(0.05, -0.12, lat);
       const m = Math.min(1, chin + jaw) * smoothstep(-1.25, -1.0, lat) * (nn.z > -0.2 ? 1 : 0);
@@ -1955,7 +2104,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     const bandMat = makeMat(0xa3e635, 0.7, 0.0);
     const bandY = headSurface(0.62, 0).y;
     const bandR = HEAD_R * Math.cos(0.5) + 0.08;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(bandR, 0.055, 8, 24), bandMat);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(bandR, 0.058, 8, 24), bandMat);
     band.rotation.x = Math.PI / 2 - 0.3;
     band.position.set(0, bandY - 0.07, -0.02);
     band.scale.set(1.0, 0.97, 1.4);
@@ -1963,20 +2112,20 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
   }
 
   if (app.mustache) {
-    // Big Rick's legendary handlebar mustache
-    const stacheMat = makeMat(0x4a2c17, 0.7, 0.02, getHairTexture('rick-stache', {
+    // Big Rick's Option A massive bristly salt-and-pepper handlebar mustache!
+    const stacheMat = makeMat(0x7c7874, 0.7, 0.02, getHairTexture('rick-stache', {
       ...HAIR_DEFS.rick,
-      palette: ['#4a2c17', '#6b4226', '#8a5a36', '#2a170b'],
+      palette: ['#635e5a', '#96918c', '#e4e2df', '#3b3734'],
     }));
     for (const s of [-1, 1]) {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i <= 8; i++) {
         const t = i / 8;
-        const lon = s * (0.02 + t * 0.62);
-        const lat = -0.26 - Math.sin(t * Math.PI * 0.8) * 0.12 + Math.pow(t, 3) * 0.32;
-        pts.push(headSurface(lat, lon, 0.02 + t * 0.03));
+        const lon = s * (0.02 + t * 0.72);
+        const lat = -0.24 - Math.sin(t * Math.PI * 0.8) * 0.14 + Math.pow(t, 2.8) * 0.38;
+        pts.push(headSurface(lat, lon, 0.03 + t * 0.045));
       }
-      const geo = taperedTube(new THREE.CatmullRomCurve3(pts), 22, 10, (t) => 0.055 * Math.pow(1 - t, 0.7) + 0.012 * Math.sin(t * Math.PI) + 0.006);
+      const geo = taperedTube(new THREE.CatmullRomCurve3(pts), 22, 10, (t) => 0.076 * Math.pow(1 - t, 0.68) + 0.016 * Math.sin(t * Math.PI) + 0.008);
       headGroup.add(new THREE.Mesh(geo, stacheMat));
     }
   }
@@ -1985,7 +2134,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
 
   // ---------------- Collars, jewellery & props ----------------
   if (id === 'gary' || id === 'carl' || id === 'vern') {
-    const collarMat = id === 'gary' ? makeMat(0xf8fafc, 0.7, 0.02) : id === 'carl' ? makeMat(0xffffff, 0.6, 0.02) : outfitSolidMat;
+    const collarMat = id === 'gary' ? makeMat(0x236e2d, 0.7, 0.02) : id === 'carl' ? makeMat(0xffffff, 0.6, 0.02) : outfitSolidMat;
     for (const s of [-1, 1]) {
       const flap = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.025, 0.16), collarMat);
       flap.position.set(s * 0.1, 0.87, 0.14);
@@ -1997,23 +2146,25 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     torsoPivot.add(band);
   }
   if (id === 'carl') {
-    // Navy tie + pocket protector with pens
-    const tieMat = makeMat(app.tieColor ?? 0x1d4ed8, 0.5, 0.05);
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), tieMat);
+    // Option A crooked crimson tie + overflowing 5-pen pocket protector!
+    const tieMat = makeMat(app.tieColor ?? 0xdc2626, 0.45, 0.05);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), tieMat);
     knot.position.set(0, 0.84, 0.25);
-    const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.03, 0.42, 4), tieMat);
+    const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.034, 0.44, 4), tieMat);
     blade.rotation.y = Math.PI / 4;
     blade.scale.set(1, 1, 0.3);
-    blade.position.set(0, 0.6, 0.33);
+    blade.position.set(0.03, 0.59, 0.33);
     blade.rotation.x = -0.25;
+    blade.rotation.z = 0.14;
     torsoPivot.add(knot, blade);
-    const protector = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.02), makeMat(0xffffff, 0.3, 0.0));
+    const protector = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.022), makeMat(0xffffff, 0.3, 0.0));
     protector.position.set(0.2 * ts, 0.5, 0.33);
     protector.rotation.y = 0.45;
     torsoPivot.add(protector);
-    [0x1d4ed8, 0xdc2626, 0x111827].forEach((col, k) => {
-      const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 6), makeMat(col, 0.4, 0.2));
-      pen.position.set(0.17 * ts + k * 0.025, 0.57, 0.335 - k * 0.012);
+    [0x1d4ed8, 0xdc2626, 0x16a34a, 0xeab308, 0x111827].forEach((col, k) => {
+      const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.135, 6), makeMat(col, 0.4, 0.2));
+      pen.position.set(0.155 * ts + k * 0.022, 0.575 + (k % 2 ? 0.012 : 0), 0.34 - k * 0.01);
+      pen.rotation.z = (k - 2) * 0.05;
       torsoPivot.add(pen);
     });
   }
@@ -2026,7 +2177,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
         new THREE.Vector3(s * 0.08, 0.55, 0.33),
         new THREE.Vector3(-s * 0.02, 0.32, 0.36),
       ];
-      torsoPivot.add(new THREE.Mesh(taperedTube(new THREE.CatmullRomCurve3(pts), 14, 8, (t) => 0.06 * (1 - t * 0.5)), lapelMat));
+      torsoPivot.add(new THREE.Mesh(taperedTube(new THREE.CatmullRomCurve3(pts), 14, 8, (t) => 0.068 * (1 - t * 0.5)), lapelMat));
     }
   }
   if (id === 'linda') {
@@ -2037,7 +2188,7 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     torsoPivot.add(pop);
   }
   if (id === 'gary') {
-    const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.2, 4, 10), makeMat(0x13294b, 0.6, 0.05));
+    const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.2, 4, 10), makeMat(0x1e293b, 0.6, 0.05));
     pack.rotation.z = Math.PI / 2 + 0.5;
     pack.position.set(0.16, 0.22, 0.38 * ts);
     const zip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.012, 0.01), makePaintMat(0xcbd5e1, 0.2, 0.8, 1));
@@ -2049,24 +2200,25 @@ export function buildDriver(racer: RacerConfig, mats: DriverMaterialFactory): Dr
     // BBQ tongs poking out of the apron pocket
     const tongMat = makePaintMat(0xe2e8f0, 0.1, 0.95, 1.2);
     for (const s of [-1, 1]) {
-      const tong = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.34, 0.012), tongMat);
+      const tong = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.36, 0.012), tongMat);
       tong.position.set(0.12 + s * 0.015, 0.02, 0.5);
       tong.rotation.z = -0.35 + s * 0.06;
       torsoPivot.add(tong);
     }
   }
   if (app.goldChain) {
-    const chainMat = makePaintMat(0xfacc15, 0.08, 0.95, 1.4);
+    // Option A chunkier gleaming gold chain & huge medallion on Uncle Vern!
+    const chainMat = makePaintMat(0xfacc15, 0.08, 0.95, 1.5);
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 20; i++) {
       const a = (i / 20) * Math.PI * 2;
       const frontPull = Math.max(0, Math.cos(a));
       pts.push(new THREE.Vector3(Math.sin(a) * 0.23, 0.86 - frontPull * 0.24, Math.cos(a) * 0.26 + frontPull * 0.14));
     }
-    const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 24, 0.024, 6, true), chainMat);
-    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.02, 12), chainMat);
+    const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 24, 0.028, 6, true), chainMat);
+    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.024, 14), chainMat);
     medal.rotation.x = Math.PI / 2 - 0.35;
-    medal.position.set(0, 0.6, 0.4);
+    medal.position.set(0, 0.59, 0.41);
     torsoPivot.add(chain, medal);
   }
   if (id === 'barb') {

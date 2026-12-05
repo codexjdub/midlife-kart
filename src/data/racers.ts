@@ -3,6 +3,7 @@ export type WeightClass = 'Light' | 'Medium' | 'Heavy';
 export type HairStyle =
   | 'perm'
   | 'combover'
+  | 'bald'
   | 'curlers'
   | 'spiky'
   | 'visor'
@@ -86,7 +87,7 @@ export const RACERS: RacerConfig[] = [
     name: 'Gary',
     nickname: 'Lawn King',
     age: 52,
-    tagline: 'Freshly mowed turf & aerodynamic comb-over.',
+    tagline: 'Freshly mowed turf & aerodynamic bald dome.',
     winQuote: 'Cleanest racing lines since I striped the front lawn at 6 AM!',
     loseQuote: 'Knees weren’t warmed up—next race I’m lacing the good New Balances.',
     voicePitch: 0.92,
@@ -98,11 +99,11 @@ export const RACERS: RacerConfig[] = [
     accentHex: 0xffffff,
     stats: { speed: 4, accel: 4, handling: 4, weight: 3 },
     appearance: {
-      hairStyle: 'combover',
+      hairStyle: 'bald',
       hairColor: 0x6b5b4d,
       skinColor: 0xf0b896,
-      outfitColor: 0x2b7de9,
-      outfitAccent: 0xffffff,
+      outfitColor: 0x2f8f3c,
+      outfitAccent: 0xd8c39e,
       glasses: 'aviator',
     },
   },
@@ -126,10 +127,10 @@ export const RACERS: RacerConfig[] = [
       hairStyle: 'curlers',
       hairColor: 0x8d3b2b,
       skinColor: 0xf7cab0,
-      outfitColor: 0x8ecae6,
+      outfitColor: 0x3898e0,
       outfitAccent: 0xffffff,
       glasses: 'none',
-      curlerColor: 0xff5ca8,
+      curlerColor: 0xff4da6,
     },
   },
   {
@@ -260,7 +261,7 @@ export const RACERS: RacerConfig[] = [
       outfitColor: 0xf8fafc,
       outfitAccent: 0xdc2626,
       glasses: 'thick',
-      tieColor: 0x1d4ed8,
+      tieColor: 0xdc2626,
     },
   },
 ];
