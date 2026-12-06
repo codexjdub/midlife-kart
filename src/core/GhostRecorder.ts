@@ -34,6 +34,16 @@ export function loadGhost(trackId: string): StoredGhost | null {
   return null;
 }
 
+export function saveGhostDirect(ghost: StoredGhost): boolean {
+  if (!ghost || !ghost.trackId || !Array.isArray(ghost.data) || ghost.data.length < 10) return false;
+  try {
+    localStorage.setItem(GHOST_PREFIX + ghost.trackId, JSON.stringify(ghost));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function saveGhostIfFaster(trackId: string, racerId: string, totalTime: number, samples: GhostSample[]): boolean {
   if (!isFinite(totalTime) || totalTime < 10 || samples.length < 10) return false;
   const existing = loadGhost(trackId);
@@ -49,12 +59,85 @@ export function saveGhostIfFaster(trackId: string, racerId: string, totalTime: n
       Math.round(s.h * 1000) / 1000,
     );
   }
-  const payload: StoredGhost = { trackId, racerId, totalTime, data: flat };
+  return saveGhostDirect({ trackId, racerId, totalTime, data: flat });
+}
+
+/** Encodes a StoredGhost into a compact shareable base64 string (`MKG1:...`) sampled at ~5 Hz for easy sharing. */
+export function encodeGhostCode(ghost: StoredGhost): string {
+  const step = ghost.data.length > 600 ? 3 : 1; // keep code compact (~1-2 KB)
+  const packed: number[] = [];
+  const totalFrames = Math.floor(ghost.data.length / 5);
+  for (let f = 0; f < totalFrames; f += step) {
+    const i = f * 5;
+    packed.push(
+      Math.round(ghost.data[i] * 10),
+      Math.round(ghost.data[i + 1] * 10),
+      Math.round(ghost.data[i + 2] * 10),
+      Math.round(ghost.data[i + 3] * 10),
+      Math.round(ghost.data[i + 4] * 100),
+    );
+  }
+  // Ensure final frame is preserved
+  if (totalFrames > 1 && (totalFrames - 1) % step !== 0) {
+    const i = (totalFrames - 1) * 5;
+    packed.push(
+      Math.round(ghost.data[i] * 10),
+      Math.round(ghost.data[i + 1] * 10),
+      Math.round(ghost.data[i + 2] * 10),
+      Math.round(ghost.data[i + 3] * 10),
+      Math.round(ghost.data[i + 4] * 100),
+    );
+  }
+  const obj = {
+    k: ghost.trackId,
+    r: ghost.racerId,
+    t: Math.round(ghost.totalTime * 1000) / 1000,
+    d: packed,
+  };
+  const json = JSON.stringify(obj);
+  const b64 = btoa(unescape(encodeURIComponent(json)));
+  return `MKG1:${b64}`;
+}
+
+/** Decodes a shareable `MKG1:...` ghost code back into a validated StoredGhost. */
+export function decodeGhostCode(code: string): StoredGhost | null {
   try {
-    localStorage.setItem(GHOST_PREFIX + trackId, JSON.stringify(payload));
-    return true;
+    const trimmed = code.trim();
+    if (!trimmed.startsWith('MKG1:')) return null;
+    const b64 = trimmed.slice(5);
+    const json = decodeURIComponent(escape(atob(b64)));
+    const obj = JSON.parse(json) as { k?: string; r?: string; t?: number; d?: number[] };
+    if (
+      !obj ||
+      typeof obj.k !== 'string' ||
+      typeof obj.r !== 'string' ||
+      typeof obj.t !== 'number' ||
+      !isFinite(obj.t) ||
+      obj.t <= 0 ||
+      !Array.isArray(obj.d) ||
+      obj.d.length < 10 ||
+      obj.d.length % 5 !== 0
+    ) {
+      return null;
+    }
+    const data: number[] = [];
+    for (let i = 0; i < obj.d.length; i += 5) {
+      data.push(
+        obj.d[i] / 10,
+        obj.d[i + 1] / 10,
+        obj.d[i + 2] / 10,
+        obj.d[i + 3] / 10,
+        obj.d[i + 4] / 100,
+      );
+    }
+    return {
+      trackId: obj.k,
+      racerId: obj.r,
+      totalTime: obj.t,
+      data,
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 

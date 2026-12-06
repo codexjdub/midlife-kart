@@ -4,9 +4,11 @@ export type TrackTheme =
   | 'bowsers_castle'
   | 'rainbow_road'
   | 'hoa_cul_de_sac'
-  | 'mega_mart';
+  | 'mega_mart'
+  | 'pickleball_club'
+  | 'dmv_driftway';
 
-export type CupId = 'classic' | 'suburban' | 'all_cup';
+export type CupId = 'classic' | 'suburban' | 'midlife_cup' | 'all_cup';
 
 export interface CupDef {
   id: CupId;
@@ -26,17 +28,33 @@ export const CUPS: CupDef[] = [
   },
   {
     id: 'suburban',
-    name: 'Suburban Legends Cup',
+    name: 'Suburban Cup',
     icon: '🏡',
     subtitle: '3 Races • HOA Cul-de-Sac → Mega-Mart → Rainbow Road',
     trackIds: ['hoa_cul_de_sac', 'mega_mart', 'rainbow_road'],
   },
   {
+    id: 'midlife_cup',
+    name: 'Midlife Legends Cup',
+    icon: '🏓',
+    subtitle: '3 Races • Pickleball Club → DMV Driftway → HOA Cul-de-Sac',
+    trackIds: ['pickleball_club', 'dmv_driftway', 'hoa_cul_de_sac'],
+  },
+  {
     id: 'all_cup',
     name: 'All-Cup Tour',
     icon: '🌟',
-    subtitle: '6-Course Grand Marathon • Every Track Back-to-Back!',
-    trackIds: ['mario_circuit', 'koopa_beach', 'bowsers_castle', 'hoa_cul_de_sac', 'mega_mart', 'rainbow_road'],
+    subtitle: '8-Course Grand Marathon • Every Track Back-to-Back!',
+    trackIds: [
+      'mario_circuit',
+      'koopa_beach',
+      'bowsers_castle',
+      'hoa_cul_de_sac',
+      'mega_mart',
+      'pickleball_club',
+      'dmv_driftway',
+      'rainbow_road',
+    ],
   },
 ];
 
@@ -530,4 +548,158 @@ export const TRACKS: TrackConfig[] = [
       { tStart: 0.76, count: 5, lateral: 0.2 },
     ],
   },
+  {
+    id: 'pickleball_club',
+    cupName: 'Midlife Legends Cup',
+    name: 'Pickleball Club Royale',
+    subtitle: 'Country-Club Turquoise Courts, Bouncing Pickleball Hazards & Pergola Jumps!',
+    difficulty: '★★☆ Medium',
+    laps: 3,
+    defaultHalfWidth: 13.0,
+    offroadWidth: 22,
+    skyTop: '#0284c7',
+    skyBottom: '#cffafe',
+    fogColor: 0xdff7fb,
+    fogNear: 260,
+    fogFar: 940,
+    groundColor: 0x15803d,
+    roadColor: '#0e7490',
+    curbA: '#facc15',
+    curbB: '#ffffff',
+    ambientLight: 0xf0fdf4,
+    sunColor: 0xfffce8,
+    sunIntensity: 1.52,
+    accentColor: '#06b6d4',
+    controlPoints: [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -115 },
+      { x: 46, y: 1.0, z: -215, width: 13.8 },      // Center Court Straight
+      { x: 148, y: 2.5, z: -240, width: 13.4 },     // Kitchen-Line Sweep
+      { x: 228, y: 5.5, z: -165, width: 13.2 },     // Elevated Pergola Overlook
+      { x: 210, y: 1.5, z: -55, width: 13.6 },      // Baseline Chicane
+      { x: 132, y: 0.5, z: 18, width: 13.2 },       // Clubhouse Terrace Turn
+      { x: 186, y: 1.0, z: 122, width: 13.6 },      // Pro-Shop Hairpin
+      { x: 112, y: 3.8, z: 205, width: 13.0 },      // Country-Club Balcony Launch!
+      { x: 18, y: 0.5, z: 162, width: 13.0 },
+      { x: 0, y: 0, z: 82 },
+    ],
+    boostPads: [
+      { t: 0.11, lateral: -0.2 },
+      { t: 0.37, lateral: 0.2 },
+      { t: 0.62, lateral: 0.0 },
+      { t: 0.89, lateral: 0.0 },
+    ],
+    ramps: [
+      { t: 0.25, lateral: 0 },
+      { t: 0.54, lateral: -0.15 },
+    ],
+    glideRamps: [
+      { t: 0.77, lateral: 0, lift: 19.0 },
+    ],
+    skyRings: [
+      { t: 0.81, lateral: 0, height: 11.5 },
+      { t: 0.85, lateral: 0.1, height: 10.0 },
+    ],
+    // Giant bouncing neon-lime pickleball court sweepers!
+    mowers: [
+      { t: 0.19, speed: 1.6, range: 0.75, phase: 0.2, color: 0xa3e635 },
+      { t: 0.48, speed: 1.8, range: 0.72, phase: 2.0, color: 0xfacc15 },
+      { t: 0.71, speed: 1.5, range: 0.74, phase: 4.1, color: 0xa3e635 },
+    ],
+    sprinklers: [
+      { t: 0.30, side: 1, phase: 0.4 },
+      { t: 0.66, side: -1, phase: 2.3 },
+    ],
+    itemBoxProgress: [0.12, 0.35, 0.59, 0.86],
+    coinLines: [
+      { tStart: 0.05, count: 5, lateral: 0.25 },
+      { tStart: 0.31, count: 5, lateral: -0.25 },
+      { tStart: 0.56, count: 5, lateral: 0.0 },
+      { tStart: 0.88, count: 5, lateral: -0.2 },
+    ],
+  },
+  {
+    id: 'dmv_driftway',
+    cupName: 'Midlife Legends Cup',
+    name: 'DMV Driftway',
+    subtitle: 'Ticket-Counter Hairpins, Moving Waiting Benches & Parallel-Park Shortcuts!',
+    difficulty: '★★★ Hard',
+    laps: 3,
+    defaultHalfWidth: 12.2,
+    offroadWidth: 20,
+    skyTop: '#475569',
+    skyBottom: '#cbd5e1',
+    fogColor: 0xdbe2ea,
+    fogNear: 240,
+    fogFar: 880,
+    groundColor: 0x64748b,
+    roadColor: '#334155',
+    curbA: '#f59e0b',
+    curbB: '#1e293b',
+    ambientLight: 0xf1f5f9,
+    sunColor: 0xf8fafc,
+    sunIntensity: 1.42,
+    accentColor: '#f59e0b',
+    controlPoints: [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -110 },
+      { x: -34, y: 0.5, z: -206, width: 12.6 },     // Now Serving #407 Gantry
+      { x: 56, y: 1.5, z: -252, width: 12.2 },      // Vision-Test Hairpin
+      { x: 162, y: 3.5, z: -216, width: 12.4 },     // Written Exam Bridge
+      { x: 208, y: 1.0, z: -118, width: 12.2 },     // Waiting-Room Bench S-Curve
+      { x: 124, y: 0.5, z: -56, width: 12.0 },      // Photo-Booth Chicane
+      { x: 174, y: 4.5, z: 48, width: 12.4 },       // Road-Test Cone Slalom Overpass
+      { x: 132, y: 2.0, z: 158, width: 12.2 },      // Parallel-Park Hairpin
+      { x: 24, y: 0.5, z: 174, width: 12.4 },
+      { x: 0, y: 0, z: 86 },
+    ],
+    boostPads: [
+      { t: 0.08, lateral: 0 },
+      { t: 0.34, lateral: -0.25 },
+      { t: 0.58, lateral: 0.25 },
+      { t: 0.86, lateral: 0 },
+    ],
+    ramps: [
+      { t: 0.22, lateral: 0.15 },
+      { t: 0.72, lateral: 0 },
+    ],
+    glideRamps: [
+      { t: 0.64, lateral: 0, lift: 18.8 },
+    ],
+    skyRings: [
+      { t: 0.68, lateral: 0, height: 11.2 },
+      { t: 0.72, lateral: -0.1, height: 9.8 },
+    ],
+    // Sliding DMV waiting-room bench / orange-cone hazards!
+    mowers: [
+      { t: 0.16, speed: 1.45, range: 0.74, phase: 0.6, color: 0xf97316 },
+      { t: 0.45, speed: 1.65, range: 0.72, phase: 2.4, color: 0x0f172a },
+      { t: 0.79, speed: 1.55, range: 0.74, phase: 4.3, color: 0xf97316 },
+    ],
+    itemBoxProgress: [0.11, 0.37, 0.60, 0.84],
+    coinLines: [
+      { tStart: 0.04, count: 5, lateral: -0.2 },
+      { tStart: 0.28, count: 5, lateral: 0.2 },
+      { tStart: 0.51, count: 5, lateral: 0.0 },
+      { tStart: 0.80, count: 5, lateral: 0.2 },
+    ],
+  },
 ];
+
+/** Returns a horizontally mirrored copy of a TrackConfig for Mirror Mode! */
+export function mirrorTrackConfig(track: TrackConfig): TrackConfig {
+  return {
+    ...track,
+    name: `${track.name} (Mirror)`,
+    controlPoints: track.controlPoints.map((cp) => ({ ...cp, x: -cp.x })),
+    boostPads: track.boostPads.map((b) => ({ ...b, lateral: -b.lateral })),
+    ramps: track.ramps.map((r) => ({ ...r, lateral: -r.lateral })),
+    glideRamps: track.glideRamps?.map((g) => ({ ...g, lateral: -g.lateral })),
+    skyRings: track.skyRings?.map((s) => ({ ...s, lateral: -s.lateral })),
+    thwomps: track.thwomps?.map((th) => ({ ...th, lateral: -th.lateral })),
+    mowers: track.mowers?.map((m) => ({ ...m, phase: m.phase + Math.PI })),
+    sprinklers: track.sprinklers?.map((sp) => ({ ...sp, side: (sp.side === 1 ? -1 : 1) as -1 | 1 })),
+    coinLines: track.coinLines.map((c) => ({ ...c, lateral: -c.lateral })),
+  };
+}
+

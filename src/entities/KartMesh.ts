@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RacerConfig } from '../data/racers';
+import { GarageLoadout, getPaintFinish } from '../data/garage';
 import { buildDriver } from './DriverMesh';
 import { buildGliderMesh } from './GliderMesh';
 import { disposeObjectTree, markShared } from '../utils/dispose';
@@ -41,6 +42,8 @@ export interface KartVisualRig {
   starMaterials: (THREE.MeshStandardMaterial | THREE.MeshPhongMaterial)[];
   baseColors: Map<THREE.MeshStandardMaterial | THREE.MeshPhongMaterial, THREE.Color>;
   swapTandemSeats: () => void;
+  setBalloonCount: (count: number) => void;
+  setHeadlights: (enabled: boolean) => void;
   updateAnimation: (params: {
     dt: number;
     time: number;
@@ -310,6 +313,7 @@ export function buildKartMesh(
   racerNum = 1,
   envMap?: THREE.CubeTexture,
   coPilot?: RacerConfig,
+  loadout?: GarageLoadout,
 ): KartVisualRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -377,8 +381,18 @@ export function buildKartMesh(
     return m;
   };
 
-  const kartMat = makePaintMat(racer.kartHex, 0.15, 0.34, 1.0);
-  const accentMat = makePaintMat(racer.accentHex, 0.2, 0.28, 0.9);
+  const paintFinish = loadout ? getPaintFinish(loadout.paint) : null;
+  const effKartHex = paintFinish?.bodyHex ?? racer.kartHex;
+  const effAccentHex = paintFinish?.accentHex ?? racer.accentHex;
+  const effRough = paintFinish?.roughness ?? 0.15;
+  const effMetal = paintFinish?.metalness ?? 0.34;
+  const paintedRacer =
+    paintFinish && paintFinish.bodyHex !== undefined
+      ? { ...racer, kartHex: effKartHex, accentHex: effAccentHex }
+      : racer;
+
+  const kartMat = makePaintMat(effKartHex, effRough, effMetal, paintFinish?.bodyHex ? 1.25 : 1.0);
+  const accentMat = makePaintMat(effAccentHex, 0.2, 0.28, 0.9);
   const darkMetalMat = makePaintMat(0x1f2937, 0.35, 0.65, 0.65);
   const chromeMat = makePaintMat(0xf8fafc, 0.08, 0.95, 1.15);
   const heatTipMat = makePaintMat(0x60a5fa, 0.14, 0.9, 1.05, true);
@@ -386,7 +400,7 @@ export function buildKartMesh(
   const engineMat = makeMat(0x94a3b8, 0.38, 0.72, getEngineBlockTexture());
 
   const liveryMat = new THREE.MeshPhongMaterial({
-    map: createLiveryTexture(racer, racerNum),
+    map: createLiveryTexture(paintedRacer, racerNum),
     color: 0xffffff,
     specular: 0xf8fafc,
     shininess: 140,
@@ -836,11 +850,150 @@ export function buildKartMesh(
   bulletBillGroup.add(bbCyl, bbNose, bbTailRing, bbFlame, bbCore);
   root.add(bulletBillGroup);
 
-  // Merge all static chassis/wing/engine/exhaust/prop sub-meshes by material (~55 -> ~8 draw calls/kart!)
+  // ---------------- Custom 3D Garage Chassis & Tire Kits ----------------
+  if (loadout?.chassis === 'mower') {
+    // Riding Lawnmower: wide side grass-discharge deck, chunky rollbar & rear grass catcher bag!
+    const deckMat = makePaintMat(0x16a34a, 0.28, 0.35, 0.8);
+    const chute = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 1.25), darkMetalMat);
+    chute.position.set(1.25, 0.38, 0.1);
+    chute.rotation.z = -0.25;
+    const deckL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 1.45), deckMat);
+    deckL.position.set(-1.12, 0.36, 0.1);
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.72, 0.85), seatMat);
+    bag.position.set(0, 0.88, -1.58);
+    const bar = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.06, 8, 18, Math.PI), darkMetalMat);
+    bar.position.set(0, 1.28, -0.95);
+    bodyGroup.add(chute, deckL, bag, bar);
+  } else if (loadout?.chassis === 'minivan') {
+    // Turbo Minivan: faux woodgrain side paneling + chrome family roof-rack luggage carrier!
+    const woodMat = makeMat(0x92400e, 0.62, 0.06);
+    for (const s of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 2.2), woodMat);
+      panel.position.set(s * 1.14, 0.68, 0.05);
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.45, 8), chromeMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(s * 0.62, 1.65, -1.15);
+      bodyGroup.add(panel, rail);
+    }
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.38, 1.15), makePaintMat(0x334155, 0.25, 0.45, 0.9));
+    cargo.position.set(0, 1.82, -1.18);
+    bodyGroup.add(cargo);
+  } else if (loadout?.chassis === 'convertible') {
+    // Midlife Roadster: chrome-framed swept windshield + twin chrome roll-hoops!
+    const glassMat = new THREE.MeshPhongMaterial({
+      color: 0xbae6fd,
+      specular: 0xffffff,
+      shininess: 180,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+    });
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.48, 0.05), glassMat);
+    shield.position.set(0, 1.24, 0.88);
+    shield.rotation.x = -0.58;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.06, 0.07), chromeMat);
+    frameTop.position.set(0, 1.44, 0.74);
+    bodyGroup.add(shield, frameTop);
+    for (const s of [-1, 1]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 8, 14, Math.PI), chromeMat);
+      hoop.position.set(s * 0.42, 1.25, -0.82);
+      bodyGroup.add(hoop);
+    }
+  }
+
+  // Custom 3D Tire Kits (New Balance dad-sneaker bands, vintage Whitewalls, Monster Knobbies!)
+  if (loadout?.tires === 'knobbies') {
+    for (const w of wheels) w.scale.multiplyScalar(1.16);
+  } else if (loadout?.tires === 'whitewalls' || loadout?.tires === 'newbalance') {
+    const ringMat = makeMat(loadout.tires === 'whitewalls' ? 0xf8fafc : 0xe2e8f0, 0.45, 0.05);
+    const accentRingMat = makeMat(0x1d4ed8, 0.5, 0.05);
+    const ringGeo = new THREE.TorusGeometry(0.35, 0.045, 6, 18);
+    ringGeo.rotateY(Math.PI / 2);
+    for (const w of wheels) {
+      for (const side of [-1, 1]) {
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.x = side * 0.24;
+        w.add(ring);
+        if (loadout.tires === 'newbalance') {
+          const trim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 6, 16), accentRingMat);
+          trim.rotation.y = Math.PI / 2;
+          trim.position.x = side * 0.255;
+          w.add(trim);
+        }
+      }
+    }
+  }
+
+  // Custom Glider tint / silhouette tweak
+  if (loadout?.glider === 'hoa_canopy') {
+    gliderGroup.scale.set(1.18, 1.0, 1.12);
+  } else if (loadout?.glider === 'turbo_wing') {
+    gliderGroup.scale.set(1.25, 0.85, 0.78);
+  }
+
+  // ---------------- 3 Floating 3D Battle Balloons (Balloon Battle Mode!) ----------------
+  const balloonGroup = new THREE.Group();
+  balloonGroup.position.set(0, 1.48, -1.18);
+  balloonGroup.visible = false;
+  const balloonPalette = [0xef4444, 0x38bdf8, 0xfacc15];
+  const balloonNodes: THREE.Group[] = [];
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const balloonGeo = new THREE.SphereGeometry(0.42, 12, 10);
+  balloonGeo.scale(1.0, 1.18, 1.0);
+  const stringGeo = new THREE.CylinderGeometry(0.015, 0.015, 1.05, 5);
+  for (let i = 0; i < 3; i++) {
+    const bPivot = new THREE.Group();
+    const ox = (i - 1) * 0.52;
+    const oy = i === 1 ? 0.22 : 0.0;
+    const oz = i === 1 ? -0.22 : -0.04;
+    bPivot.position.set(ox, 0, 0);
+    const bMat = new THREE.MeshPhongMaterial({
+      color: balloonPalette[i],
+      specular: 0xffffff,
+      shininess: 160,
+      emissive: balloonPalette[i],
+      emissiveIntensity: 0.14,
+    });
+    const bulb = new THREE.Mesh(balloonGeo, bMat);
+    bulb.position.set(ox * 0.35, 1.15 + oy, oz);
+    const str = new THREE.Mesh(stringGeo, stringMat);
+    str.position.set(ox * 0.18, 0.56 + oy * 0.5, oz * 0.5);
+    str.rotation.z = -ox * 0.24;
+    bPivot.add(str, bulb);
+    balloonGroup.add(bPivot);
+    balloonNodes.push(bPivot);
+  }
+  bodyGroup.add(balloonGroup);
+
+  // ---------------- Volumetric Night / Rain Headlight Cones ----------------
+  const headlightGroup = new THREE.Group();
+  headlightGroup.visible = false;
+  const beamGeo = new THREE.ConeGeometry(1.85, 11.5, 12, 1, true);
+  beamGeo.rotateX(-Math.PI / 2);
+  beamGeo.translate(0, 0, 5.75);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  for (const s of [-1, 1]) {
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(s * 0.72, 0.72, 1.95);
+    beam.rotation.x = 0.08;
+    headlightGroup.add(beam);
+  }
+  bodyGroup.add(headlightGroup);
+
+  // Dynamic nodes excluded from static mesh merge
   const dynamicBodyNodes = new Set<THREE.Object3D>([
     driverGroup,
     gliderGroup,
     ultimateAuraGroup,
+    balloonGroup,
+    headlightGroup,
     sparkLeft,
     sparkRight,
     flameLeft,
@@ -859,6 +1012,7 @@ export function buildKartMesh(
   let currentCastShadow = true;
   let lastBrakeMode = -1;
   let lastHeatFlame: boolean | null = null;
+  let activeBalloonCount = 0;
 
   const shadowCasters: THREE.Mesh[] = [];
   root.traverse((obj) => {
@@ -904,6 +1058,16 @@ export function buildKartMesh(
       if (!driverB) return;
       tandemSwapped = !tandemSwapped;
       swapAnimTimer = 0.36;
+    },
+    setBalloonCount: (count: number) => {
+      activeBalloonCount = Math.max(0, Math.min(3, count));
+      balloonGroup.visible = activeBalloonCount > 0;
+      for (let i = 0; i < balloonNodes.length; i++) {
+        balloonNodes[i].visible = i < activeBalloonCount;
+      }
+    },
+    setHeadlights: (enabled: boolean) => {
+      headlightGroup.visible = enabled;
     },
     setCastShadow: (enabled: boolean) => {
       if (currentCastShadow === enabled) return;
@@ -963,6 +1127,15 @@ export function buildKartMesh(
         gliderGroup.scale.setScalar(Math.max(0.01, gliderDeploy));
         gliderGroup.rotation.z = Math.sin(p.time * 9) * 0.035 - p.steer * 0.12;
         gliderGroup.rotation.x = (p.glidePitch ?? 0) * 0.15;
+      }
+
+      if (activeBalloonCount > 0) {
+        const sway = Math.min(0.45, Math.abs(p.speed) * 0.008);
+        for (let i = 0; i < activeBalloonCount; i++) {
+          const bn = balloonNodes[i];
+          bn.rotation.x = -sway + Math.sin(p.time * 5.2 + i * 2.1) * 0.08;
+          bn.rotation.z = Math.cos(p.time * 4.4 + i * 1.7) * 0.10 - p.steer * 0.14;
+        }
       }
 
       // Animate Ultimate spinning neon energy aura!

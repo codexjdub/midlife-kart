@@ -1,4 +1,4 @@
-import { BroadcastPayload, RaceSnapshot } from '../core/GameEngine';
+import { BroadcastPayload, PhotoFilter, RaceSnapshot } from '../core/GameEngine';
 import { ALL_ITEMS, ITEM_META } from '../data/items';
 import { TrackSpline } from '../track/TrackSpline';
 import { getUltimateMeta } from '../entities/UltimateSystem';
@@ -27,6 +27,14 @@ export interface HudCallbacks {
   onRestartRace: () => void;
   onQuitToMenu: () => void;
   onOpenSettings?: () => void;
+  onEnterPhotoMode?: () => void;
+  onExitPhotoMode?: () => void;
+  onSetPhotoFilter?: (filter: PhotoFilter) => void;
+  onCapturePhoto?: () => void;
+  onOrbitPhoto?: (dYaw: number, dPitch: number, dDist?: number) => void;
+  onStartReplay?: () => void;
+  onStopReplay?: () => void;
+  onHasReplayData?: () => boolean;
   onTouchInput?: (partial: {
     steer?: number;
     accelerate?: boolean;
@@ -52,6 +60,25 @@ export class HUD {
   private readonly coPilotAvatarEl: HTMLImageElement;
   private readonly chaosPillEl: HTMLElement;
   private readonly mutationPillEl: HTMLElement;
+  private readonly battleBarEl: HTMLElement;
+  private readonly battleBalloonsEl: HTMLElement;
+  private readonly battleScoreEl: HTMLElement;
+  private readonly battleClockEl: HTMLElement;
+  private readonly trashTalkEl: HTMLElement;
+  private readonly trashTalkNameEl: HTMLElement;
+  private readonly trashTalkTextEl: HTMLElement;
+  private readonly splitDividerEl: HTMLElement;
+  private readonly p2BarEl: HTMLElement;
+  private readonly p2AvatarEl: HTMLImageElement;
+  private readonly p2NameEl: HTMLElement;
+  private readonly p2RankEl: HTMLElement;
+  private readonly p2ItemEl: HTMLElement;
+  private readonly p2SpeedEl: HTMLElement;
+  private readonly p2BalloonsEl: HTMLElement;
+  private readonly photoOverlayEl: HTMLElement;
+  private readonly photoDragEl: HTMLElement;
+  private readonly replayOverlayEl: HTMLElement;
+  private readonly pauseReplayBtnEl: HTMLButtonElement;
   private readonly crisisWrapEl: HTMLElement;
   private readonly crisisFillEl: HTMLElement;
   private readonly crisisLabelEl: HTMLElement;
@@ -88,6 +115,9 @@ export class HUD {
   private readonly controlsStripEl: HTMLElement;
   private readonly callbacks: HudCallbacks;
   private cachedCtrlKey = '';
+  private cachedBattleKey = '';
+  private cachedTrashKey = '';
+  private cachedP2Key = '';
 
   private lastSpline: TrackSpline | null = null;
   private readonly minimapBaseCanvas: HTMLCanvasElement;
@@ -162,6 +192,11 @@ export class HUD {
         <div class="ink-splat splat-4"></div>
       </div>
 
+      <div class="hud-split-divider hidden" id="hud-split-divider">
+        <span class="split-tag split-tag-p1">▲ P1</span>
+        <span class="split-tag split-tag-p2">▼ P2</span>
+      </div>
+
       <div class="hud-top-left">
         <div class="item-duo-row">
           <div class="item-slot" id="hud-item-box">
@@ -187,8 +222,18 @@ export class HUD {
       </div>
 
       <div class="hud-top-center-pills">
+        <div class="hud-battle-bar hidden" id="hud-battle-bar">
+          <span class="battle-balloons" id="hud-battle-balloons">🎈🎈🎈</span>
+          <span class="battle-score" id="hud-battle-score">💥 0 POPS</span>
+          <span class="battle-clock mono" id="hud-battle-clock">01:30</span>
+        </div>
         <div class="hud-chaos-pill hidden" id="hud-chaos-pill">🎲 CHAOS MUTATOR</div>
         <div class="hud-mutation-pill hidden" id="hud-mutation-pill">⚡ WORLD MUTATION</div>
+      </div>
+
+      <div class="hud-trash-talk hidden" id="hud-trash-talk">
+        <span class="trash-name" id="hud-trash-name">BARB</span>
+        <span class="trash-text" id="hud-trash-text">HOA right-of-way!</span>
       </div>
 
       <div class="hud-center-banners">
@@ -218,6 +263,19 @@ export class HUD {
         </div>
       </div>
 
+      <div class="hud-p2-bar hidden" id="hud-p2-bar">
+        <div class="p2-id">
+          <span class="p2-badge">P2</span>
+          <img id="hud-p2-avatar" src="" alt="P2" />
+          <span id="hud-p2-name">Gary</span>
+        </div>
+        <span class="p2-rank" id="hud-p2-rank">2nd</span>
+        <span class="p2-balloons hidden" id="hud-p2-balloons">🎈🎈🎈</span>
+        <span class="p2-item" id="hud-p2-item">NO ITEM</span>
+        <span class="p2-speed mono" id="hud-p2-speed">0 MPH</span>
+        <span class="p2-keys"><kbd>IJKL</kbd> / Pad 2</span>
+      </div>
+
       <div class="hud-bottom-left">
         <canvas id="hud-minimap" width="176" height="176"></canvas>
       </div>
@@ -227,6 +285,7 @@ export class HUD {
         <span><kbd>Space</kbd> Drift</span>
         <span><kbd>E</kbd> Item</span>
         <span><kbd>Q</kbd> Ult</span>
+        <span><kbd>H</kbd> Horn</span>
         <span id="hud-ctrl-swap" class="hidden"><kbd>Tab</kbd> Swap</span>
         <span><kbd>R</kbd> Rear</span>
       </div>
@@ -275,14 +334,42 @@ export class HUD {
         <div class="pause-card">
           <h2>RACE PAUSED</h2>
           <p class="pause-tip">
-            Pro Tips: Fill your <strong>Crisis Meter</strong> via drifts, tricks &amp; Sky Rings, then press <strong>Q</strong> to unleash your <strong>Midlife Crisis Ultimate</strong>! In Tandem mode, press <strong>Tab</strong> to swap drivers &amp; items mid-race. Hold <strong>S</strong> while gliding to soar into Sky Boost Rings!
+            Pro Tips: Press <strong>H</strong> / <strong>L3</strong> to honk your custom Midlife Horn! Fill your <strong>Crisis Meter</strong> via drifts &amp; tricks, then press <strong>Q</strong> for your Ultimate!
           </p>
           <div class="pause-actions">
             <button id="btn-pause-resume" class="btn-primary" tabindex="-1">Resume Race</button>
+            <div class="pause-media-row">
+              <button id="btn-pause-photo" class="btn-secondary" tabindex="-1">📸 Photo Mode</button>
+              <button id="btn-pause-replay" class="btn-secondary" tabindex="-1">🎬 10s Replay</button>
+            </div>
             <button id="btn-pause-settings" class="btn-secondary" tabindex="-1">⚙ Settings</button>
             <button id="btn-pause-restart" class="btn-secondary" tabindex="-1">Restart Track</button>
             <button id="btn-pause-quit" class="btn-danger" tabindex="-1">Quit to Menu</button>
           </div>
+        </div>
+      </div>
+
+      <div class="photo-mode-overlay hidden" id="hud-photo-overlay">
+        <div class="photo-drag-surface" id="hud-photo-drag"></div>
+        <div class="photo-mode-hud">
+          <div class="photo-title-pill">📸 PHOTO MODE • Drag or Left Stick to Orbit • Scroll to Zoom</div>
+          <div class="photo-controls-bar">
+            <button class="photo-filter-btn active" data-filter="none" tabindex="-1">Clean</button>
+            <button class="photo-filter-btn" data-filter="golden" tabindex="-1">🌅 Golden</button>
+            <button class="photo-filter-btn" data-filter="vhs" tabindex="-1">📼 90s VHS</button>
+            <button class="photo-filter-btn" data-filter="noir" tabindex="-1">🎞️ Noir</button>
+            <button class="btn-primary photo-snap-btn" id="btn-photo-snap" tabindex="-1">📷 Save PNG</button>
+            <button class="btn-secondary" id="btn-photo-exit" tabindex="-1">✕ Exit</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="replay-mode-overlay hidden" id="hud-replay-overlay">
+        <div class="replay-bar">
+          <span class="replay-dot">●</span>
+          <strong>INSTANT HIGHLIGHT REPLAY</strong>
+          <span>Last 10 Seconds • Broadcast Cam</span>
+          <button class="btn-primary" id="btn-replay-exit" tabindex="-1">⏹ Exit Replay</button>
         </div>
       </div>
     `;
@@ -300,6 +387,25 @@ export class HUD {
     this.coPilotAvatarEl = this.root.querySelector('#hud-copilot-avatar') as HTMLImageElement;
     this.chaosPillEl = this.root.querySelector('#hud-chaos-pill')!;
     this.mutationPillEl = this.root.querySelector('#hud-mutation-pill')!;
+    this.battleBarEl = this.root.querySelector('#hud-battle-bar')!;
+    this.battleBalloonsEl = this.root.querySelector('#hud-battle-balloons')!;
+    this.battleScoreEl = this.root.querySelector('#hud-battle-score')!;
+    this.battleClockEl = this.root.querySelector('#hud-battle-clock')!;
+    this.trashTalkEl = this.root.querySelector('#hud-trash-talk')!;
+    this.trashTalkNameEl = this.root.querySelector('#hud-trash-name')!;
+    this.trashTalkTextEl = this.root.querySelector('#hud-trash-text')!;
+    this.splitDividerEl = this.root.querySelector('#hud-split-divider')!;
+    this.p2BarEl = this.root.querySelector('#hud-p2-bar')!;
+    this.p2AvatarEl = this.root.querySelector('#hud-p2-avatar') as HTMLImageElement;
+    this.p2NameEl = this.root.querySelector('#hud-p2-name')!;
+    this.p2RankEl = this.root.querySelector('#hud-p2-rank')!;
+    this.p2ItemEl = this.root.querySelector('#hud-p2-item')!;
+    this.p2SpeedEl = this.root.querySelector('#hud-p2-speed')!;
+    this.p2BalloonsEl = this.root.querySelector('#hud-p2-balloons')!;
+    this.photoOverlayEl = this.root.querySelector('#hud-photo-overlay')!;
+    this.photoDragEl = this.root.querySelector('#hud-photo-drag')!;
+    this.replayOverlayEl = this.root.querySelector('#hud-replay-overlay')!;
+    this.pauseReplayBtnEl = this.root.querySelector('#btn-pause-replay') as HTMLButtonElement;
     this.crisisWrapEl = this.root.querySelector('#hud-crisis-wrap')!;
     this.crisisFillEl = this.root.querySelector('#hud-crisis-fill')!;
     this.crisisLabelEl = this.root.querySelector('#hud-crisis-label')!;
@@ -341,6 +447,14 @@ export class HUD {
     };
     this.root.querySelector('#btn-hud-pause')!.addEventListener('click', blurClick(callbacks.onTogglePause));
     this.root.querySelector('#btn-pause-resume')!.addEventListener('click', blurClick(callbacks.onTogglePause));
+    this.root.querySelector('#btn-pause-photo')!.addEventListener(
+      'click',
+      blurClick(() => callbacks.onEnterPhotoMode?.()),
+    );
+    this.pauseReplayBtnEl.addEventListener(
+      'click',
+      blurClick(() => callbacks.onStartReplay?.()),
+    );
     this.root.querySelector('#btn-pause-settings')!.addEventListener(
       'click',
       blurClick(() => callbacks.onOpenSettings?.()),
@@ -352,6 +466,58 @@ export class HUD {
       const muted = callbacks.onToggleMute();
       this.muteBtnEl.textContent = muted ? '🔇' : '🔊';
     });
+
+    // Photo Mode drag-to-orbit, scroll-to-zoom, filters, PNG snap & exit
+    let photoDragging = false;
+    let lastPx = 0;
+    let lastPy = 0;
+    this.photoDragEl.addEventListener('pointerdown', (e) => {
+      photoDragging = true;
+      lastPx = e.clientX;
+      lastPy = e.clientY;
+      this.photoDragEl.setPointerCapture?.(e.pointerId);
+    });
+    this.photoDragEl.addEventListener('pointermove', (e) => {
+      if (!photoDragging) return;
+      const dx = e.clientX - lastPx;
+      const dy = e.clientY - lastPy;
+      lastPx = e.clientX;
+      lastPy = e.clientY;
+      callbacks.onOrbitPhoto?.(-dx * 0.0085, dy * 0.006, 0);
+    });
+    const endDrag = () => {
+      photoDragging = false;
+    };
+    this.photoDragEl.addEventListener('pointerup', endDrag);
+    this.photoDragEl.addEventListener('pointercancel', endDrag);
+    this.photoDragEl.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        callbacks.onOrbitPhoto?.(0, 0, Math.sign(e.deltaY) * 0.9);
+      },
+      { passive: false },
+    );
+
+    this.photoOverlayEl.querySelectorAll<HTMLButtonElement>('.photo-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.photoOverlayEl.querySelectorAll('.photo-filter-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        callbacks.onSetPhotoFilter?.((btn.dataset.filter as PhotoFilter) ?? 'none');
+      });
+    });
+    this.root.querySelector('#btn-photo-snap')!.addEventListener(
+      'click',
+      blurClick(() => callbacks.onCapturePhoto?.()),
+    );
+    this.root.querySelector('#btn-photo-exit')!.addEventListener(
+      'click',
+      blurClick(() => callbacks.onExitPhotoMode?.()),
+    );
+    this.root.querySelector('#btn-replay-exit')!.addEventListener(
+      'click',
+      blurClick(() => callbacks.onStopReplay?.()),
+    );
 
     this.bindTouchControls();
     window.addEventListener('resize', () => {
@@ -478,8 +644,18 @@ export class HUD {
     this.cachedInkOpacity = -1;
     this.cachedFlashOpacity = -1;
     this.cachedHasCoPilot = null;
+    this.cachedBattleKey = '';
+    this.cachedTrashKey = '';
+    this.cachedP2Key = '';
     this.coinPopEl.classList.add('hidden');
     this.lapToastEl.classList.add('hidden');
+    this.photoOverlayEl.classList.add('hidden');
+    this.replayOverlayEl.classList.add('hidden');
+    this.trashTalkEl.classList.add('hidden');
+    this.battleBarEl.classList.add('hidden');
+    this.splitDividerEl.classList.add('hidden');
+    this.p2BarEl.classList.add('hidden');
+    this.root.classList.remove('photo-active', 'replay-active', 'split-active');
     if (this.touchControlsEl.classList.contains('touch-active') && this.touchAutoGas) {
       this.callbacks.onTouchInput?.({ accelerate: true });
     }
@@ -489,12 +665,39 @@ export class HUD {
     this.root.classList.add('hidden');
     this.root.parentElement?.classList.remove('race-hud-visible');
     this.pauseOverlayEl.classList.add('hidden');
+    this.photoOverlayEl.classList.add('hidden');
+    this.replayOverlayEl.classList.add('hidden');
+    this.root.classList.remove('photo-active', 'replay-active', 'split-active');
     this.chyron.clear();
     this.callbacks.onTouchInput?.({ steer: 0, accelerate: false, brake: false, drift: false, itemHeld: false });
   }
 
   public setPausedUI(paused: boolean) {
     this.pauseOverlayEl.classList.toggle('hidden', !paused);
+    if (paused) {
+      const hasReplay = Boolean(this.callbacks.onHasReplayData?.());
+      this.pauseReplayBtnEl.disabled = !hasReplay;
+      this.pauseReplayBtnEl.title = hasReplay ? 'Watch last 10 seconds' : 'Drive a few seconds first!';
+    }
+  }
+
+  public setPhotoModeUI(active: boolean) {
+    this.photoOverlayEl.classList.toggle('hidden', !active);
+    this.root.classList.toggle('photo-active', active);
+    if (active) {
+      this.pauseOverlayEl.classList.add('hidden');
+      this.photoOverlayEl.querySelectorAll('.photo-filter-btn').forEach((b) => {
+        b.classList.toggle('active', (b as HTMLElement).dataset.filter === 'none');
+      });
+    }
+  }
+
+  public setReplayUI(active: boolean) {
+    this.replayOverlayEl.classList.toggle('hidden', !active);
+    this.root.classList.toggle('replay-active', active);
+    if (active) {
+      this.pauseOverlayEl.classList.add('hidden');
+    }
   }
 
   public setMutedUI(muted: boolean) {
@@ -539,17 +742,93 @@ export class HUD {
     this.chyron.update(dt);
 
     const p = snap.player;
-    const badgeText = snap.timeTrial
-      ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}`
-      : p.coPilot
-        ? `${snap.track.name} • TANDEM`
-        : snap.track.name;
+    const weatherIcon =
+      snap.weather === 'sunset' ? ' 🌅' : snap.weather === 'night' ? ' 🌙' : snap.weather === 'rain' ? ' 🌧️' : '';
+    const mirrorTag = snap.mirrorMode ? ' • MIRROR' : '';
+    const badgeText = snap.battleMode
+      ? `🎈 Balloon Pop Arena${weatherIcon}`
+      : snap.timeTrial
+        ? `${snap.track.name} • TT${snap.hasGhost ? ' 👻' : ''}${mirrorTag}${weatherIcon}`
+        : snap.splitScreen
+          ? `${snap.track.name} • 2P SPLIT${mirrorTag}${weatherIcon}`
+          : p.coPilot
+            ? `${snap.track.name} • TANDEM${mirrorTag}${weatherIcon}`
+            : `${snap.track.name}${mirrorTag}${weatherIcon}`;
     if (badgeText !== this.cachedTrackBadge) {
       this.cachedTrackBadge = badgeText;
       this.trackBadgeEl.textContent = badgeText;
     }
     if (this.playerAvatarEl.getAttribute('src') !== p.racer.portrait) {
       this.playerAvatarEl.src = p.racer.portrait;
+    }
+
+    // Battle Mode balloons, pops & countdown bar
+    this.root.classList.toggle('battle-active', Boolean(snap.battleMode));
+    if (snap.battleMode) {
+      const myBalloons = snap.battleBalloons?.[String(p.id)] ?? 0;
+      const myScore = snap.battleScores?.[String(p.id)] ?? 0;
+      const secs = Math.ceil(snap.battleTimer ?? 0);
+      const mins = Math.floor(secs / 60);
+      const rem = secs % 60;
+      const clockStr = `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      const bKey = `${myBalloons}:${myScore}:${clockStr}`;
+      if (bKey !== this.cachedBattleKey) {
+        this.cachedBattleKey = bKey;
+        this.battleBarEl.classList.remove('hidden');
+        this.battleBalloonsEl.textContent = myBalloons > 0 ? '🎈'.repeat(myBalloons) : '💀 GHOST';
+        this.battleScoreEl.textContent = `💥 ${myScore} POP${myScore === 1 ? '' : 'S'}`;
+        this.battleClockEl.textContent = clockStr;
+      }
+    } else if (this.cachedBattleKey !== 'off') {
+      this.cachedBattleKey = 'off';
+      this.battleBarEl.classList.add('hidden');
+    }
+
+    // Rival Trash-Talk Bubble
+    if (snap.trashTalk) {
+      const tKey = `${snap.trashTalk.racerName}:${snap.trashTalk.text}`;
+      if (tKey !== this.cachedTrashKey) {
+        this.cachedTrashKey = tKey;
+        this.trashTalkNameEl.textContent = snap.trashTalk.racerName.toUpperCase();
+        this.trashTalkTextEl.textContent = `“${snap.trashTalk.text}”`;
+        this.trashTalkEl.style.setProperty('--trash-accent', snap.trashTalk.racerColor);
+        this.trashTalkEl.classList.remove('hidden');
+      }
+    } else if (this.cachedTrashKey !== 'off') {
+      this.cachedTrashKey = 'off';
+      this.trashTalkEl.classList.add('hidden');
+    }
+
+    // 2P Split-Screen Divider & Bottom-Half P2 Telemetry Strip
+    const showSplit = Boolean(snap.splitScreen && snap.player2 && !snap.photoMode && !snap.replayActive);
+    this.root.classList.toggle('split-active', showSplit);
+    this.splitDividerEl.classList.toggle('hidden', !showSplit);
+    if (showSplit && snap.player2) {
+      const p2 = snap.player2;
+      const p2Mph = Math.round(Math.abs(p2.speed) * 1.45);
+      const p2ItemTxt = p2.heldItem ? ITEM_META[p2.heldItem.type].shortName : 'NO ITEM';
+      const p2Balloons = snap.battleMode ? (snap.battleBalloons?.[String(p2.id)] ?? 0) : -1;
+      const p2Key = `${p2.racer.id}:${p2.rank}:${p2ItemTxt}:${p2Mph}:${p2Balloons}`;
+      if (p2Key !== this.cachedP2Key) {
+        this.cachedP2Key = p2Key;
+        this.p2BarEl.classList.remove('hidden');
+        if (this.p2AvatarEl.getAttribute('src') !== p2.racer.portrait) {
+          this.p2AvatarEl.src = p2.racer.portrait;
+        }
+        this.p2NameEl.textContent = p2.racer.name;
+        this.p2RankEl.textContent = `${p2.rank}${ordinalSuffix(p2.rank)}`;
+        this.p2ItemEl.textContent = p2ItemTxt;
+        this.p2SpeedEl.textContent = `${p2Mph} MPH`;
+        if (snap.battleMode) {
+          this.p2BalloonsEl.classList.remove('hidden');
+          this.p2BalloonsEl.textContent = p2Balloons > 0 ? '🎈'.repeat(p2Balloons) : '💀';
+        } else {
+          this.p2BalloonsEl.classList.add('hidden');
+        }
+      }
+    } else if (this.cachedP2Key !== 'off') {
+      this.cachedP2Key = 'off';
+      this.p2BarEl.classList.add('hidden');
     }
 
     // Double Dash Tandem Co-Pilot avatar & secondary reserve item slot!
@@ -572,6 +851,7 @@ export class HUD {
           `<span><kbd>${glyphs.drift}</kbd> Drift</span>` +
           `<span><kbd>${glyphs.item}</kbd> Item</span>` +
           `<span><kbd>${glyphs.ult}</kbd> Ult</span>` +
+          `<span><kbd>L3</kbd> Horn</span>` +
           (hasCoPilot ? `<span><kbd>${glyphs.swap}</kbd> Swap</span>` : '') +
           `<span><kbd>${glyphs.pause}</kbd> Pause</span>`;
       } else {
@@ -581,6 +861,7 @@ export class HUD {
           `<span><kbd>Space</kbd> Drift</span>` +
           `<span><kbd>E</kbd> Item</span>` +
           `<span><kbd>Q</kbd> Ult</span>` +
+          `<span><kbd>H</kbd> Horn</span>` +
           (hasCoPilot ? `<span><kbd>Tab</kbd> Swap</span>` : '') +
           `<span><kbd>R</kbd> Rear</span>`;
       }
@@ -1033,7 +1314,11 @@ export class HUD {
             ? '#86efac'
             : snap.track.id === 'mega_mart'
               ? '#fde047'
-              : '#f8fafc';
+              : snap.track.id === 'pickleball_club'
+                ? '#2dd4bf'
+                : snap.track.id === 'dmv_driftway'
+                  ? '#fb923c'
+                  : '#f8fafc';
     bctx.stroke();
 
     const sf = spline.frames[0];
@@ -1042,14 +1327,47 @@ export class HUD {
   }
 
   private drawMinimap(snap: RaceSnapshot) {
-    if (snap.spline !== this.lastSpline) {
-      this.bakeMinimapBase(snap);
-    }
-
     const ctx = this.minimapCtx;
     const w = this.minimapCanvas.width;
     const h = this.minimapCanvas.height;
     ctx.clearRect(0, 0, w, h);
+
+    if (snap.battleMode) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const rad = w * 0.42;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ef4444';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * 0.14, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+
+      const scaleB = rad / 72;
+      for (const k of snap.karts) {
+        const kx = cx + k.position.x * scaleB;
+        const ky = cy + k.position.z * scaleB;
+        const hasBalloons = (snap.battleBalloons?.[String(k.id)] ?? 0) > 0;
+        ctx.beginPath();
+        ctx.arc(kx, ky, k.isPlayer ? 5.5 : 4.0, 0, Math.PI * 2);
+        ctx.fillStyle = k.isPlayer ? '#facc15' : hasBalloons ? k.racer.color : '#64748b';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+      return;
+    }
+
+    if (snap.spline !== this.lastSpline) {
+      this.bakeMinimapBase(snap);
+    }
+
     ctx.drawImage(this.minimapBaseCanvas, 0, 0);
 
     const scale = this.minimapScale;

@@ -1,4 +1,4 @@
-import { ControllerGlyphStyle } from './Settings';
+import { BindableAction, ControllerBindings, ControllerGlyphStyle, DEFAULT_CONTROLLER_BINDINGS } from './Settings';
 
 export type ResolvedGlyphStyle = 'xbox' | 'playstation' | 'switch';
 
@@ -151,6 +151,29 @@ export function detectGamepadGlyphStyle(id: string): ResolvedGlyphStyle {
   return 'xbox';
 }
 
+export function getButtonIndexLabel(btnIndex: number, style: ResolvedGlyphStyle): string {
+  const g = GLYPH_TABLES[style];
+  switch (btnIndex) {
+    case 0: return g.faceBottom;
+    case 1: return g.faceRight;
+    case 2: return g.faceLeft;
+    case 3: return g.faceTop;
+    case 4: return g.lb;
+    case 5: return g.rb;
+    case 6: return g.lt;
+    case 7: return g.rt;
+    case 8: return g.view;
+    case 9: return g.start;
+    case 10: return 'L3';
+    case 11: return 'R3';
+    case 12: return 'D-Up';
+    case 13: return 'D-Down';
+    case 14: return 'D-Left';
+    case 15: return 'D-Right';
+    default: return `BTN ${btnIndex}`;
+  }
+}
+
 export interface ControlInput {
   accelerate: boolean;
   brake: boolean;
@@ -162,6 +185,7 @@ export interface ControlInput {
   useItemReleased?: boolean;
   ultimatePressed?: boolean;
   swapSeatPressed?: boolean;
+  hornPressed?: boolean;
   pitchInput?: number; // +1 pull up (climb/float), -1 nose dive (speed), 0 neutral
   rearView: boolean;
 }
@@ -170,6 +194,7 @@ const ITEM_CODES = ['KeyE', 'ShiftLeft', 'ShiftRight', 'KeyX', 'Enter'];
 const DRIFT_CODES = ['Space', 'KeyZ'];
 const ULTIMATE_CODES = ['KeyQ', 'KeyF'];
 const SWAP_CODES = ['Tab'];
+const HORN_CODES = ['KeyH'];
 
 export class InputManager {
   private keys = new Set<string>();
@@ -178,11 +203,27 @@ export class InputManager {
   private driftQueued = false;
   private ultimateQueued = false;
   private swapSeatQueued = false;
+  private hornQueued = false;
+
+  // Player 2 keyboard edge queues (IJKL + U/O/N/Slash for Split-Screen)
+  private p2ItemQueued = false;
+  private p2DriftQueued = false;
+  private p2UltQueued = false;
+  private p2HornQueued = false;
+
   private lastGamepadItem = false;
   private lastGamepadDrift = false;
   private lastGamepadUlt = false;
   private lastGamepadSwap = false;
+  private lastGamepadHorn = false;
   private lastGamepadPause = false;
+
+  // Player 2 gamepad edge states
+  private p2LastItem = false;
+  private p2LastDrift = false;
+  private p2LastUlt = false;
+  private p2LastHorn = false;
+
   private gamepadConnected = false;
   private detectedGlyphStyle: ResolvedGlyphStyle = 'xbox';
   private lastMenuDir = '';
@@ -195,6 +236,7 @@ export class InputManager {
   private deadzone = 0.15;
   private glyphStylePref: ControllerGlyphStyle = 'auto';
   private invertGliderPitch = false;
+  private bindings: ControllerBindings = { ...DEFAULT_CONTROLLER_BINDINGS };
 
   // Mobile / touch overlay input state
   private touchSteer = 0;
@@ -214,11 +256,37 @@ export class InputManager {
     deadzone: number;
     glyphStyle: ControllerGlyphStyle;
     invertGliderPitch: boolean;
+    bindings?: ControllerBindings;
   }) {
     this.rumbleEnabled = opts.rumble;
     this.deadzone = Math.max(0.05, Math.min(0.35, opts.deadzone));
     this.glyphStylePref = opts.glyphStyle;
     this.invertGliderPitch = opts.invertGliderPitch;
+    if (opts.bindings) this.bindings = { ...opts.bindings };
+  }
+
+  public getBindings(): ControllerBindings {
+    return { ...this.bindings };
+  }
+
+  public getActionLabel(action: BindableAction): string {
+    return getButtonIndexLabel(this.bindings[action], this.getResolvedGlyphStyle());
+  }
+
+  public pollFirstPressedButton(): number | null {
+    const pad = this.getActiveGamepad();
+    if (!pad) return null;
+    for (let i = 0; i < Math.min(16, pad.buttons.length); i++) {
+      if (pad.buttons[i]?.pressed && i !== 9) return i;
+    }
+    return null;
+  }
+
+  public getConnectedGamepadCount(): number {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let c = 0;
+    for (let i = 0; i < pads.length; i++) if (pads[i]?.connected) c++;
+    return c;
   }
 
   private getActiveGamepad(): Gamepad | null {
@@ -467,6 +535,14 @@ export class InputManager {
     if (SWAP_CODES.includes(code) && !this.keys.has(code)) {
       this.swapSeatQueued = true;
     }
+    if (HORN_CODES.includes(code) && !this.keys.has(code)) {
+      this.hornQueued = true;
+    }
+    // Player 2 Split-Screen secondary keyboard triggers (IJKL + U/O/N/Slash)
+    if (code === 'KeyU' && !this.keys.has(code)) this.p2ItemQueued = true;
+    if (code === 'Slash' && !this.keys.has(code)) this.p2DriftQueued = true;
+    if (code === 'KeyO' && !this.keys.has(code)) this.p2UltQueued = true;
+    if (code === 'KeyN' && !this.keys.has(code)) this.p2HornQueued = true;
     this.keys.add(code);
   };
 
@@ -485,18 +561,31 @@ export class InputManager {
     this.clearTouchState();
   };
 
-  public poll(): ControlInput {
-    let accelerate = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchAccelerate;
-    let brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchBrake;
+  private getGamepadAtSlot(slot: number): Gamepad | null {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let found = 0;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (p && p.connected) {
+        if (found === slot) return p;
+        found++;
+      }
+    }
+    return null;
+  }
+
+  public poll(splitScreen = false): ControlInput {
+    // In 2P Split-Screen with only 1 controller connected, let P1 drive on WASD/Space and P2 use the controller!
+    const usePadForP1 = !splitScreen || this.getConnectedGamepadCount() >= 2;
+    let accelerate = this.keys.has('KeyW') || (!splitScreen && this.keys.has('ArrowUp')) || this.touchAccelerate;
+    let brake = this.keys.has('KeyS') || (!splitScreen && this.keys.has('ArrowDown')) || this.touchBrake;
     let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+    if (this.keys.has('KeyA') || (!splitScreen && this.keys.has('ArrowLeft'))) steer += 1;
+    if (this.keys.has('KeyD') || (!splitScreen && this.keys.has('ArrowRight'))) steer -= 1;
     if (this.touchSteer !== 0) steer = Math.max(-1, Math.min(1, steer + this.touchSteer));
 
-    // Keyboard glider pitch: S/Down pulls up (+1 for altitude/Sky Rings), W/Up glides fast & level (0)
     let pitchInput = brake ? 1 : 0;
-
-    let drift = DRIFT_CODES.some((c) => this.keys.has(c)) || this.touchDrift;
+    let drift = (this.keys.has('Space') || this.keys.has('ShiftLeft') || (!splitScreen && this.keys.has('ShiftRight'))) || this.touchDrift;
     let driftPressed = this.driftQueued;
     this.driftQueued = false;
 
@@ -506,16 +595,18 @@ export class InputManager {
     let useItemReleased = this.itemReleasedQueued;
     let ultimatePressed = this.ultimateQueued;
     let swapSeatPressed = this.swapSeatQueued;
+    let hornPressed = this.hornQueued;
     this.itemQueued = false;
     this.itemReleasedQueued = false;
     this.ultimateQueued = false;
     this.swapSeatQueued = false;
+    this.hornQueued = false;
 
-    // Gamepad support (auto-detects first active slot + D-pad steering & glider pitch)
-    const pad = this.getActiveGamepad();
+    const pad = usePadForP1 ? this.getActiveGamepad() : null;
     if (pad) {
-      if (pad.buttons[0]?.pressed || (pad.buttons[7]?.value ?? 0) > 0.25) accelerate = true;
-      if (pad.buttons[1]?.pressed || (pad.buttons[6]?.value ?? 0) > 0.25) brake = true;
+      const b = this.bindings;
+      if (pad.buttons[b.accelerate]?.pressed || (pad.buttons[7]?.value ?? 0) > 0.25) accelerate = true;
+      if (pad.buttons[b.brake]?.pressed || (pad.buttons[6]?.value ?? 0) > 0.25) brake = true;
       const axX = pad.axes[0] ?? 0;
       const absX = Math.abs(axX);
       if (absX > this.deadzone) {
@@ -536,21 +627,26 @@ export class InputManager {
         pitchInput = this.invertGliderPitch ? -padPitch : padPitch;
       }
 
-      const padDrift = Boolean(pad.buttons[5]?.pressed);
+      const padDrift = Boolean(pad.buttons[b.drift]?.pressed);
       if (padDrift && !this.lastGamepadDrift) driftPressed = true;
       if (padDrift) drift = true;
       this.lastGamepadDrift = padDrift;
 
-      const padUlt = Boolean(pad.buttons[3]?.pressed);
+      const padUlt = Boolean(pad.buttons[b.ultimate]?.pressed);
       if (padUlt && !this.lastGamepadUlt) ultimatePressed = true;
       this.lastGamepadUlt = padUlt;
 
-      const padSwap = Boolean(pad.buttons[2]?.pressed);
+      const padSwap = Boolean(pad.buttons[b.swapSeat]?.pressed);
       if (padSwap && !this.lastGamepadSwap) swapSeatPressed = true;
       this.lastGamepadSwap = padSwap;
 
-      if (pad.buttons[8]?.pressed || pad.buttons[10]?.pressed) rearView = true;
-      const itemBtn = Boolean(pad.buttons[4]?.pressed);
+      const padHorn = Boolean(pad.buttons[b.horn]?.pressed);
+      if (padHorn && !this.lastGamepadHorn) hornPressed = true;
+      this.lastGamepadHorn = padHorn;
+
+      if (pad.buttons[b.rearLook]?.pressed) rearView = true;
+
+      const itemBtn = Boolean(pad.buttons[b.item]?.pressed);
       if (itemBtn) useItemHeld = true;
       if (itemBtn && !this.lastGamepadItem) useItemPressed = true;
       if (!itemBtn && this.lastGamepadItem) useItemReleased = true;
@@ -568,7 +664,84 @@ export class InputManager {
       useItemReleased,
       ultimatePressed,
       swapSeatPressed,
+      hornPressed,
       pitchInput,
+      rearView,
+    };
+  }
+
+  /** Polls Player 2 for Local 2-Player Split-Screen (Gamepad #2, or Gamepad #1 if only 1 pad connected, + IJKL/Arrows keyboard!). */
+  public pollPlayer2(): ControlInput {
+    let accelerate = this.keys.has('KeyI') || this.keys.has('ArrowUp');
+    let brake = this.keys.has('KeyK') || this.keys.has('ArrowDown');
+    let steer = 0;
+    if (this.keys.has('KeyJ') || this.keys.has('ArrowLeft')) steer += 1;
+    if (this.keys.has('KeyL') || this.keys.has('ArrowRight')) steer -= 1;
+
+    let drift = this.keys.has('Slash') || this.keys.has('ShiftRight');
+    let driftPressed = this.p2DriftQueued;
+    this.p2DriftQueued = false;
+
+    let useItemPressed = this.p2ItemQueued;
+    let useItemHeld = this.keys.has('KeyU');
+    let useItemReleased = false;
+    let ultimatePressed = this.p2UltQueued;
+    let hornPressed = this.p2HornQueued;
+    let rearView = this.keys.has('KeyM');
+    this.p2ItemQueued = false;
+    this.p2UltQueued = false;
+    this.p2HornQueued = false;
+
+    const padCount = this.getConnectedGamepadCount();
+    const pad = padCount >= 2 ? this.getGamepadAtSlot(1) : padCount === 1 ? this.getGamepadAtSlot(0) : null;
+    if (pad) {
+      const b = this.bindings;
+      if (pad.buttons[b.accelerate]?.pressed || (pad.buttons[7]?.value ?? 0) > 0.25) accelerate = true;
+      if (pad.buttons[b.brake]?.pressed || (pad.buttons[6]?.value ?? 0) > 0.25) brake = true;
+      const axX = pad.axes[0] ?? 0;
+      const absX = Math.abs(axX);
+      if (absX > this.deadzone) {
+        const rescaled = (absX - this.deadzone) / (1 - this.deadzone);
+        steer = -Math.sign(axX) * Math.min(1, rescaled);
+      }
+      if (pad.buttons[14]?.pressed) steer = 1;
+      if (pad.buttons[15]?.pressed) steer = -1;
+
+      const padDrift = Boolean(pad.buttons[b.drift]?.pressed);
+      if (padDrift && !this.p2LastDrift) driftPressed = true;
+      if (padDrift) drift = true;
+      this.p2LastDrift = padDrift;
+
+      const padUlt = Boolean(pad.buttons[b.ultimate]?.pressed);
+      if (padUlt && !this.p2LastUlt) ultimatePressed = true;
+      this.p2LastUlt = padUlt;
+
+      const padHorn = Boolean(pad.buttons[b.horn]?.pressed);
+      if (padHorn && !this.p2LastHorn) hornPressed = true;
+      this.p2LastHorn = padHorn;
+
+      if (pad.buttons[b.rearLook]?.pressed) rearView = true;
+
+      const itemBtn = Boolean(pad.buttons[b.item]?.pressed);
+      if (itemBtn) useItemHeld = true;
+      if (itemBtn && !this.p2LastItem) useItemPressed = true;
+      if (!itemBtn && this.p2LastItem) useItemReleased = true;
+      this.p2LastItem = itemBtn;
+    }
+
+    return {
+      accelerate,
+      brake,
+      steer,
+      drift,
+      driftPressed,
+      useItemPressed,
+      useItemHeld,
+      useItemReleased,
+      ultimatePressed,
+      swapSeatPressed: false,
+      hornPressed,
+      pitchInput: brake ? 1 : 0,
       rearView,
     };
   }

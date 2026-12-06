@@ -105,19 +105,23 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
   const skyTop =
     theme === 'bowsers_castle' ? '#1e0506' :
     theme === 'rainbow_road' ? '#050724' :
-    theme === 'koopa_beach' ? '#0284c7' :
+    theme === 'koopa_beach' || theme === 'pickleball_club' ? '#0284c7' :
+    theme === 'dmv_driftway' ? '#475569' :
     theme === 'mega_mart' ? '#2563eb' :
     theme === 'hoa_cul_de_sac' ? '#2482e0' : '#1565d8';
   const horizon =
     theme === 'bowsers_castle' ? '#f97316' :
     theme === 'rainbow_road' ? '#c084fc' :
-    theme === 'koopa_beach' ? '#bae6fd' :
+    theme === 'koopa_beach' || theme === 'pickleball_club' ? '#bae6fd' :
+    theme === 'dmv_driftway' ? '#cbd5e1' :
     theme === 'mega_mart' ? '#f1f5f9' :
     theme === 'hoa_cul_de_sac' ? '#e8f6ff' : '#d8f0ff';
   const ground =
     theme === 'bowsers_castle' ? '#7c2d12' :
     theme === 'rainbow_road' ? '#1e1b4b' :
     theme === 'koopa_beach' ? '#0891b2' :
+    theme === 'pickleball_club' ? '#15803d' :
+    theme === 'dmv_driftway' ? '#334155' :
     theme === 'mega_mart' ? '#475569' :
     theme === 'hoa_cul_de_sac' ? '#2e6b2a' : '#1e293b';
 
@@ -173,16 +177,18 @@ export function createEnvCubeTexture(theme: TrackTheme): THREE.CubeTexture {
 
 /**
  * AAA Custom GLSL Atmospheric Sky Dome:
- * - Mario Circuit / Koopa Beach / HOA Cul-de-Sac: Vivid Rayleigh/Mie gradient, radiant sun + warm lens halo,
- *   multi-layer cirrus wisps & directionally sun-lit volumetric cumulus clouds!
- * - Bowser's Castle: Swirling molten-lit volcanic ash clouds + periodic volcanic sky lightning!
- * - Rainbow Road: Deep space Milky Way + flowing iridescent Aurora Borealis nebulae + pinpoint twinkling stars!
+ * Supports course themes plus dynamic Weather/Time-of-Day overrides (Sunset, Midnight Neon, Rainstorm).
  */
-export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMaterial {
-  const mode =
-    theme === 'mario_circuit' || theme === 'hoa_cul_de_sac' || theme === 'mega_mart' ? 0 :
-    theme === 'koopa_beach' ? 1 :
+export function createAtmosphericSkyMaterial(
+  theme: TrackTheme,
+  weather: 'clear' | 'sunset' | 'night' | 'rain' = 'clear',
+): THREE.ShaderMaterial {
+  let mode =
+    theme === 'mario_circuit' || theme === 'hoa_cul_de_sac' || theme === 'mega_mart' || theme === 'dmv_driftway' ? 0 :
+    theme === 'koopa_beach' || theme === 'pickleball_club' ? 1 :
     theme === 'bowsers_castle' ? 2 : 3;
+  if (weather === 'night') mode = 3;
+  else if (weather === 'sunset' && theme !== 'rainbow_road') mode = 2;
 
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -191,7 +197,13 @@ export function createAtmosphericSkyMaterial(theme: TrackTheme): THREE.ShaderMat
     uniforms: {
       uTime: { value: 0 },
       uMode: { value: mode },
-      uSunDir: { value: new THREE.Vector3(0.48, 0.36, -0.80).normalize() },
+      uSunDir: {
+        value: new THREE.Vector3(
+          weather === 'sunset' ? 0.82 : 0.48,
+          weather === 'sunset' ? 0.14 : 0.36,
+          -0.80,
+        ).normalize(),
+      },
       uNoiseTex: { value: getSharedNoiseTexture() },
     },
     vertexShader: `
@@ -585,9 +597,12 @@ export function createMoltenLavaMaterial(): THREE.ShaderMaterial {
  * onto steep hills, adds wet shoreline sheen on beaches, and drifts soft cloud shadows across the valley!
  */
 export function createTerrainShaderMaterial(
-  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart',
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart' | 'pickleball_club' | 'dmv_driftway',
 ): THREE.ShaderMaterial {
-  const mode = theme === 'koopa_beach' ? 1.0 : theme === 'hoa_cul_de_sac' ? 2.0 : theme === 'mega_mart' ? 3.0 : 0.0;
+  const mode =
+    theme === 'koopa_beach' ? 1.0 :
+    theme === 'hoa_cul_de_sac' || theme === 'pickleball_club' ? 2.0 :
+    theme === 'mega_mart' || theme === 'dmv_driftway' ? 3.0 : 0.0;
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },

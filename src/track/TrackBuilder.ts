@@ -17,7 +17,10 @@ import { buildBowsersCastleScenery } from './themes/bowsersCastle';
 import { buildRainbowRoadScenery } from './themes/rainbowRoad';
 import { buildHoaCulDeSacScenery } from './themes/hoaCulDeSac';
 import { buildMegaMartScenery } from './themes/megaMart';
+import { buildPickleballClubScenery } from './themes/pickleballClub';
+import { buildDmvDriftwayScenery } from './themes/dmvDriftway';
 import { TrackMutationController } from './MutationSystem';
+import { RaceWeather } from '../core/Settings';
 
 export interface BoostPadInstance {
   t: number;
@@ -374,6 +377,46 @@ function createRoadTexture(config: TrackConfig): THREE.CanvasTexture {
     for (let y = 40; y < 1024; y += 256) {
       ctx.fillRect(496, y, 32, 128);
     }
+  } else if (config.id === 'pickleball_club') {
+    // Crisp turquoise country-club pickleball court surface with white kitchen lines!
+    ctx.fillStyle = '#0e7490';
+    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(0, 0, 88, 1024);
+    ctx.fillRect(936, 0, 88, 1024);
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    }
+    // Crisp white pickleball court sidelines & kitchen boundary lines
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(88, 0, 18, 1024);
+    ctx.fillRect(918, 0, 18, 1024);
+    for (let y = 0; y < 1024; y += 512) {
+      ctx.fillRect(88, y, 848, 16);
+    }
+    ctx.fillStyle = '#fde047';
+    for (let y = 32; y < 1024; y += 192) {
+      ctx.fillRect(500, y, 24, 96);
+    }
+  } else if (config.id === 'dmv_driftway') {
+    // Crisp DMV road-test asphalt with bold yellow test-lane markings & white crosswalk stripes!
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 3400; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.10)';
+      ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 3, 3);
+    }
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(34, 0, 20, 1024);
+    ctx.fillRect(970, 0, 20, 1024);
+    ctx.fillRect(496, 0, 12, 1024);
+    ctx.fillRect(516, 0, 12, 1024);
+    // Periodic white parallel-park / crosswalk hash bars
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
+    for (let x = 110; x < 910; x += 96) {
+      ctx.fillRect(x, 480, 52, 64);
+    }
   } else {
     // Realistic Mario Kart 8 weathered racing tarmac with aggregate grain, rubber grooves & edge AO!
     ctx.fillStyle = '#3d4550';
@@ -678,7 +721,7 @@ function createStartGridBoxTexture(): THREE.CanvasTexture {
 
 function buildUndulatingTerrain(
   spline: TrackSpline,
-  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart',
+  theme: 'mario_circuit' | 'koopa_beach' | 'hoa_cul_de_sac' | 'mega_mart' | 'pickleball_club' | 'dmv_driftway',
   disposables: { dispose: () => void }[],
 ): THREE.Mesh {
   const size = theme === 'koopa_beach' ? 680 : 1280;
@@ -718,7 +761,6 @@ function buildUndulatingTerrain(
     const hillBlend = THREE.MathUtils.smoothstep(dist, roadClearance, roadClearance + 108);
 
     if (theme === 'mario_circuit') {
-      // Multi-octave rolling Mario countryside hills + dramatic outer mountain ridge!
       const hWave =
         Math.sin(wx * 0.011 + 0.5) * Math.cos(wz * 0.012 - 0.3) * 26 +
         Math.sin(wx * 0.025 - wz * 0.019) * 12 +
@@ -727,8 +769,7 @@ function buildUndulatingTerrain(
       const rimRidge = THREE.MathUtils.smoothstep(distFromCenter, 260, 540) * 66;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.4, Math.max(0.5, hWave + 18 + rimRidge), hillBlend);
       pos.setY(i, finalY);
-    } else if (theme === 'hoa_cul_de_sac') {
-      // Suburban neighborhood: flat manicured front lawns near houses, gently rolling distant green foothills!
+    } else if (theme === 'hoa_cul_de_sac' || theme === 'pickleball_club') {
       const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
       const yardBlend = THREE.MathUtils.smoothstep(dist, roadClearance + 36, roadClearance + 185);
       const gentleRoll =
@@ -737,8 +778,7 @@ function buildUndulatingTerrain(
       const outerFoothill = THREE.MathUtils.smoothstep(distFromCenter, 290, 540) * 42;
       const finalY = THREE.MathUtils.lerp(nearestY - 0.35, Math.max(0.2, gentleRoll + 6 + outerFoothill), yardBlend);
       pos.setY(i, finalY);
-    } else if (theme === 'mega_mart') {
-      // Mega-Mart Sunday Rush: flat commercial parking lot & warehouse concrete pad + gentle rolling distant hills
+    } else if (theme === 'mega_mart' || theme === 'dmv_driftway') {
       const distFromCenter = Math.hypot(wx - centerX, wz - centerZ);
       const roll =
         Math.sin(wx * 0.01 + 0.5) * Math.cos(wz * 0.011 - 0.3) * 6.5 +
@@ -746,7 +786,6 @@ function buildUndulatingTerrain(
       const berm = THREE.MathUtils.smoothstep(distFromCenter, 340, 580) * (14 + roll);
       pos.setY(i, Math.min(nearestY - 0.35, -0.25) + Math.max(0, berm));
     } else {
-      // Koopa Beach: warm sandy shoreline sloping smoothly right down into the turquoise ocean!
       const distFromIsland = Math.hypot(wx - centerX, wz - centerZ);
       const duneWave =
         Math.sin(wx * 0.022) * Math.cos(wz * 0.02) * 3.2 +
@@ -986,24 +1025,38 @@ export function buildTrackScene(
   spline: TrackSpline,
   scene: THREE.Scene,
   envMap?: THREE.CubeTexture,
+  weather: RaceWeather = 'clear',
 ): BuiltTrack {
   const config = spline.config;
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
   const shaderMaterials: THREE.ShaderMaterial[] = [];
 
-  // 1. Custom GLSL Atmospheric Rayleigh/Mie Sky Dome with Volumetric Clouds & Sun!
-  const skyMat = createAtmosphericSkyMaterial(config.id);
+  // 1. Custom GLSL Atmospheric Rayleigh/Mie Sky Dome with Weather & Time-of-Day overrides!
+  const skyMat = createAtmosphericSkyMaterial(config.id, weather);
   const skyGeo = new THREE.SphereGeometry(1100, 32, 20);
   disposables.push(skyGeo, skyMat);
   shaderMaterials.push(skyMat);
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
-  scene.fog = new THREE.Fog(config.fogColor, config.fogNear, config.fogFar);
+  const fogColor =
+    weather === 'night' ? 0x0b1026 :
+    weather === 'sunset' ? 0xea7a42 :
+    weather === 'rain' ? 0x64748b :
+    config.fogColor;
+  const fogNear = weather === 'rain' ? 120 : weather === 'night' ? 160 : config.fogNear;
+  const fogFar = weather === 'rain' ? 560 : weather === 'night' ? 680 : config.fogFar;
+  scene.fog = new THREE.Fog(fogColor, fogNear, fogFar);
 
   // 2. Real Sculpted 3D Undulating Terrain & GLSL Water / Lava!
   let oceanOrLavaMesh: THREE.Mesh | null = null;
-  if (config.id === 'mario_circuit' || config.id === 'hoa_cul_de_sac' || config.id === 'mega_mart') {
+  if (
+    config.id === 'mario_circuit' ||
+    config.id === 'hoa_cul_de_sac' ||
+    config.id === 'mega_mart' ||
+    config.id === 'pickleball_club' ||
+    config.id === 'dmv_driftway'
+  ) {
     const terrain = buildUndulatingTerrain(spline, config.id, disposables);
     if (terrain.userData.shaderMat) shaderMaterials.push(terrain.userData.shaderMat);
     group.add(terrain);
@@ -1081,8 +1134,8 @@ export function buildTrackScene(
   } else {
     roadMat = new THREE.MeshStandardMaterial({
       map: roadTex,
-      roughness: config.id === 'koopa_beach' ? 0.68 : 0.72,
-      metalness: config.id === 'koopa_beach' ? 0.06 : 0.12,
+      roughness: weather === 'rain' ? 0.24 : config.id === 'koopa_beach' ? 0.68 : 0.72,
+      metalness: weather === 'rain' ? 0.28 : config.id === 'koopa_beach' ? 0.06 : 0.12,
     });
   }
   disposables.push(roadGeo, roadMat);
@@ -2226,5 +2279,174 @@ function buildTrackScenery(
     case 'mega_mart':
       buildMegaMartScenery(ctx);
       break;
+    case 'pickleball_club':
+      buildPickleballClubScenery(ctx);
+      break;
+    case 'dmv_driftway':
+      buildDmvDriftwayScenery(ctx);
+      break;
   }
 }
+
+// ==================== BALLOON BATTLE ARENA BUILDER ====================
+
+export interface BattleArenaObstacle {
+  position: THREE.Vector3;
+  radius: number;
+}
+
+export interface BuiltBattleArena {
+  radius: number;
+  obstacles: BattleArenaObstacle[];
+  itemSpawns: THREE.Vector3[];
+  updateVisuals: (time: number, dt: number) => void;
+  dispose: () => void;
+}
+
+/**
+ * Builds a compact 72m-radius Suburban Cul-de-Sac / Country Club Battle Arena
+ * for 8-driver Balloon Pop Mayhem (zero extra draw calls via merged/instanced props!).
+ */
+export function buildBattleArena(
+  scene: THREE.Scene,
+  envMap?: THREE.CubeTexture,
+  weather: RaceWeather = 'clear',
+): BuiltBattleArena {
+  const RADIUS = 72;
+  const group = new THREE.Group();
+  const disposables: { dispose: () => void }[] = [];
+
+  const skyMat = createAtmosphericSkyMaterial('hoa_cul_de_sac', weather);
+  const skyGeo = new THREE.SphereGeometry(950, 28, 18);
+  disposables.push(skyGeo, skyMat);
+  group.add(new THREE.Mesh(skyGeo, skyMat));
+
+  scene.fog = new THREE.Fog(
+    weather === 'night' ? 0x0b1026 : weather === 'sunset' ? 0xea7a42 : weather === 'rain' ? 0x64748b : 0xd8f0ff,
+    180,
+    720,
+  );
+
+  // Outer lawn apron
+  const lawnGeo = new THREE.CircleGeometry(280, 48);
+  lawnGeo.rotateX(-Math.PI / 2);
+  const lawnMat = new THREE.MeshStandardMaterial({ color: 0x2f8f3c, roughness: 0.85 });
+  const lawn = new THREE.Mesh(lawnGeo, lawnMat);
+  lawn.position.y = -0.22;
+  lawn.receiveShadow = true;
+  disposables.push(lawnGeo, lawnMat);
+  group.add(lawn);
+
+  // Arena tarmac court with crisp painted concentric rings & checkered bullseye!
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 0, 512, 512);
+  const rad = ctx.createRadialGradient(256, 256, 20, 256, 256, 256);
+  rad.addColorStop(0, '#0e7490');
+  rad.addColorStop(0.28, '#0e7490');
+  rad.addColorStop(0.30, '#facc15');
+  rad.addColorStop(0.32, '#334155');
+  rad.addColorStop(0.84, '#334155');
+  rad.addColorStop(0.88, '#ef4444');
+  rad.addColorStop(0.92, '#ffffff');
+  rad.addColorStop(1, '#ef4444');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, 512, 512);
+  // Spokes
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(256, 256);
+    ctx.lineTo(256 + Math.cos(a) * 245, 256 + Math.sin(a) * 245);
+    ctx.stroke();
+  }
+  const floorTex = new THREE.CanvasTexture(c);
+  floorTex.colorSpace = THREE.SRGBColorSpace;
+  const floorGeo = new THREE.CircleGeometry(RADIUS, 56);
+  floorGeo.rotateX(-Math.PI / 2);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: floorTex,
+    roughness: weather === 'rain' ? 0.26 : 0.62,
+    metalness: weather === 'rain' ? 0.25 : 0.08,
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.receiveShadow = true;
+  disposables.push(floorTex, floorGeo, floorMat);
+  group.add(floor);
+
+  // Bouncy red/white perimeter wall ring
+  const wallGeo = new THREE.CylinderGeometry(RADIUS + 0.8, RADIUS + 0.8, 3.8, 48, 1, true);
+  const wallTex = createCurbTexture('#ef4444', '#ffffff');
+  wallTex.repeat.set(36, 1);
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.45, side: THREE.DoubleSide });
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.y = 1.9;
+  disposables.push(wallGeo, wallTex, wallMat);
+  group.add(wall);
+
+  // Center raised HOA Fountain + 4 tactical cover pillars around the arena
+  const obstacles: BattleArenaObstacle[] = [];
+  const centerBaseGeo = new THREE.CylinderGeometry(7.2, 8.2, 2.2, 20);
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+  const waterMat = new THREE.MeshPhongMaterial({ color: 0x38bdf8, specular: 0xffffff, shininess: 140, envMap: envMap ?? null });
+  const centerBase = new THREE.Mesh(centerBaseGeo, stoneMat);
+  centerBase.position.y = 1.1;
+  const centerWater = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 6.2, 0.3, 20), waterMat);
+  centerWater.position.y = 2.25;
+  const fountainTop = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 4.2, 14), stoneMat);
+  fountainTop.position.y = 3.8;
+  const fountainCrown = new THREE.Mesh(new THREE.SphereGeometry(2.0, 12, 8), waterMat);
+  fountainCrown.position.y = 6.2;
+  group.add(centerBase, centerWater, fountainTop, fountainCrown);
+  disposables.push(centerBaseGeo, stoneMat, waterMat, centerWater.geometry, fountainTop.geometry, fountainCrown.geometry);
+  obstacles.push({ position: new THREE.Vector3(0, 0, 0), radius: 8.4 });
+
+  const pillarColors = [0xf43f5e, 0x06b6d4, 0x22c55e, 0xf59e0b];
+  const pillarGeo = new THREE.CylinderGeometry(3.8, 4.4, 5.4, 14);
+  const capGeo = new THREE.ConeGeometry(5.6, 2.8, 8);
+  disposables.push(pillarGeo, capGeo);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const px = Math.cos(a) * 34;
+    const pz = Math.sin(a) * 34;
+    const pMat = new THREE.MeshStandardMaterial({ color: pillarColors[i], roughness: 0.4 });
+    disposables.push(pMat);
+    const p = new THREE.Mesh(pillarGeo, pMat);
+    p.position.set(px, 2.7, pz);
+    const cap = new THREE.Mesh(capGeo, stoneMat);
+    cap.position.set(px, 6.6, pz);
+    group.add(p, cap);
+    obstacles.push({ position: new THREE.Vector3(px, 0, pz), radius: 4.6 });
+  }
+
+  // 8 respawning battle item box coordinates (4 inner ring + 4 outer ring)
+  const itemSpawns: THREE.Vector3[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    itemSpawns.push(new THREE.Vector3(Math.cos(a) * 20, 1.35, Math.sin(a) * 20));
+    itemSpawns.push(new THREE.Vector3(Math.cos(a + Math.PI / 4) * 52, 1.35, Math.sin(a + Math.PI / 4) * 52));
+  }
+
+  scene.add(group);
+  return {
+    radius: RADIUS,
+    obstacles,
+    itemSpawns,
+    updateVisuals: (time: number) => {
+      skyMat.uniforms.uTime.value = time;
+      fountainCrown.position.y = 6.1 + Math.sin(time * 4.5) * 0.35;
+      fountainCrown.rotation.y = time * 1.4;
+    },
+    dispose: () => {
+      scene.remove(group);
+      disposeObjectTree(group);
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+

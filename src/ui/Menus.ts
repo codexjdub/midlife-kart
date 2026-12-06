@@ -1,14 +1,49 @@
 import { RACERS, RacerConfig, EngineClass } from '../data/racers';
 import { CUPS, CupId, TRACKS, TrackConfig, getCupById } from '../data/tracks';
+import {
+  CHASSIS_PARTS,
+  TIRE_PARTS,
+  GLIDER_PARTS,
+  PAINT_FINISHES,
+  GarageLoadout,
+  loadGarageLoadout,
+  saveGarageLoadout,
+  getCombinedStats,
+} from '../data/garage';
 import { APP_VERSION, APP_BUILD_LABEL } from '../data/version';
 import { RaceResultEntry } from '../core/GameEngine';
-import { ControllerGlyphStyle, GameSettings, GraphicsQuality, loadSettings, saveSettings } from '../core/Settings';
-import { GamepadLiveState, getGlyphLabels, ResolvedGlyphStyle } from '../core/InputManager';
+import {
+  BindableAction,
+  ControllerGlyphStyle,
+  DEFAULT_CONTROLLER_BINDINGS,
+  GameSettings,
+  GraphicsQuality,
+  RaceWeather,
+  RubberBandMode,
+  loadSettings,
+  saveSettings,
+} from '../core/Settings';
+import {
+  GamepadLiveState,
+  getButtonIndexLabel,
+  getGlyphLabels,
+  ResolvedGlyphStyle,
+} from '../core/InputManager';
+import {
+  ACHIEVEMENTS,
+  AchievementDef,
+  TrophyRank,
+  getTotalTrophyCount,
+  isCarbonPaintUnlocked,
+  isGoldPaintUnlocked,
+  loadProgression,
+} from '../core/Progression';
+import { decodeGhostCode, encodeGhostCode, loadGhost, saveGhostDirect } from '../core/GhostRecorder';
 import { getUltimateMeta } from '../entities/UltimateSystem';
 import { PolaroidPhotoData } from '../effects/PhotoFinish';
 import { formatTime, ordinalSuffix } from './HUD';
 
-export type GameMode = 'grand_prix' | 'vs_race' | 'chaos_cup' | 'time_trial';
+export type GameMode = 'grand_prix' | 'vs_race' | 'chaos_cup' | 'time_trial' | 'battle' | 'split_screen';
 
 export interface SavedRecords {
   bestLaps: Record<string, number>;
@@ -47,7 +82,16 @@ export interface MenuCallbacks {
     racer: RacerConfig,
     track: TrackConfig,
     cc: EngineClass,
-    opts?: { coPilot?: RacerConfig | null; cupId?: CupId },
+    opts?: {
+      coPilot?: RacerConfig | null;
+      cupId?: CupId;
+      loadout?: GarageLoadout;
+      weather?: RaceWeather;
+      mirrorMode?: boolean;
+      splitScreen?: boolean;
+      player2Racer?: RacerConfig | null;
+      battleMode?: boolean;
+    },
   ) => void;
   onNextGrandPrixRace: () => void;
   onRestartCurrentRace: () => void;
@@ -56,8 +100,9 @@ export interface MenuCallbacks {
   onIsMuted?: () => boolean;
   onUiClick?: () => void;
   onUiConfirm?: () => void;
-  onPreviewRacer?: (racer: RacerConfig, playCheer: boolean) => void;
-  onAttachSpotlight?: (canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle: boolean) => void;
+  onPreviewRacer?: (racer: RacerConfig, playCheer: boolean, loadout?: GarageLoadout) => void;
+  onAttachSpotlight?: (canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle: boolean, loadout?: GarageLoadout) => void;
+  onChangeLoadout?: (loadout: GarageLoadout, racer: RacerConfig) => void;
   onDetachSpotlight?: () => void;
   onSetSpotlightDragging?: (dragging: boolean) => void;
   onSpinPreview?: (deltaYaw: number) => void;
@@ -67,7 +112,10 @@ export interface MenuCallbacks {
   onUpdateSettings?: (settings: GameSettings) => void;
   onGetGamepadInfo?: () => { connected: boolean; name: string; detectedStyle: ResolvedGlyphStyle };
   onPollGamepadLive?: () => GamepadLiveState;
+  onPollFirstPressedButton?: () => number | null;
   onTestRumble?: () => boolean;
+  onWatchReplay?: () => void;
+  onHasReplayData?: () => boolean;
 }
 
 const TRACK_EMBLEMS: Record<string, string> = {
@@ -77,7 +125,20 @@ const TRACK_EMBLEMS: Record<string, string> = {
   rainbow_road: '🌈',
   hoa_cul_de_sac: '🏡',
   mega_mart: '🛒',
+  pickleball_club: '🏓',
+  dmv_driftway: '🪪',
 };
+
+const REMAP_ROWS: { action: BindableAction; label: string }[] = [
+  { action: 'accelerate', label: 'Accelerate' },
+  { action: 'brake', label: 'Brake / Reverse' },
+  { action: 'drift', label: 'Drift / Trick' },
+  { action: 'item', label: 'Use / Hold Item' },
+  { action: 'ultimate', label: 'Ultimate' },
+  { action: 'swapSeat', label: 'Tandem Swap' },
+  { action: 'horn', label: 'Midlife Horn' },
+  { action: 'rearLook', label: 'Rear View' },
+];
 
 export class Menus {
   private readonly root: HTMLElement;
@@ -90,9 +151,15 @@ export class Menus {
   private selectedCC: EngineClass = 100;
   private selectedCupId: CupId = 'all_cup';
   private selectedRacer: RacerConfig = RACERS[0];
-  private tandemEnabled = false;
   private selectedCoPilot: RacerConfig = RACERS[1];
+  private selectedPlayer2: RacerConfig = RACERS[1];
+  private tandemEnabled = false;
+  private battleSplitEnabled = false;
   private selectedTrack: TrackConfig = TRACKS[0];
+  private selectedWeather: RaceWeather = 'clear';
+  private mirrorEnabled = false;
+  private loadout: GarageLoadout = loadGarageLoadout();
+  private ghostToastMsg = '';
 
   constructor(container: HTMLElement, callbacks: MenuCallbacks) {
     this.callbacks = callbacks;
@@ -131,13 +198,107 @@ export class Menus {
     if (muteBtn) muteBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
   }
 
+  public openTrophyCaseModal() {
+    this.callbacks.onUiClick?.();
+    this.settingsCleanup?.();
+    this.settingsCleanup = null;
+    this.settingsControllerTabActive = false;
+    const prog = loadProgression();
+    const totalTrophies = getTotalTrophyCount(prog);
+    const carbonUnlocked = isCarbonPaintUnlocked(prog);
+    const goldUnlocked = isGoldPaintUnlocked(prog);
+    const medalIcon = (t?: TrophyRank) => (t === 'gold' ? '🏆' : t === 'silver' ? '🥈' : t === 'bronze' ? '🥉' : '·');
+
+    this.settingsLayer.classList.remove('hidden');
+    this.settingsLayer.innerHTML = `
+      <div class="settings-card settings-card-wide trophy-modal-card" role="dialog" aria-label="Midlife Trophy Case">
+        <div class="settings-header">
+          <h3>🏆 MIDLIFE TROPHY CASE</h3>
+          <button id="btn-trophy-close" class="btn-ghost" tabindex="-1">✕ Close</button>
+        </div>
+
+        <div class="trophy-summary-strip">
+          <div class="trophy-stat"><strong>${totalTrophies}</strong><span>Cup Trophies</span></div>
+          <div class="trophy-stat"><strong>${prog.achievements.length}/${ACHIEVEMENTS.length}</strong><span>Achievements</span></div>
+          <div class="trophy-stat"><strong>${prog.racesCompleted}</strong><span>Races Logged</span></div>
+          <div class="trophy-stat"><strong>${prog.battleWins}</strong><span>Battle Wins</span></div>
+        </div>
+
+        <div class="trophy-section-title">CUP CABINET</div>
+        <div class="trophy-cup-grid">
+          <div class="trophy-cup-head"><span>Cup</span><span>50cc</span><span>100cc</span><span>150cc</span><span>200cc</span></div>
+          ${CUPS.map(
+            (cup) => `
+            <div class="trophy-cup-row">
+              <span class="trophy-cup-name">${cup.icon} ${cup.name}</span>
+              ${([50, 100, 150, 200] as const)
+                .map((cc) => {
+                  const t = prog.cupTrophies[`${cup.id}:${cc}`];
+                  return `<span class="trophy-cell ${t ? `earned-${t}` : ''}">${medalIcon(t)}</span>`;
+                })
+                .join('')}
+            </div>`,
+          ).join('')}
+        </div>
+
+        <div class="trophy-section-title">GARAGE UNLOCKABLES</div>
+        <div class="unlockables-row">
+          <div class="unlock-chip ${carbonUnlocked ? 'unlocked' : ''}">
+            <span>🖤 Executive Carbon Paint</span>
+            <small>${carbonUnlocked ? 'UNLOCKED!' : 'Win 1 Cup or 2 Badges'}</small>
+          </div>
+          <div class="unlock-chip ${goldUnlocked ? 'unlocked' : ''}">
+            <span>🏆 24K Midlife Gold Paint</span>
+            <small>${goldUnlocked ? 'UNLOCKED!' : `${totalTrophies}/3 Cup Trophies`}</small>
+          </div>
+          <div class="unlock-chip unlocked">
+            <span>🪞 Mirror Mode Courses</span>
+            <small>READY IN COURSE SELECT!</small>
+          </div>
+        </div>
+
+        <div class="trophy-section-title">MIDLIFE ACHIEVEMENTS</div>
+        <div class="achievement-grid">
+          ${ACHIEVEMENTS.map((a) => {
+            const done = prog.achievements.includes(a.id);
+            return `
+              <div class="ach-card ${done ? 'unlocked' : ''}">
+                <span class="ach-icon">${done ? a.icon : '🔒'}</span>
+                <div class="ach-copy">
+                  <strong>${a.title}</strong>
+                  <small>${a.desc}</small>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="settings-footer">
+          <button id="btn-trophy-done" class="btn-primary full-w" tabindex="-1">Done</button>
+        </div>
+      </div>
+    `;
+
+    const close = () => {
+      this.callbacks.onUiClick?.();
+      this.closeSettingsModal();
+    };
+    this.settingsLayer.querySelector('#btn-trophy-close')!.addEventListener('click', close);
+    this.settingsLayer.querySelector('#btn-trophy-done')!.addEventListener('click', close);
+  }
+
   public openSettingsModal(initialTab: 'general' | 'controller' = 'general') {
     this.callbacks.onUiClick?.();
     this.settingsCleanup?.();
     this.settingsCleanup = null;
     const current = this.callbacks.onGetSettings?.() ?? loadSettings();
-    let draft: GameSettings = { ...current };
+    let draft: GameSettings = {
+      ...current,
+      controllerBindings: { ...current.controllerBindings },
+    };
     let activeTab: 'general' | 'controller' = initialTab;
+    let listeningAction: BindableAction | null = null;
+    let listeningCooldownMs = 0;
 
     const getPadInfo = () =>
       this.callbacks.onGetGamepadInfo?.() ?? { connected: false, name: '', detectedStyle: 'xbox' as ResolvedGlyphStyle };
@@ -164,6 +325,19 @@ export class Menus {
               .map(
                 (q) => `<button class="settings-pill ${draft.graphics === q ? 'active' : ''}" data-gfx="${q}" tabindex="-1">${
                   q === 'high' ? 'High (Shadows + HD)' : q === 'medium' ? 'Medium (Balanced)' : 'Low (Max FPS)'
+                }</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <label class="settings-label">🤖 AI Rubber-Banding</label>
+          <div class="settings-pills">
+            ${(['off', 'standard', 'spicy'] as RubberBandMode[])
+              .map(
+                (rb) => `<button class="settings-pill ${draft.rubberBanding === rb ? 'active' : ''}" data-rb="${rb}" tabindex="-1">${
+                  rb === 'off' ? 'Off (Pure Pace)' : rb === 'standard' ? 'Standard' : '🌶️ Spicy Rivals'
                 }</button>`,
               )
               .join('')}
@@ -261,15 +435,15 @@ export class Menus {
             <path class="ctrl-shell" d="M 96 42 L 284 42 C 322 42 346 66 350 106 L 354 142 C 356 160 342 172 324 170 C 308 168 296 154 282 138 C 272 128 258 124 242 124 L 138 124 C 122 124 108 128 98 138 C 84 154 72 168 56 170 C 38 172 24 160 26 142 L 30 106 C 34 66 58 42 96 42 Z" />
             <path class="ctrl-shell-accent" d="M 102 48 L 278 48 C 312 48 334 68 338 104 L 341 138 C 342 151 334 159 322 158 C 311 157 301 145 289 131 C 277 119 262 115 244 115 L 136 115 C 118 115 103 119 91 131 C 79 145 69 157 58 158 C 46 159 38 151 39 138 L 42 104 C 46 68 68 48 102 48 Z" />
 
-            <!-- Left Analog Stick (Steer + Glider Pitch + L3 Rear View) -->
-            <g class="ctrl-part" id="svg-lstick" data-part="lstick" data-action="steer" data-desc="Steer / Glider Pitch • Click ${g.rear} for Rear View">
+            <!-- Left Analog Stick (Steer + Glider Pitch + L3 Horn) -->
+            <g class="ctrl-part" id="svg-lstick" data-part="lstick" data-action="horn" data-desc="Steer / Glider Pitch • Click L3 for Midlife Horn">
               <circle class="ctrl-stick-well" cx="102" cy="80" r="22" />
               <circle class="ctrl-dz-ring" id="svg-dz-ring" cx="102" cy="80" r="${(22 * draft.controllerDeadzone).toFixed(1)}" />
               <circle class="ctrl-stick-knob" id="svg-lstick-knob" cx="102" cy="80" r="12" />
               <text class="ctrl-svg-tiny" id="svg-lstick-lbl" x="102" y="83">L</text>
             </g>
 
-            <!-- D-Pad (8BitDo Crisp Cross: Steer Left/Right + Glider Pitch Up/Down) -->
+            <!-- D-Pad -->
             <g class="ctrl-dpad">
               <rect class="ctrl-dpad-hub" x="139" y="109" width="12" height="12" rx="2" />
               <g class="ctrl-part" id="svg-dup" data-part="dup" data-action="steer" data-desc="Glider Pitch (D-Pad Up)">
@@ -286,13 +460,13 @@ export class Menus {
               </g>
             </g>
 
-            <!-- Center Controls (View/Share, Status LED, Start/Menu) -->
-            <g class="ctrl-part" id="svg-view" data-part="view" data-action="rear" data-desc="Rear-View Mirror (${g.view})">
+            <!-- Center Controls -->
+            <g class="ctrl-part" id="svg-view" data-part="view" data-action="rearView" data-desc="Rear-View Mirror (${g.view})">
               <rect class="ctrl-btn-shape" x="154" y="72" width="26" height="13" rx="6.5" />
               <text class="ctrl-svg-micro" x="167" y="81">${g.view}</text>
             </g>
             <circle class="ctrl-home-led ${padInfo.connected ? 'connected' : ''}" cx="190" cy="78.5" r="5" />
-            <g class="ctrl-part" id="svg-start" data-part="start" data-action="rear" data-desc="Pause / Resume (${g.pause})">
+            <g class="ctrl-part" id="svg-start" data-part="start" data-action="rearView" data-desc="Pause / Resume (${g.pause})">
               <rect class="ctrl-btn-shape" x="200" y="72" width="26" height="13" rx="6.5" />
               <text class="ctrl-svg-micro" x="213" y="81">${g.start}</text>
             </g>
@@ -304,12 +478,12 @@ export class Menus {
               <text class="ctrl-svg-tiny" id="svg-rstick-lbl" x="235" y="118">R</text>
             </g>
 
-            <!-- Face Buttons Diamond (Y / X / B / A or △ / □ / ○ / × or X / Y / A / B) -->
-            <g class="ctrl-part" id="svg-ftop" data-part="ftop" data-action="ult" data-desc="Midlife Crisis Ultimate (${g.faceTop})">
+            <!-- Face Buttons Diamond -->
+            <g class="ctrl-part" id="svg-ftop" data-part="ftop" data-action="ultimate" data-desc="Midlife Crisis Ultimate (${g.faceTop})">
               <circle class="ctrl-btn-shape ctrl-face-top" cx="278" cy="59" r="11.5" />
               <text class="ctrl-svg-face" x="278" y="63.5">${g.faceTop}</text>
             </g>
-            <g class="ctrl-part" id="svg-fleft" data-part="fleft" data-action="swap" data-desc="Tandem Seat Swap (${g.faceLeft})">
+            <g class="ctrl-part" id="svg-fleft" data-part="fleft" data-action="swapSeat" data-desc="Tandem Seat Swap (${g.faceLeft})">
               <circle class="ctrl-btn-shape ctrl-face-left" cx="257" cy="80" r="11.5" />
               <text class="ctrl-svg-face" x="257" y="84.5">${g.faceLeft}</text>
             </g>
@@ -324,7 +498,7 @@ export class Menus {
           </svg>
 
           <div class="ctrl-action-readout" id="ctrl-action-readout">
-            Press any button or move stick to test • Hover buttons to inspect
+            Press any button or move stick to test • Click any binding below to remap!
           </div>
         </div>
 
@@ -364,15 +538,23 @@ export class Menus {
           </label>
         </div>
 
-        <div class="controller-bindings-grid" aria-label="Controller Button Mapping">
-          <div class="ctrl-bind-row" data-bind="steer"><span>Steer / Pitch</span><kbd>Stick / D-Pad</kbd></div>
-          <div class="ctrl-bind-row" data-bind="gas"><span>Accelerate</span><kbd>${g.gas}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="brake"><span>Brake / Reverse</span><kbd>${g.brake}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="drift"><span>Drift / Trick</span><kbd>${g.drift}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="item"><span>Use / Hold Item</span><kbd>${g.item}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="ult"><span>Ultimate</span><kbd>${g.ult}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="swap"><span>Tandem Swap</span><kbd>${g.swap}</kbd></div>
-          <div class="ctrl-bind-row" data-bind="rear"><span>Rear / Pause</span><kbd>${g.rear} · ${g.pause}</kbd></div>
+        <div class="remap-header-row">
+          <span class="settings-label">🎛 Remappable Controller Buttons (Click to Rebind)</span>
+          <button id="btn-reset-binds" class="btn-ghost btn-xs" tabindex="-1">↺ Reset Defaults</button>
+        </div>
+
+        <div class="controller-bindings-grid" aria-label="Remappable Controller Button Mapping">
+          ${REMAP_ROWS.map((row) => {
+            const btnIdx = draft.controllerBindings[row.action];
+            const isListening = listeningAction === row.action;
+            const lbl = isListening ? 'PRESS BUTTON...' : getButtonIndexLabel(btnIdx, resolvedStyle);
+            return `
+              <button class="ctrl-bind-row ctrl-bind-btn ${isListening ? 'listening' : ''}" data-bind="${row.action}" data-remap="${row.action}" tabindex="-1">
+                <span>${row.label}</span>
+                <kbd>${lbl}</kbd>
+              </button>
+            `;
+          }).join('')}
         </div>
       `;
 
@@ -402,18 +584,20 @@ export class Menus {
 
       const applyDraft = () => {
         saveSettings(draft);
-        this.callbacks.onUpdateSettings?.({ ...draft });
+        this.callbacks.onUpdateSettings?.({ ...draft, controllerBindings: { ...draft.controllerBindings } });
       };
 
       this.settingsLayer.querySelector('#tab-settings-general')!.addEventListener('click', () => {
         if (activeTab === 'general') return;
         this.callbacks.onUiClick?.();
+        listeningAction = null;
         activeTab = 'general';
         render();
       });
       this.settingsLayer.querySelector('#tab-settings-controller')!.addEventListener('click', () => {
         if (activeTab === 'controller') return;
         this.callbacks.onUiClick?.();
+        listeningAction = null;
         activeTab = 'controller';
         render();
       });
@@ -424,6 +608,16 @@ export class Menus {
             (e.currentTarget as HTMLElement | null)?.blur();
             this.callbacks.onUiClick?.();
             draft = { ...draft, graphics: (btn as HTMLElement).dataset.gfx as GraphicsQuality };
+            applyDraft();
+            render();
+          });
+        });
+
+        this.settingsLayer.querySelectorAll('[data-rb]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            (e.currentTarget as HTMLElement | null)?.blur();
+            this.callbacks.onUiClick?.();
+            draft = { ...draft, rubberBanding: (btn as HTMLElement).dataset.rb as RubberBandMode };
             applyDraft();
             render();
           });
@@ -478,6 +672,24 @@ export class Menus {
           });
         });
 
+        this.settingsLayer.querySelectorAll<HTMLElement>('[data-remap]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.callbacks.onUiClick?.();
+            const act = btn.dataset.remap as BindableAction;
+            listeningAction = listeningAction === act ? null : act;
+            listeningCooldownMs = performance.now() + 180;
+            render();
+          });
+        });
+
+        this.settingsLayer.querySelector('#btn-reset-binds')!.addEventListener('click', () => {
+          this.callbacks.onUiClick?.();
+          listeningAction = null;
+          draft = { ...draft, controllerBindings: { ...DEFAULT_CONTROLLER_BINDINGS } };
+          applyDraft();
+          render();
+        });
+
         const dzRingEl = this.settingsLayer.querySelector('#svg-dz-ring') as SVGCircleElement | null;
         const dzSlider = this.settingsLayer.querySelector('#inp-deadzone') as HTMLInputElement;
         const dzLabel = this.settingsLayer.querySelector('#val-deadzone')!;
@@ -511,7 +723,6 @@ export class Menus {
           this.callbacks.onTestRumble?.();
         });
 
-        // Cache interactive SVG refs once for smooth 60 FPS live controller testing
         const readoutEl = this.settingsLayer.querySelector('#ctrl-action-readout') as HTMLElement;
         const partEls = {
           lt: this.settingsLayer.querySelector('#svg-lt'),
@@ -542,7 +753,6 @@ export class Menus {
           bindRows.set(row.dataset.bind!, row);
         });
 
-        // Mouse hover/click inspection on SVG buttons (so users can check bindings even before pressing!)
         let hoveredDesc: string | null = null;
         let hoveredAction: string | null = null;
         this.settingsLayer.querySelectorAll<SVGElement>('.ctrl-part').forEach((el) => {
@@ -574,12 +784,30 @@ export class Menus {
             }
           }
 
+          // Interactive button remap capture
+          if (listeningAction && now >= listeningCooldownMs) {
+            const pressedBtn = this.callbacks.onPollFirstPressedButton?.() ?? null;
+            if (pressedBtn !== null) {
+              draft = {
+                ...draft,
+                controllerBindings: {
+                  ...draft.controllerBindings,
+                  [listeningAction]: pressedBtn,
+                },
+              };
+              listeningAction = null;
+              this.callbacks.onUiConfirm?.();
+              applyDraft();
+              render();
+              return;
+            }
+          }
+
           const live = this.callbacks.onPollGamepadLive?.();
           const activeActions = new Set<string>();
           const callouts: string[] = [];
 
           if (live && live.connected) {
-            // Update movable analog sticks
             const lxOff = Math.max(-1, Math.min(1, live.lx)) * 10;
             const lyOff = Math.max(-1, Math.min(1, live.ly)) * 10;
             if (lKnobEl) {
@@ -601,7 +829,6 @@ export class Menus {
               rLblEl.setAttribute('y', (118 + ryOff).toFixed(1));
             }
 
-            // Analog trigger fill bars (0..66px)
             if (ltFillEl) ltFillEl.setAttribute('width', (Math.max(0, Math.min(1, live.lt)) * 66).toFixed(1));
             if (rtFillEl) rtFillEl.setAttribute('width', (Math.max(0, Math.min(1, live.rt)) * 66).toFixed(1));
 
@@ -627,49 +854,43 @@ export class Menus {
             partEls.fbot?.classList.toggle('active', live.faceBottom);
 
             if (live.faceBottom || live.rtPressed) {
-              activeActions.add('gas');
-              const src = live.rtPressed && !live.faceBottom ? `${g.rt} ${Math.round(live.rt * 100)}%` : g.faceBottom;
-              callouts.push(`ACCELERATE (${src})`);
+              activeActions.add('accelerate');
+              callouts.push(`ACCELERATE`);
             }
             if (live.faceRight || live.ltPressed) {
               activeActions.add('brake');
-              const src = live.ltPressed && !live.faceRight ? `${g.lt} ${Math.round(live.lt * 100)}%` : g.faceRight;
-              callouts.push(`BRAKE (${src})`);
+              callouts.push(`BRAKE`);
             }
             if (live.rb) {
               activeActions.add('drift');
-              callouts.push(`DRIFT / TRICK (${g.rb})`);
+              callouts.push(`DRIFT / TRICK`);
             }
             if (live.lb) {
               activeActions.add('item');
-              callouts.push(`USE / HOLD ITEM (${g.lb})`);
+              callouts.push(`USE ITEM`);
             }
             if (live.faceTop) {
-              activeActions.add('ult');
-              callouts.push(`ULTIMATE (${g.faceTop})`);
+              activeActions.add('ultimate');
+              callouts.push(`ULTIMATE`);
             }
             if (live.faceLeft) {
-              activeActions.add('swap');
-              callouts.push(`TANDEM SWAP (${g.faceLeft})`);
+              activeActions.add('swapSeat');
+              callouts.push(`TANDEM SWAP`);
             }
-            if (live.view || live.l3) {
-              activeActions.add('rear');
-              callouts.push(`REAR VIEW (${live.l3 ? g.rear : g.view})`);
+            if (live.l3) {
+              activeActions.add('horn');
+              callouts.push(`MIDLIFE HORN`);
+            }
+            if (live.view) {
+              activeActions.add('rearLook');
+              callouts.push(`REAR VIEW`);
             }
             if (live.start) {
-              activeActions.add('rear');
-              callouts.push(`PAUSE (${g.pause})`);
+              callouts.push(`PAUSE`);
             }
             if (steerActive || live.dLeft || live.dRight) {
-              activeActions.add('steer');
               const dir = live.dLeft || live.lx < 0 ? '◄ LEFT' : 'RIGHT ►';
-              const pct = live.dLeft || live.dRight ? 100 : Math.round(((Math.abs(live.lx) - live.deadzone) / (1 - live.deadzone)) * 100);
-              callouts.push(`STEER ${dir} ${pct}%`);
-            } else if (pitchActive || live.dUp || live.dDown) {
-              activeActions.add('steer');
-              const rawClimb = live.dDown || (!live.dUp && live.ly > 0);
-              const climb = live.invertGliderPitch ? !rawClimb : rawClimb;
-              callouts.push(`GLIDER ${climb ? '▲ CLIMB' : '▼ DIVE'}`);
+              callouts.push(`STEER ${dir}`);
             }
           }
 
@@ -681,14 +902,15 @@ export class Menus {
             row.classList.toggle('active', activeActions.has(key));
           });
 
-          const nextText =
-            callouts.length > 0
+          const nextText = listeningAction
+            ? `🎛 Press any controller button to bind [${listeningAction.toUpperCase()}]...`
+            : callouts.length > 0
               ? callouts.join('  •  ')
-              : hoveredDesc ?? 'Press any button or move stick to test • Hover buttons to inspect';
+              : hoveredDesc ?? 'Press any button or move stick to test • Click any binding below to remap!';
           if (nextText !== lastReadout) {
             lastReadout = nextText;
             readoutEl.textContent = nextText;
-            readoutEl.classList.toggle('has-input', callouts.length > 0 || Boolean(hoveredDesc));
+            readoutEl.classList.toggle('has-input', Boolean(listeningAction) || callouts.length > 0 || Boolean(hoveredDesc));
           }
 
           rafId = requestAnimationFrame(stepLiveTester);
@@ -743,6 +965,7 @@ export class Menus {
     this.callbacks.onSetResultsSidebarOpen?.(false);
     this.root.classList.remove('hidden', 'podium-mode', 'results-split-mode', 'results-watching');
     const records = loadRecords();
+    const prog = loadProgression();
     const isMuted = this.callbacks.onIsMuted?.() ?? false;
     const trophyBadge = (cc: EngineClass) => {
       const t = records.trophies[String(cc)];
@@ -756,11 +979,11 @@ export class Menus {
       <div class="screen title-screen">
         <div class="title-card mk-title-card">
           <div class="title-top-row">
-            <div class="checkered-ribbon">🔥 ${TRACKS.length} COURSES • TANDEM • GLIDERS • ULTIMATES</div>
+            <div class="checkered-ribbon">🔥 ${TRACKS.length} COURSES • GARAGE • BALLOON BATTLE • 2P SPLIT-SCREEN</div>
             <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
           </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
-          <p class="game-subtitle">AAA Overdrive Arcade Kart Racer • 8 Middle&#8209;Aged Legends • Live Lap&#8209;3 Mutations &amp; Chaos Cup!</p>
+          <p class="game-subtitle">Ultimate Arcade Kart Racer • 8 Legends • Custom 3D Garage • Dynamic Weather • Photo &amp; Replay!</p>
 
           <div class="cc-selector cc-4" role="group" aria-label="Engine Class">
             ${([50, 100, 150, 200] as const)
@@ -777,9 +1000,11 @@ export class Menus {
               .join('')}
           </div>
 
-          <div class="title-actions title-actions-4">
+          <div class="title-actions title-actions-6">
             <button id="btn-mode-gp" class="btn-primary btn-lg">🏆 Grand Prix</button>
             <button id="btn-mode-vs" class="btn-secondary btn-lg">🏁 VS Race</button>
+            <button id="btn-mode-battle" class="btn-battle btn-lg">🎈 Balloon Battle</button>
+            <button id="btn-mode-split" class="btn-split btn-lg">👥 2P Split-Screen</button>
             <button id="btn-mode-chaos" class="btn-chaos btn-lg">🎲 Chaos Cup</button>
             <button id="btn-mode-tt" class="btn-secondary btn-lg">⏱ Time Trials</button>
           </div>
@@ -789,9 +1014,9 @@ export class Menus {
           </div>
 
           <div class="title-footer">
-            <span><strong>WASD</strong> Drive • <strong>Space</strong> Drift/Trick • <strong>E</strong> Item • <strong>Q</strong> Ultimate • <strong>Tab</strong> Tandem Swap</span>
+            <span><strong>WASD</strong> Drive • <strong>Space</strong> Drift • <strong>E</strong> Item • <strong>Q</strong> Ult • <strong>H</strong> Horn • <strong>Esc</strong> Photo/Replay</span>
             <div class="title-footer-right">
-              <span class="version-meta">${APP_VERSION} • ${APP_BUILD_LABEL}</span>
+              <button id="btn-title-trophies" class="btn-ghost">🏆 Trophies (${prog.achievements.length}/${ACHIEVEMENTS.length})</button>
               <button id="btn-title-settings" class="btn-ghost">⚙ Settings</button>
               <button id="btn-title-mute" class="btn-ghost">${isMuted ? '🔇 Muted' : '🔊 Sound'}</button>
             </div>
@@ -820,6 +1045,20 @@ export class Menus {
       this.showCharacterSelect(false);
     });
 
+    this.root.querySelector('#btn-mode-battle')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
+      this.mode = 'battle';
+      this.tandemEnabled = false;
+      this.showCharacterSelect(false);
+    });
+
+    this.root.querySelector('#btn-mode-split')!.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
+      this.mode = 'split_screen';
+      this.tandemEnabled = false;
+      this.showCharacterSelect(false);
+    });
+
     this.root.querySelector('#btn-mode-chaos')!.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
       this.mode = 'chaos_cup';
@@ -831,6 +1070,10 @@ export class Menus {
       this.mode = 'time_trial';
       this.tandemEnabled = false;
       this.showCharacterSelect(false);
+    });
+
+    this.root.querySelector('#btn-title-trophies')!.addEventListener('click', () => {
+      this.openTrophyCaseModal();
     });
 
     this.root.querySelector('#btn-title-settings')!.addEventListener('click', () => {
@@ -851,29 +1094,60 @@ export class Menus {
     if (this.selectedCoPilot.id === r.id) {
       this.selectedCoPilot = RACERS.find((x) => x.id !== r.id) ?? RACERS[0];
     }
-    this.callbacks.onPreviewRacer?.(r, userChangedRacer);
+    if (this.selectedPlayer2.id === r.id) {
+      this.selectedPlayer2 = RACERS.find((x) => x.id !== r.id) ?? RACERS[1];
+    }
 
+    const prog = loadProgression();
+    const carbonUnlocked = isCarbonPaintUnlocked(prog);
+    const goldUnlocked = isGoldPaintUnlocked(prog);
+    // Ensure locked paint isn't accidentally selected
+    if (this.loadout.paint === 'carbon' && !carbonUnlocked) this.loadout.paint = 'racer';
+    if (this.loadout.paint === 'gold24k' && !goldUnlocked) this.loadout.paint = 'racer';
+
+    this.callbacks.onPreviewRacer?.(r, userChangedRacer, this.loadout);
+
+    const combined = getCombinedStats(r, this.loadout);
     const ult = getUltimateMeta(r.id);
     const activeCup = getCupById(this.selectedCupId);
-    const allowTandem = this.mode !== 'time_trial';
+    const isSplitMode = this.mode === 'split_screen' || (this.mode === 'battle' && this.battleSplitEnabled);
+    const allowTandem = this.mode !== 'time_trial' && this.mode !== 'battle' && this.mode !== 'split_screen';
     const modeTitle =
       this.mode === 'grand_prix'
         ? `${activeCup.icon} ${activeCup.name} (${activeCup.trackIds.length} Courses)`
-        : this.mode === 'chaos_cup'
-          ? '🎲 Chaos Cup — Live Lap-by-Lap Mutators!'
-          : this.mode === 'time_trial'
-            ? '⏱ Time Trials (Pure Solo + 3 Mushrooms)'
-            : '🏁 VS Race';
+        : this.mode === 'battle'
+          ? '🎈 Balloon Pop Arena — 3 Balloons • 90s Mayhem!'
+          : this.mode === 'split_screen'
+            ? '👥 Local 2-Player Split-Screen (WASD+Pad1 vs IJKL+Pad2)'
+            : this.mode === 'chaos_cup'
+              ? '🎲 Chaos Cup — Live Lap-by-Lap Mutators!'
+              : this.mode === 'time_trial'
+                ? '⏱ Time Trials (Pure Solo + 3 Mushrooms)'
+                : '🏁 VS Race';
 
-    const statBar = (label: string, val: number, col: string) => `
-      <div class="stat-row">
-        <span class="stat-label">${label}</span>
-        <div class="stat-track">
-          <div class="stat-fill" style="width:${(val / 5) * 100}%; background:${col}"></div>
+    const curChassis = CHASSIS_PARTS.find((x) => x.id === this.loadout.chassis) ?? CHASSIS_PARTS[0];
+    const curTires = TIRE_PARTS.find((x) => x.id === this.loadout.tires) ?? TIRE_PARTS[0];
+    const curGlider = GLIDER_PARTS.find((x) => x.id === this.loadout.glider) ?? GLIDER_PARTS[0];
+    const curPaint = PAINT_FINISHES.find((x) => x.id === this.loadout.paint) ?? PAINT_FINISHES[0];
+
+    const statBar = (label: string, val: number, baseVal: number, col: string) => {
+      const diff = Math.round((val - baseVal) * 10) / 10;
+      const diffTag =
+        diff > 0
+          ? `<em class="stat-delta pos">+${diff.toFixed(1)}</em>`
+          : diff < 0
+            ? `<em class="stat-delta neg">${diff.toFixed(1)}</em>`
+            : '';
+      return `
+        <div class="stat-row">
+          <span class="stat-label">${label}</span>
+          <div class="stat-track">
+            <div class="stat-fill" style="width:${(val / 5) * 100}%; background:${col}"></div>
+          </div>
+          <span class="stat-num">${val.toFixed(1)} ${diffTag}</span>
         </div>
-        <span class="stat-num">${val}/5</span>
-      </div>
-    `;
+      `;
+    };
 
     this.root.innerHTML = `
       <div class="screen select-screen">
@@ -881,7 +1155,7 @@ export class Menus {
           <div class="panel-header">
             <button id="btn-back-title" class="btn-ghost">← Back</button>
             <div>
-              <h2>SELECT DRIVER${this.tandemEnabled && allowTandem ? ' &amp; CO-PILOT' : ''}</h2>
+              <h2>SELECT DRIVER &amp; GARAGE${isSplitMode ? ' (P1 &amp; P2)' : this.tandemEnabled && allowTandem ? ' &amp; CO-PILOT' : ''}</h2>
               <p class="panel-sub">${modeTitle} • ${this.selectedCC}cc</p>
             </div>
             <div class="header-spacer"></div>
@@ -896,6 +1170,16 @@ export class Menus {
                 ${CUPS.map(
                   (c) => `<button class="opt-pill ${this.selectedCupId === c.id ? 'active' : ''}" data-cup="${c.id}">${c.icon} ${c.name} (${c.trackIds.length})</button>`,
                 ).join('')}
+              </div>`
+                : ''
+            }
+            ${
+              this.mode === 'battle'
+                ? `
+              <div class="option-pill-group">
+                <span class="option-group-label">PLAYERS:</span>
+                <button class="opt-pill ${!this.battleSplitEnabled ? 'active' : ''}" data-bsplit="1p">🎮 1P vs 7 AI</button>
+                <button class="opt-pill ${this.battleSplitEnabled ? 'active' : ''}" data-bsplit="2p">👥 2P Split-Screen</button>
               </div>`
                 : ''
             }
@@ -927,25 +1211,64 @@ export class Menus {
                 ).join('')}
               </div>
 
+              <div class="garage-panel" aria-label="Custom Kart Garage">
+                <div class="garage-title">🔧 CUSTOM KART GARAGE (LIVE 3D BUILD)</div>
+                <div class="garage-grid">
+                  <button class="garage-slot" id="btn-garage-chassis" data-garage="chassis" title="${curChassis.desc}">
+                    <span class="garage-k">CHASSIS</span>
+                    <span class="garage-v">${curChassis.icon} ${curChassis.name}</span>
+                  </button>
+                  <button class="garage-slot" id="btn-garage-tires" data-garage="tires" title="${curTires.desc}">
+                    <span class="garage-k">TIRES</span>
+                    <span class="garage-v">${curTires.icon} ${curTires.name}</span>
+                  </button>
+                  <button class="garage-slot" id="btn-garage-glider" data-garage="glider" title="${curGlider.desc}">
+                    <span class="garage-k">GLIDER</span>
+                    <span class="garage-v">${curGlider.icon} ${curGlider.name}</span>
+                  </button>
+                  <button class="garage-slot" id="btn-garage-paint" data-garage="paint" title="${curPaint.desc}">
+                    <span class="garage-k">PAINT ${goldUnlocked ? '🏆' : carbonUnlocked ? '🖤' : ''}</span>
+                    <span class="garage-v">${curPaint.icon} ${curPaint.name}</span>
+                  </button>
+                </div>
+              </div>
+
               ${
-                allowTandem && this.tandemEnabled
+                isSplitMode
                   ? `
-                <div class="copilot-picker-bar">
-                  <span class="copilot-label">👯 REAR CO-PILOT (SWAP WITH TAB): <strong>${this.selectedCoPilot.name}</strong></span>
+                <div class="copilot-picker-bar p2-picker-bar">
+                  <span class="copilot-label">👥 PLAYER 2 DRIVER (IJKL / PAD 2): <strong>${this.selectedPlayer2.name}</strong></span>
                   <div class="copilot-strip">
                     ${RACERS.filter((x) => x.id !== r.id)
                       .map(
-                        (cp) => `
-                      <button class="copilot-chip ${cp.id === this.selectedCoPilot.id ? 'selected' : ''}" data-copilot="${cp.id}" title="${cp.name} — ${getUltimateMeta(cp.id).name}">
-                        <img src="${cp.portrait}" data-racer-portrait="${cp.id}" alt="${cp.name}" />
-                        <span>${cp.name.split(' ')[0]}</span>
+                        (p2) => `
+                      <button class="copilot-chip ${p2.id === this.selectedPlayer2.id ? 'selected' : ''}" data-p2="${p2.id}" title="Player 2: ${p2.name}">
+                        <img src="${p2.portrait}" data-racer-portrait="${p2.id}" alt="${p2.name}" />
+                        <span>${p2.name.split(' ')[0]}</span>
                       </button>
                     `,
                       )
                       .join('')}
                   </div>
                 </div>`
-                  : ''
+                  : allowTandem && this.tandemEnabled
+                    ? `
+                  <div class="copilot-picker-bar">
+                    <span class="copilot-label">👯 REAR CO-PILOT (SWAP WITH TAB): <strong>${this.selectedCoPilot.name}</strong></span>
+                    <div class="copilot-strip">
+                      ${RACERS.filter((x) => x.id !== r.id)
+                        .map(
+                          (cp) => `
+                        <button class="copilot-chip ${cp.id === this.selectedCoPilot.id ? 'selected' : ''}" data-copilot="${cp.id}" title="${cp.name} — ${getUltimateMeta(cp.id).name}">
+                          <img src="${cp.portrait}" data-racer-portrait="${cp.id}" alt="${cp.name}" />
+                          <span>${cp.name.split(' ')[0]}</span>
+                        </button>
+                      `,
+                        )
+                        .join('')}
+                    </div>
+                  </div>`
+                    : ''
               }
             </div>
 
@@ -970,19 +1293,21 @@ export class Menus {
               </div>
 
               <div class="stat-list">
-                ${statBar('Top Speed', r.stats.speed, '#ef4444')}
-                ${statBar('Acceleration', r.stats.accel, '#f59e0b')}
-                ${statBar('Handling', r.stats.handling, '#10b981')}
-                ${statBar('Weight', r.stats.weight, '#3b82f6')}
+                ${statBar('Top Speed', combined.speed, r.stats.speed, '#ef4444')}
+                ${statBar('Acceleration', combined.accel, r.stats.accel, '#f59e0b')}
+                ${statBar('Handling', combined.handling, r.stats.handling, '#10b981')}
+                ${statBar('Weight', combined.weight, r.stats.weight, '#3b82f6')}
               </div>
 
               <button id="btn-confirm-racer" class="btn-primary btn-lg full-w">
                 ${
                   this.mode === 'grand_prix'
                     ? `${activeCup.icon} Start ${activeCup.name} →`
-                    : this.mode === 'chaos_cup'
-                      ? '🎲 Pick Chaos Course →'
-                      : 'Choose Course →'
+                    : this.mode === 'battle'
+                      ? '🎈 Enter Balloon Pop Arena →'
+                      : this.mode === 'chaos_cup'
+                        ? '🎲 Pick Chaos Course →'
+                        : 'Choose Course →'
                 }
               </button>
             </div>
@@ -1000,6 +1325,14 @@ export class Menus {
       btn.addEventListener('click', () => {
         this.callbacks.onUiClick?.();
         this.selectedCupId = (btn as HTMLElement).dataset.cup as CupId;
+        this.showCharacterSelect(false);
+      });
+    });
+
+    this.root.querySelectorAll('[data-bsplit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        this.battleSplitEnabled = (btn as HTMLElement).dataset.bsplit === '2p';
         this.showCharacterSelect(false);
       });
     });
@@ -1024,11 +1357,54 @@ export class Menus {
       });
     });
 
+    this.root.querySelectorAll('[data-p2]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        const id = (btn as HTMLElement).dataset.p2;
+        const found = RACERS.find((x) => x.id === id);
+        if (found) {
+          this.selectedPlayer2 = found;
+          this.showCharacterSelect(false);
+        }
+      });
+    });
+
+    // Garage Part Cyclers (instant live 3D kart rebuild + stat bar update!)
+    const cyclePart = (kind: 'chassis' | 'tires' | 'glider' | 'paint') => {
+      this.callbacks.onUiClick?.();
+      if (kind === 'chassis') {
+        const idx = CHASSIS_PARTS.findIndex((p) => p.id === this.loadout.chassis);
+        this.loadout.chassis = CHASSIS_PARTS[(idx + 1) % CHASSIS_PARTS.length].id;
+      } else if (kind === 'tires') {
+        const idx = TIRE_PARTS.findIndex((p) => p.id === this.loadout.tires);
+        this.loadout.tires = TIRE_PARTS[(idx + 1) % TIRE_PARTS.length].id;
+      } else if (kind === 'glider') {
+        const idx = GLIDER_PARTS.findIndex((p) => p.id === this.loadout.glider);
+        this.loadout.glider = GLIDER_PARTS[(idx + 1) % GLIDER_PARTS.length].id;
+      } else {
+        const available = PAINT_FINISHES.filter(
+          (p) =>
+            p.id === 'racer' ||
+            p.id === 'sunset_chrome' ||
+            (p.id === 'carbon' && carbonUnlocked) ||
+            (p.id === 'gold24k' && goldUnlocked),
+        );
+        const idx = available.findIndex((p) => p.id === this.loadout.paint);
+        this.loadout.paint = available[(idx + 1) % available.length].id;
+      }
+      saveGarageLoadout(this.loadout);
+      this.callbacks.onChangeLoadout?.({ ...this.loadout }, this.selectedRacer);
+      this.showCharacterSelect(false);
+    };
+    this.root.querySelector('#btn-garage-chassis')!.addEventListener('click', () => cyclePart('chassis'));
+    this.root.querySelector('#btn-garage-tires')!.addEventListener('click', () => cyclePart('tires'));
+    this.root.querySelector('#btn-garage-glider')!.addEventListener('click', () => cyclePart('glider'));
+    this.root.querySelector('#btn-garage-paint')!.addEventListener('click', () => cyclePart('paint'));
+
     // Attach live scissored 3D turntable spotlight inside the card!
     const liveCanvas = this.root.querySelector('#spotlight-live-canvas') as HTMLCanvasElement;
-    this.callbacks.onAttachSpotlight?.(liveCanvas, r, !userChangedRacer);
+    this.callbacks.onAttachSpotlight?.(liveCanvas, r, !userChangedRacer, this.loadout);
 
-    // Interactive drag-to-spin on spotlight stage
     const spinStage = this.root.querySelector('#spotlight-spin-stage') as HTMLElement;
     let dragging = false;
     let lastX = 0;
@@ -1074,6 +1450,17 @@ export class Menus {
         this.callbacks.onStartRace('grand_prix', this.selectedRacer, firstTrack, this.selectedCC, {
           coPilot,
           cupId: this.selectedCupId,
+          loadout: { ...this.loadout },
+          weather: this.selectedWeather,
+          mirrorMode: this.mirrorEnabled,
+        });
+      } else if (this.mode === 'battle') {
+        this.callbacks.onStartRace('battle', this.selectedRacer, TRACKS[4], this.selectedCC, {
+          loadout: { ...this.loadout },
+          weather: this.selectedWeather,
+          battleMode: true,
+          splitScreen: this.battleSplitEnabled,
+          player2Racer: this.battleSplitEnabled ? this.selectedPlayer2 : null,
         });
       } else {
         this.showTrackSelect();
@@ -1094,11 +1481,14 @@ export class Menus {
       }
     });
 
-    const allowTandem = this.mode !== 'time_trial';
-    const driverLabel =
-      allowTandem && this.tandemEnabled
+    const isSplitMode = this.mode === 'split_screen';
+    const allowTandem = this.mode !== 'time_trial' && !isSplitMode;
+    const driverLabel = isSplitMode
+      ? `${this.selectedRacer.name} vs ${this.selectedPlayer2.name}`
+      : allowTandem && this.tandemEnabled
         ? `${this.selectedRacer.name} & ${this.selectedCoPilot.name}`
         : this.selectedRacer.name;
+    const savedGhost = this.mode === 'time_trial' ? loadGhost(this.selectedTrack.id) : null;
 
     this.root.innerHTML = `
       <div class="screen select-screen">
@@ -1106,41 +1496,88 @@ export class Menus {
           <div class="panel-header">
             <button id="btn-back-char" class="btn-ghost">← Drivers</button>
             <div>
-              <h2>${this.mode === 'chaos_cup' ? '🎲 CHAOS CUP COURSES' : 'SELECT COURSE (6 TRACKS)'}</h2>
+              <h2>${
+                this.mode === 'chaos_cup'
+                  ? `🎲 CHAOS CUP COURSES (${TRACKS.length})`
+                  : isSplitMode
+                    ? `👥 2P SPLIT-SCREEN COURSES (${TRACKS.length})`
+                    : `SELECT COURSE (${TRACKS.length} TRACKS)`
+              }</h2>
               <p class="panel-sub">${
                 this.mode === 'time_trial'
                   ? 'Time Trials'
                   : this.mode === 'chaos_cup'
                     ? 'Chaos Cup • Lap-by-Lap Mutators'
-                    : 'VS Race'
+                    : isSplitMode
+                      ? '2-Player Split-Screen'
+                      : 'VS Race'
               } • ${driverLabel} (${this.selectedCC}cc)</p>
             </div>
             <div class="header-spacer"></div>
           </div>
 
-          <div class="track-grid track-grid-6">
+          <div class="select-options-bar track-modifiers-bar">
+            <div class="option-pill-group">
+              <span class="option-group-label">WEATHER:</span>
+              ${(
+                [
+                  ['clear', '☀️ Clear'],
+                  ['sunset', '🌅 Sunset'],
+                  ['night', '🌙 Night'],
+                  ['rain', '🌧️ Rain'],
+                ] as [RaceWeather, string][]
+              )
+                .map(
+                  ([w, lbl]) =>
+                    `<button class="opt-pill ${this.selectedWeather === w ? 'active' : ''}" data-weather="${w}">${lbl}</button>`,
+                )
+                .join('')}
+            </div>
+
+            <div class="option-pill-group">
+              <button class="opt-pill ${this.mirrorEnabled ? 'active' : ''}" id="btn-toggle-mirror">
+                🪞 Mirror Mode: ${this.mirrorEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            ${
+              this.mode === 'time_trial'
+                ? `
+              <div class="option-pill-group">
+                <button class="opt-pill" id="btn-copy-ghost" ${savedGhost ? '' : 'disabled'} title="${savedGhost ? 'Copy shareable MKG1 ghost code' : 'Finish a Time Trial on this track first'}">
+                  📋 Copy Ghost${savedGhost ? ` (${formatTime(savedGhost.totalTime)})` : ''}
+                </button>
+                <button class="opt-pill" id="btn-import-ghost">📥 Import Ghost Code</button>
+              </div>`
+                : ''
+            }
+          </div>
+
+          ${this.ghostToastMsg ? `<div class="ghost-toast-bar">${this.ghostToastMsg}</div>` : ''}
+
+          <div class="track-grid track-grid-8">
             ${TRACKS.map((t, idx) => {
               const bestLap = records.bestLaps[t.id];
               const bestTotal = records.bestTotals[t.id];
               const emblem = TRACK_EMBLEMS[t.id] ?? '🏁';
               const thumb = previews?.get(t.id) ?? '';
-              const isNew = t.id === 'mega_mart';
+              const isNew = t.id === 'pickleball_club' || t.id === 'dmv_driftway';
               return `
                 <button class="track-card ${t.id === this.selectedTrack.id ? 'selected' : ''}" data-track="${t.id}" style="--accent:${t.accentColor}">
                   <div class="track-thumb-wrap" style="background:linear-gradient(160deg, ${t.skyTop}, ${t.skyBottom})">
                     <img src="${thumb}" data-track-thumb="${t.id}" alt="${t.name} 3D Preview" class="track-thumb ${thumb ? 'loaded' : ''}" />
-                    <span class="track-num-pill">${emblem} COURSE ${idx + 1}${isNew ? ' • NEW!' : ''}</span>
+                    <span class="track-num-pill">${emblem} #${idx + 1}${isNew ? ' • NEW!' : ''}</span>
                     <span class="track-diff-pill">${t.difficulty}</span>
                   </div>
                   <div class="track-card-body">
                     <h3>${t.name}</h3>
                     <p>${t.subtitle}</p>
                     <div class="track-meta">
-                      <span>${t.cupName.replace(' Legends', '')} • ${t.laps} Laps</span>
+                      <span>${t.cupName.replace(' Legends', '')} • ${t.laps}L</span>
                       <span class="track-best-meta">${
                         this.mode === 'time_trial'
-                          ? `Record: ${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
-                          : `Best: ${bestLap ? formatTime(bestLap) : '--:--.--'}`
+                          ? `${bestTotal ? formatTime(bestTotal) : '--:--.--'}`
+                          : `${bestLap ? formatTime(bestLap) : '--:--.--'}`
                       }</span>
                     </div>
                   </div>
@@ -1151,8 +1588,12 @@ export class Menus {
 
           <div class="panel-footer-cta">
             <button id="btn-start-single" class="btn-primary btn-lg">${
-              this.mode === 'chaos_cup' ? '🎲 Launch Chaos on' : '🏁 Race'
-            } ${this.selectedTrack.name}!</button>
+              this.mode === 'chaos_cup'
+                ? '🎲 Launch Chaos on'
+                : isSplitMode
+                  ? '👥 Race 2P Split-Screen on'
+                  : '🏁 Race'
+            } ${this.selectedTrack.name}${this.mirrorEnabled ? ' (Mirror)' : ''}!</button>
           </div>
         </div>
       </div>
@@ -1160,7 +1601,50 @@ export class Menus {
 
     this.root.querySelector('#btn-back-char')!.addEventListener('click', () => {
       this.callbacks.onUiClick?.();
+      this.ghostToastMsg = '';
       this.showCharacterSelect(false);
+    });
+
+    this.root.querySelectorAll('[data-weather]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.callbacks.onUiClick?.();
+        this.selectedWeather = (btn as HTMLElement).dataset.weather as RaceWeather;
+        this.showTrackSelect();
+      });
+    });
+
+    this.root.querySelector('#btn-toggle-mirror')!.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.mirrorEnabled = !this.mirrorEnabled;
+      this.showTrackSelect();
+    });
+
+    this.root.querySelector('#btn-copy-ghost')?.addEventListener('click', () => {
+      const g = loadGhost(this.selectedTrack.id);
+      if (!g) return;
+      const code = encodeGhostCode(g);
+      this.callbacks.onUiConfirm?.();
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      this.ghostToastMsg = `📋 Copied Ghost Code (${code.slice(0, 26)}...) — share it with friends!`;
+      this.showTrackSelect();
+    });
+
+    this.root.querySelector('#btn-import-ghost')?.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      const input = window.prompt('Paste a Midlife Kart Ghost Code (starts with MKG1:):');
+      if (!input) return;
+      const decoded = decodeGhostCode(input);
+      if (decoded && saveGhostDirect(decoded)) {
+        this.callbacks.onUiConfirm?.();
+        const tMatch = TRACKS.find((x) => x.id === decoded.trackId);
+        if (tMatch) this.selectedTrack = tMatch;
+        this.ghostToastMsg = `👻 Imported ${decoded.racerId.toUpperCase()} ghost (${formatTime(decoded.totalTime)}) for ${tMatch?.name ?? decoded.trackId}!`;
+      } else {
+        this.ghostToastMsg = '⚠ Invalid Ghost Code — make sure you pasted the full MKG1:... string!';
+      }
+      this.showTrackSelect();
     });
 
     this.root.querySelectorAll('.track-card').forEach((card) => {
@@ -1170,6 +1654,7 @@ export class Menus {
         const found = TRACKS.find((t) => t.id === id);
         if (found) {
           this.selectedTrack = found;
+          this.ghostToastMsg = '';
           this.showTrackSelect();
         }
       });
@@ -1177,9 +1662,15 @@ export class Menus {
 
     this.root.querySelector('#btn-start-single')!.addEventListener('click', () => {
       this.callbacks.onUiConfirm?.();
+      this.ghostToastMsg = '';
       const coPilot = allowTandem && this.tandemEnabled ? this.selectedCoPilot : null;
       this.callbacks.onStartRace(this.mode, this.selectedRacer, this.selectedTrack, this.selectedCC, {
         coPilot,
+        loadout: { ...this.loadout },
+        weather: this.selectedWeather,
+        mirrorMode: this.mirrorEnabled,
+        splitScreen: isSplitMode,
+        player2Racer: isSplitMode ? this.selectedPlayer2 : null,
       });
     });
   }
@@ -1195,6 +1686,8 @@ export class Menus {
     bestLap: number;
     totalTime: number;
     polaroid?: PolaroidPhotoData | null;
+    newAchievements?: AchievementDef[];
+    newTrophy?: TrophyRank | null;
   }) {
     this.callbacks.onDetachSpotlight?.();
     this.root.classList.remove('hidden', 'podium-mode', 'results-watching');
@@ -1202,7 +1695,10 @@ export class Menus {
     this.callbacks.onSetResultsSidebarOpen?.(true);
 
     const playerRes = params.results.find((r) => r.isPlayer)!;
+    const isBattle = params.mode === 'battle';
     const isFinalGpRace = params.mode === 'grand_prix' && params.gpRaceIndex + 1 >= params.gpTotalRaces;
+    const hasReplay = Boolean(this.callbacks.onHasReplayData?.());
+    const savedGhost = params.mode === 'time_trial' ? loadGhost(params.track.id) : null;
 
     const playerQuote =
       params.mode === 'time_trial' || playerRes.rank <= 3
@@ -1214,6 +1710,7 @@ export class Menus {
 
       <div class="results-float-controls">
         <button id="btn-toggle-results-view" class="results-watch-btn" tabindex="-1">👁 Watch Victory Lap</button>
+        ${hasReplay ? `<button id="btn-results-replay" class="results-watch-btn" tabindex="-1">🎬 Watch 10s Replay</button>` : ''}
         <span class="results-orbit-hint">⟳ Drag left side to orbit camera</span>
       </div>
 
@@ -1225,21 +1722,35 @@ export class Menus {
               : `${playerRes.rank}${ordinalSuffix(playerRes.rank).toUpperCase()}`
           }</div>
           <div class="results-header-copy">
-            <h2>${params.track.name}</h2>
+            <h2>${isBattle ? '🎈 Balloon Pop Arena' : params.track.name}</h2>
             <p class="panel-sub">
               ${
                 params.mode === 'grand_prix'
                   ? `${params.cupName ?? 'Grand Prix'} • Race ${params.gpRaceIndex + 1}/${params.gpTotalRaces}`
-                  : params.mode === 'chaos_cup'
-                    ? '🎲 Chaos Cup'
-                    : params.mode === 'time_trial'
-                      ? `Total: ${formatTime(params.totalTime)}`
-                      : 'VS Race'
+                  : isBattle
+                    ? `Balloon Battle • ${playerRes.battleScore ?? 0} Pops • ${playerRes.balloonsLeft ?? 0} Balloons Left`
+                    : params.mode === 'chaos_cup'
+                      ? '🎲 Chaos Cup'
+                      : params.mode === 'split_screen'
+                        ? '👥 2P Split-Screen'
+                        : params.mode === 'time_trial'
+                          ? `Total: ${formatTime(params.totalTime)}`
+                          : 'VS Race'
               }
-              • Best: ${formatTime(params.bestLap)}
+              ${!isBattle ? `• Best: ${formatTime(params.bestLap)}` : ''}
             </p>
           </div>
         </div>
+
+        ${
+          params.newAchievements && params.newAchievements.length > 0
+            ? `
+          <div class="awards-unlock-banner">
+            <strong>🏆 NEW UNLOCK${params.newAchievements.length > 1 ? 'S' : ''}!</strong>
+            ${params.newAchievements.map((a) => `<span>${a.icon} ${a.title}</span>`).join(' • ')}
+          </div>`
+            : ''
+        }
 
         <div class="racer-quote-bubble results-quote-compact" style="--accent:${playerRes.racer.color}">
           <img src="${playerRes.racer.portrait}" data-racer-portrait="${playerRes.racer.id}" alt="${playerRes.racer.name}" />
@@ -1254,11 +1765,17 @@ export class Menus {
             .map((entry) => {
               const totalPts = params.gpScores.get(entry.racer.id) ?? entry.pointsAwarded;
               return `
-                <div class="result-row ${entry.isPlayer ? 'is-player' : ''}">
+                <div class="result-row ${entry.isPlayer ? 'is-player' : entry.isPlayer2 ? 'is-player2' : ''}">
                   <span class="res-rank">${entry.rank}${ordinalSuffix(entry.rank)}</span>
                   <img src="${entry.racer.portrait}" data-racer-portrait="${entry.racer.id}" alt="${entry.racer.name}" class="res-avatar" />
-                  <span class="res-name">${entry.racer.name}${entry.coPilot ? ` &amp; ${entry.coPilot.name}` : ''} ${entry.isPlayer ? '<em class="you-tag">YOU</em>' : ''}</span>
-                  <span class="res-time mono">${formatTime(entry.finishTime)}</span>
+                  <span class="res-name">${entry.racer.name}${entry.coPilot ? ` &amp; ${entry.coPilot.name}` : ''} ${
+                    entry.isPlayer ? '<em class="you-tag">P1</em>' : entry.isPlayer2 ? '<em class="p2-tag">P2</em>' : ''
+                  }</span>
+                  ${
+                    isBattle
+                      ? `<span class="res-time mono">💥 ${entry.battleScore ?? 0} • 🎈${entry.balloonsLeft ?? 0}</span>`
+                      : `<span class="res-time mono">${formatTime(entry.finishTime)}</span>`
+                  }
                   ${
                     params.mode === 'grand_prix'
                       ? `<span class="res-pts">+${entry.pointsAwarded} <strong>(${totalPts})</strong></span>`
@@ -1269,6 +1786,15 @@ export class Menus {
             })
             .join('')}
         </div>
+
+        ${
+          savedGhost
+            ? `
+          <div class="results-ghost-share">
+            <button id="btn-share-ghost-res" class="btn-secondary full-w">📋 Copy Shareable Time-Trial Ghost Code</button>
+          </div>`
+            : ''
+        }
 
         ${
           params.polaroid
@@ -1289,14 +1815,13 @@ export class Menus {
               ? `<button id="btn-res-next" class="btn-primary btn-lg">${
                   isFinalGpRace ? '🏆 View Podium →' : '🏁 Next Course →'
                 }</button>`
-              : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 Race Again</button>`
+              : `<button id="btn-res-again" class="btn-primary btn-lg">🔁 ${isBattle ? 'Rematch Arena' : 'Race Again'}</button>`
           }
           <button id="btn-res-menu" class="btn-secondary">Main Menu</button>
         </div>
       </aside>
     `;
 
-    // Drag anywhere on the open 3D viewport to orbit the victory-lap camera!
     const orbitStage = this.root.querySelector('#results-orbit-stage') as HTMLElement;
     let dragging = false;
     let lastX = 0;
@@ -1319,7 +1844,6 @@ export class Menus {
     orbitStage.addEventListener('pointerup', endDrag);
     orbitStage.addEventListener('pointercancel', endDrag);
 
-    // 1-click toggle: hide/show scoreboard for unobstructed fullscreen victory-lap viewing!
     let sidebarOpen = true;
     const toggleBtn = this.root.querySelector('#btn-toggle-results-view') as HTMLButtonElement;
     const hintEl = this.root.querySelector('.results-orbit-hint') as HTMLElement;
@@ -1331,6 +1855,21 @@ export class Menus {
       this.callbacks.onSetResultsSidebarOpen?.(sidebarOpen);
       toggleBtn.textContent = sidebarOpen ? '👁 Watch Victory Lap' : '📋 Show Scoreboard';
       hintEl.textContent = sidebarOpen ? '⟳ Drag left side to orbit camera' : '⟳ Drag anywhere to orbit camera';
+    });
+
+    this.root.querySelector('#btn-results-replay')?.addEventListener('click', () => {
+      this.callbacks.onUiConfirm?.();
+      this.callbacks.onWatchReplay?.();
+    });
+
+    this.root.querySelector('#btn-share-ghost-res')?.addEventListener('click', (e) => {
+      if (!savedGhost) return;
+      const code = encodeGhostCode(savedGhost);
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      this.callbacks.onUiConfirm?.();
+      (e.currentTarget as HTMLButtonElement).textContent = '✅ Ghost Code Copied to Clipboard!';
     });
 
     this.root.querySelector('#btn-save-polaroid')?.addEventListener('click', () => {

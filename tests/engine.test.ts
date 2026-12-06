@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { CUPS, TRACKS, getCupById } from '../src/data/tracks';
+import { CUPS, TRACKS, getCupById, mirrorTrackConfig } from '../src/data/tracks';
 import { RACERS } from '../src/data/racers';
+import { getCombinedStats } from '../src/data/garage';
 import { TrackSpline, TrackProjection } from '../src/track/TrackSpline';
 import { ParticleSystem } from '../src/effects/ParticleSystem';
 import { SkidMarkSystem } from '../src/effects/SkidMarkSystem';
@@ -13,7 +14,10 @@ import {
   computeGlideVerticalStep,
   computeTandemSwap,
 } from '../src/entities/KartPhysics';
-import { GhostPlayer, StoredGhost } from '../src/core/GhostRecorder';
+import { GhostPlayer, StoredGhost, encodeGhostCode, decodeGhostCode } from '../src/core/GhostRecorder';
+import { ReplayRecorder } from '../src/core/ReplayRecorder';
+import { RIVAL_PERSONALITIES, getRivalTrashTalk } from '../src/entities/AIController';
+import { isCarbonPaintUnlocked, isGoldPaintUnlocked } from '../src/core/Progression';
 import { findProjectileCollisions } from '../src/entities/ItemManager';
 import { disposeObjectTree, markShared } from '../src/utils/dispose';
 import { CHAOS_MUTATORS, rollNextChaosMutator } from '../src/core/ChaosMutator';
@@ -26,8 +30,8 @@ import {
 } from '../src/track/themes/sceneryHelpers';
 import { mergeStaticChildrenByMaterial } from '../src/utils/meshMerge';
 
-test('TrackSpline builds valid closed orthonormal frames for all 6 courses (including Mega-Mart)', () => {
-  assert.equal(TRACKS.length, 6);
+test('TrackSpline builds valid closed orthonormal frames for all 8 courses (including Pickleball Club & DMV Driftway)', () => {
+  assert.equal(TRACKS.length, 8);
   for (const cfg of TRACKS) {
     const spline = new TrackSpline(cfg);
     assert.equal(spline.frames.length, spline.sampleCount);
@@ -54,10 +58,11 @@ test('TrackSpline builds valid closed orthonormal frames for all 6 courses (incl
   }
 
   // Verify Grand Prix Cups map cleanly to valid tracks
-  assert.equal(CUPS.length, 3);
+  assert.equal(CUPS.length, 4);
   assert.equal(getCupById('classic').trackIds.length, 3);
   assert.equal(getCupById('suburban').trackIds.length, 3);
-  assert.equal(getCupById('all_cup').trackIds.length, 6);
+  assert.equal(getCupById('midlife_cup').trackIds.length, 3);
+  assert.equal(getCupById('all_cup').trackIds.length, 8);
 });
 
 test('TrackSpline.project recovers t, lateral, groundY, seam wrap, and distant hint fallback', () => {
@@ -452,5 +457,84 @@ test('Pure-code efficiency: projectInto, InstancedBatch 2x2 quadrant culling, an
   assert.equal(sMesh.count, 2);
   assert.equal(sMesh.visible, true);
   skids.dispose();
+});
+
+test('v5.0 Garage stat combining, Mirror track flipping, Ghost Codes, ReplayRecorder, AI Personalities, and Unlocks', () => {
+  // 1. Garage stat combining clamps to [1, 5] and reflects part deltas
+  const gary = RACERS.find((r) => r.id === 'gary')!;
+  const stock = getCombinedStats(gary, { chassis: 'stock', tires: 'slicks', glider: 'parasol', paint: 'racer' });
+  assert.deepEqual(stock, gary.stats);
+  const mowerNB = getCombinedStats(gary, { chassis: 'mower', tires: 'newbalance', glider: 'patio', paint: 'sunset_chrome' });
+  assert.ok(mowerNB.accel >= stock.accel, 'Mower + New Balance should boost accel');
+  assert.ok(mowerNB.speed >= 1 && mowerNB.speed <= 5);
+  assert.ok(mowerNB.weight >= 1 && mowerNB.weight <= 5);
+
+  // 2. mirrorTrackConfig negates X coordinates and lateral placements cleanly
+  const pb = TRACKS.find((t) => t.id === 'pickleball_club')!;
+  const mirrored = mirrorTrackConfig(pb);
+  assert.equal(mirrored.controlPoints.length, pb.controlPoints.length);
+  for (let i = 0; i < pb.controlPoints.length; i++) {
+    assert.equal(mirrored.controlPoints[i].x, -pb.controlPoints[i].x);
+    assert.equal(mirrored.controlPoints[i].y, pb.controlPoints[i].y);
+    assert.equal(mirrored.controlPoints[i].z, pb.controlPoints[i].z);
+  }
+  const mirroredSpline = new TrackSpline(mirrored);
+  assert.ok(mirroredSpline.totalLength > 400);
+
+  // 3. Shareable Ghost Code encode/decode round-trip (MKG1:...)
+  const ghost: StoredGhost = {
+    trackId: 'dmv_driftway',
+    racerId: 'gary',
+    totalTime: 84.52,
+    data: [0, 1.2, 0.0, -4.5, 0.5, 0.5, 12.4, 0.1, -18.2, 0.65, 1.0, 26.8, 0.2, -31.0, 0.8],
+  };
+  const code = encodeGhostCode(ghost);
+  assert.ok(code.startsWith('MKG1:'), 'Ghost code must start with MKG1:');
+  const decoded = decodeGhostCode(code);
+  assert.ok(decoded !== null, 'Valid ghost code must decode');
+  assert.equal(decoded!.trackId, 'dmv_driftway');
+  assert.equal(decoded!.racerId, 'gary');
+  assert.ok(Math.abs(decoded!.totalTime - 84.52) < 0.02);
+  assert.equal(decoded!.data.length, ghost.data.length);
+  assert.equal(decodeGhostCode('INVALID:garbage'), null);
+
+  // 4. ReplayRecorder ring buffer records 30Hz poses and interpolates cleanly
+  const rec = new ReplayRecorder(2);
+  const fakeKarts = [
+    { position: new THREE.Vector3(0, 0, 0), heading: 0, speed: 20, driftDir: 0, boostTimer: 0, starTimer: 0 },
+    { position: new THREE.Vector3(5, 0, 5), heading: 1, speed: 25, driftDir: 1, boostTimer: 1, starTimer: 0 },
+  ];
+  for (let i = 0; i < 15; i++) {
+    fakeKarts[0].position.x = i * 2;
+    rec.recordStep(1 / 30, fakeKarts as never);
+  }
+  assert.ok(rec.getFrameCount() >= 10);
+  const outPose = { x: 0, y: 0, z: 0, heading: 0, speed: 0, steer: 0, driftDir: 0, isBoosting: false };
+  const ok = rec.sampleKart(0.15, 0, outPose);
+  assert.equal(ok, true);
+  assert.ok(outPose.x > 0, 'Replay pose should interpolate forward along x');
+
+  // 5. AI personalities & trash-talk cover all 8 racers
+  for (const r of RACERS) {
+    assert.ok(RIVAL_PERSONALITIES[r.id], `Missing AI personality for ${r.id}`);
+    assert.ok(getRivalTrashTalk(r.id, 'overtake').length > 4);
+    assert.ok(getRivalTrashTalk(r.id, 'hit').length > 4);
+    assert.ok(getRivalTrashTalk(r.id, 'battle').length > 4);
+  }
+
+  // 6. Progression paint unlocks respond accurately to trophy counts
+  assert.equal(isCarbonPaintUnlocked({ cupTrophies: {}, achievements: [], racesCompleted: 0, battleWins: 0, mirrorUnlocked: false }), false);
+  assert.equal(isCarbonPaintUnlocked({ cupTrophies: { 'classic:100': 'gold' }, achievements: [], racesCompleted: 3, battleWins: 0, mirrorUnlocked: true }), true);
+  assert.equal(isGoldPaintUnlocked({ cupTrophies: { 'classic:100': 'gold' }, achievements: [], racesCompleted: 3, battleWins: 0, mirrorUnlocked: true }), false);
+  assert.equal(
+    isGoldPaintUnlocked({
+      cupTrophies: { 'classic:100': 'gold', 'suburban:100': 'silver', 'midlife_cup:100': 'bronze' },
+      achievements: [],
+      racesCompleted: 9,
+      battleWins: 0,
+      mirrorUnlocked: true,
+    }),
+    true,
+  );
 });
 

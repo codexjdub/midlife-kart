@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RACERS, RacerConfig } from '../data/racers';
+import { DEFAULT_LOADOUT, GarageLoadout } from '../data/garage';
 import { buildKartMesh, KartVisualRig } from './KartMesh';
 import { createEnvCubeTexture } from '../effects/WorldShaders';
 
@@ -107,10 +108,10 @@ export class SpotlightStudio {
     this.camera.lookAt(0, 1.32, 0);
   }
 
-  public attach(canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle = false) {
+  public attach(canvas: HTMLCanvasElement, racer: RacerConfig, resetAngle = false, loadout?: GarageLoadout) {
     this.targetCanvas = canvas;
     this.targetCtx = canvas.getContext('2d');
-    this.setRacer(racer, resetAngle);
+    this.setRacer(racer, resetAngle, loadout);
   }
 
   public detach() {
@@ -140,22 +141,31 @@ export class SpotlightStudio {
     this.cheerTimer = 0.65;
   }
 
-  public setRacer(racer: RacerConfig, resetAngle = false) {
-    if (this.activeRacerId === racer.id && this.activeRig) return;
+  public setRacer(racer: RacerConfig, resetAngle = false, loadout: GarageLoadout = DEFAULT_LOADOUT) {
+    const cacheKey = `${racer.id}:${loadout.chassis}:${loadout.tires}:${loadout.glider}:${loadout.paint}`;
+    if (this.activeRacerId === cacheKey && this.activeRig) return;
 
     if (this.activeRig) {
       this.turntable.remove(this.activeRig.root);
     }
 
-    let rig = this.rigCache.get(racer.id);
+    let rig = this.rigCache.get(cacheKey);
     if (!rig) {
       const idx = Math.max(0, RACERS.findIndex((r) => r.id === racer.id));
-      rig = buildKartMesh(racer, false, idx + 1, this.studioEnv);
-      this.rigCache.set(racer.id, rig);
+      rig = buildKartMesh(racer, false, idx + 1, this.studioEnv, undefined, loadout);
+      // Keep cache bounded (max 16 combinations)
+      if (this.rigCache.size >= 16) {
+        const firstKey = this.rigCache.keys().next().value;
+        if (firstKey) {
+          this.rigCache.get(firstKey)?.dispose();
+          this.rigCache.delete(firstKey);
+        }
+      }
+      this.rigCache.set(cacheKey, rig);
     }
 
     this.activeRig = rig;
-    this.activeRacerId = racer.id;
+    this.activeRacerId = cacheKey;
     rig.root.position.set(0, 0.02, 0);
     rig.root.rotation.set(0, 0, 0);
     this.turntable.add(rig.root);

@@ -143,6 +143,50 @@ const TRACK_MELODIES: Record<TrackTheme, TrackMusicDef> = {
       196.0, 246.94, 196.0, 246.94, 174.61, 196.0, 130.81, 196.0,
     ],
   },
+  pickleball_club: {
+    tempo: 158,
+    leadWave: 'triangle',
+    cutoff: 3100,
+    decay: 0.13,
+    lead: [
+      587.33, 0, 739.99, 880.0, 0, 987.77, 880.0, 739.99,
+      659.25, 739.99, 880.0, 0, 1174.66, 0, 987.77, 880.0,
+      739.99, 0, 880.0, 987.77, 1174.66, 987.77, 880.0, 0,
+      739.99, 659.25, 587.33, 739.99, 587.33, 0, 0, 0,
+    ],
+    harmony: [
+      369.99, 0, 440.0, 587.33, 0, 659.25, 587.33, 440.0,
+      440.0, 493.88, 587.33, 0, 739.99, 0, 659.25, 587.33,
+      440.0, 0, 587.33, 659.25, 739.99, 659.25, 587.33, 0,
+      440.0, 369.99, 329.63, 440.0, 369.99, 0, 0, 0,
+    ],
+    bass: [
+      146.83, 220.0, 146.83, 220.0, 196.0, 246.94, 196.0, 246.94,
+      220.0, 293.66, 220.0, 293.66, 196.0, 220.0, 146.83, 220.0,
+    ],
+  },
+  dmv_driftway: {
+    tempo: 146,
+    leadWave: 'sawtooth',
+    cutoff: 2200,
+    decay: 0.15,
+    lead: [
+      440.0, 0, 523.25, 587.33, 622.25, 587.33, 523.25, 0,
+      392.0, 440.0, 523.25, 0, 659.25, 0, 587.33, 523.25,
+      698.46, 0, 659.25, 587.33, 523.25, 587.33, 659.25, 0,
+      523.25, 440.0, 392.0, 440.0, 440.0, 0, 0, 0,
+    ],
+    harmony: [
+      261.63, 0, 329.63, 349.23, 369.99, 349.23, 329.63, 0,
+      246.94, 261.63, 329.63, 0, 392.0, 0, 349.23, 329.63,
+      440.0, 0, 392.0, 349.23, 329.63, 349.23, 392.0, 0,
+      329.63, 261.63, 246.94, 261.63, 261.63, 0, 0, 0,
+    ],
+    bass: [
+      110.0, 130.81, 146.83, 164.81, 174.61, 164.81, 146.83, 130.81,
+      110.0, 164.81, 146.83, 196.0, 174.61, 164.81, 130.81, 110.0,
+    ],
+  },
 };
 
 const CC0_SFX_KEYS = [
@@ -1148,5 +1192,61 @@ export class AudioEngine {
     this.playBellNote(659.25, 0.11, 0.085, 0.07);
     this.playBellNote(783.99, 0.12, 0.09, 0.14);
     this.playBellNote(1046.5, 0.32, 0.11, 0.21);
+  }
+
+  public playBalloonPop() {
+    this.playNoiseBurst(0.065, 0.24, 'bandpass', 1800, { freqEnd: 420, q: 1.4, attack: 0.002, reverb: 0.25 });
+    this.playSynthVoice(520, 0.08, 'triangle', 0.16, { slideTo: 110, cutoff: 2600, attack: 0.002 });
+  }
+
+  /** Plays a hilarious character-specific kart horn when pressing H / L3! */
+  public playCharacterHorn(racerId: string) {
+    this.unlock();
+    switch (racerId) {
+      case 'barb':
+        // HOA Megaphone dual-tone squawk!
+        this.playSynthVoice(620, 0.14, 'sawtooth', 0.11, { slideTo: 780, cutoff: 2200, attack: 0.005 });
+        this.playSynthVoice(840, 0.22, 'sawtooth', 0.11, { slideTo: 690, cutoff: 2400, attack: 0.005, delay: 0.14 });
+        break;
+      case 'gary':
+        // 2-stroke riding lawnmower rev-rev!
+        this.playSynthVoice(92, 0.15, 'sawtooth', 0.13, { slideTo: 175, cutoff: 900, attack: 0.01 });
+        this.playSynthVoice(110, 0.20, 'sawtooth', 0.14, { slideTo: 225, cutoff: 1200, attack: 0.01, delay: 0.16 });
+        break;
+      case 'brenda':
+        // Espresso steam wand hiss + barista bell ding!
+        this.playNoiseBurst(0.24, 0.13, 'highpass', 3200, { freqEnd: 5200, attack: 0.01, reverb: 0.22 });
+        this.playBellNote(1760, 0.28, 0.10, 0.18);
+        break;
+      case 'rick':
+        // Metallic BBQ double tong clack-clack!
+        this.playNoiseBurst(0.04, 0.18, 'bandpass', 2800, { q: 4.5, attack: 0.001 });
+        this.playBellNote(1280, 0.08, 0.09, 0);
+        this.playNoiseBurst(0.04, 0.18, 'bandpass', 2950, { q: 4.5, attack: 0.001, delay: 0.11 });
+        this.playBellNote(1360, 0.09, 0.10, 0.11);
+        break;
+      case 'linda':
+        // Grocery barcode scanner double-beep!
+        this.playSynthVoice(2100, 0.085, 'square', 0.08, { cutoff: 4200, attack: 0.002 });
+        this.playSynthVoice(2100, 0.085, 'square', 0.08, { cutoff: 4200, attack: 0.002, delay: 0.12 });
+        break;
+      case 'vern':
+        // Classic Italian convertible la-cucaracha dual airhorn!
+        this.playBrassNote(523.25, 0.13, 0.10, 0);
+        this.playBrassNote(659.25, 0.13, 0.10, 0.10);
+        this.playBrassNote(783.99, 0.26, 0.11, 0.20);
+        break;
+      case 'debra':
+        // 190 BPM Zumba gym whistle blast!
+        this.playSynthVoice(2680, 0.26, 'sine', 0.10, { slideTo: 2820, cutoff: 6000, attack: 0.008 });
+        this.playSynthVoice(2740, 0.26, 'triangle', 0.06, { slideTo: 2620, cutoff: 6000, attack: 0.008 });
+        break;
+      default:
+        // Carl: Retro desktop calculator / spreadsheet confirmation chime!
+        this.playSynthVoice(1046.5, 0.06, 'square', 0.075, { cutoff: 3200, attack: 0.002 });
+        this.playSynthVoice(1318.5, 0.06, 'square', 0.075, { cutoff: 3200, attack: 0.002, delay: 0.07 });
+        this.playSynthVoice(1567.98, 0.12, 'square', 0.085, { cutoff: 3200, attack: 0.002, delay: 0.14 });
+        break;
+    }
   }
 }

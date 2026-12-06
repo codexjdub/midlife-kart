@@ -54,6 +54,20 @@ export const MUTATION_META: Record<TrackTheme, MutationMeta> = {
     gravityMult: 1.0,
     sprinklerGeyser: false,
   },
+  pickleball_club: {
+    title: 'MATCH POINT OVERDRIVE!',
+    subtitle: 'Rogue Ball-Launcher Cart + Turbo Kitchen-Line Boost Pads!',
+    color: '#06b6d4',
+    gravityMult: 1.0,
+    sprinklerGeyser: true,
+  },
+  dmv_driftway: {
+    title: 'NOW SERVING #999!',
+    subtitle: 'Runaway Road-Test Cone Truck + Express Renewal Shortcut!',
+    color: '#f59e0b',
+    gravityMult: 1.0,
+    sprinklerGeyser: false,
+  },
 };
 
 export interface MutationHazard {
@@ -318,6 +332,29 @@ export class TrackMutationController {
 
       for (const t of [0.31, 0.37, 0.52]) {
         this.addGlowingBonusPad(t, 0, 0x38bdf8);
+      }
+    } else if (theme === 'pickleball_club' || theme === 'dmv_driftway') {
+      const isPb = theme === 'pickleball_club';
+      const cart = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: isPb ? 0x06b6d4 : 0xf59e0b, roughness: 0.35, metalness: 0.25 });
+      const topMat = new THREE.MeshStandardMaterial({ color: isPb ? 0xa3e635 : 0x1e293b, roughness: 0.4 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.4, 5.6), bodyMat);
+      body.position.y = 1.6;
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.5, 2.4, 12), topMat);
+      top.position.set(0, 3.4, -0.4);
+      const beacon = makeGlowSprite(isPb ? 0xa3e635 : 0xf97316, 4.0, 0.9);
+      beacon.position.set(0, 4.9, 0);
+      cart.add(body, top, beacon);
+      this.group.add(cart);
+      const hazard: MutationHazard = {
+        position: new THREE.Vector3(),
+        radius: 3.6,
+        label: isPb ? 'ACE’D BY BALL LAUNCHER!' : 'FAILED DMV ROAD TEST!',
+      };
+      this.hazards.push(hazard);
+      this.vehicles.push({ group: cart, t: 0.48, speedT: -0.052, lateralFrac: 0.0, hazard });
+      for (const t of [0.22, 0.56, 0.82]) {
+        this.addGlowingBonusPad(t, 0, isPb ? 0xa3e635 : 0xf59e0b);
       }
     }
   }

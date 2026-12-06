@@ -65,6 +65,20 @@ const CAMERA_SPECS: Record<TrackConfig['id'], TrackCameraSpec> = {
     fov: 58,
     simTime: 1.2,
   },
+  // Frames turquoise Pickleball courts, club nets, pergolas & bouncing neon pickleballs!
+  pickleball_club: {
+    camPos: (s) => s.getWorldPoint(0.05, 6.5, 10.0),
+    lookAt: (s) => s.getWorldPoint(0.18, 0, 4.5),
+    fov: 58,
+    simTime: 1.4,
+  },
+  // Frames DMV "NOW SERVING #407" gantry, orange road-test cones & sliding waiting benches!
+  dmv_driftway: {
+    camPos: (s) => s.getWorldPoint(0.04, 6.0, 10.0),
+    lookAt: (s) => s.getWorldPoint(0.17, 0, 4.5),
+    fov: 58,
+    simTime: 1.4,
+  },
 };
 
 let scratchCanvas: HTMLCanvasElement | null = null;
@@ -85,13 +99,13 @@ function renderRealTrackThumbnail(renderer: THREE.WebGLRenderer, track: TrackCon
 
   const hemi = new THREE.HemisphereLight(
     track.ambientLight,
-    track.id === 'mario_circuit' || track.id === 'hoa_cul_de_sac'
+    track.id === 'mario_circuit' || track.id === 'hoa_cul_de_sac' || track.id === 'pickleball_club'
       ? 0x5c7f5a
       : track.id === 'koopa_beach'
         ? 0xcbb892
         : track.id === 'bowsers_castle'
           ? 0x9a3412
-          : track.id === 'mega_mart'
+          : track.id === 'mega_mart' || track.id === 'dmv_driftway'
             ? 0x94a3b8
             : 0x3b2f7a,
     track.id === 'bowsers_castle' ? 1.25 : 1.05,
