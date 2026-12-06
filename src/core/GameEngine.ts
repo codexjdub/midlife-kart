@@ -8,7 +8,6 @@ import {
   request3DTrackPreviews,
   stepPendingTrackPreview,
   getLoadedTrackPreviewCount,
-  hasPendingTrackPreviews,
 } from '../track/TrackPreviewStudio';
 import { buildKartMesh, KartVisualRig } from '../entities/KartMesh';
 import { warmupDriverTextures } from '../entities/DriverMesh';
@@ -360,13 +359,9 @@ export class GameEngine {
 
     const tryStartDemo = () => {
       if (this.phase !== 'DEMO' || this.builtTrack) return;
-      if (getLoaded3DPortraitCount() < RACERS.length || this.spotlight.isActive() || hasPendingTrackPreviews()) {
-        window.setTimeout(tryStartDemo, 600);
-        return;
-      }
       this.startDemoScene();
     };
-    window.setTimeout(tryStartDemo, 4000);
+    window.setTimeout(tryStartDemo, 350);
 
     // Defer off-screen driver face texture upload so Title Screen paints immediately
     window.setTimeout(() => warmupDriverTextures(this.renderer), 5000);
@@ -1490,10 +1485,10 @@ export class GameEngine {
       return;
     }
 
-    if (this.phase === 'DEMO' && (didPortrait || didTrack || spotlightActive)) {
+    if (this.phase === 'DEMO' && !this.builtTrack) {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-      this.renderer.setClearColor(0x38bdf8, 1);
+      this.renderer.setClearColor(0x0f172a, 1);
       this.renderer.clear();
     } else {
       // 30Hz shadow map cadence halves shadow-pass GPU cost with crisp real-time shadows!
@@ -1540,7 +1535,7 @@ export class GameEngine {
         }
         this.renderer.setScissorTest(false);
         this.renderer.setViewport(0, 0, w, h);
-        if (this.postFx.isActive()) {
+        if (this.postFx.isActive() && this.phase !== 'DEMO') {
           this.postFx.render();
         } else {
           this.renderer.render(this.scene, this.camera);
