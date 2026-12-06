@@ -60,6 +60,7 @@ export class HUD {
   private readonly coPilotAvatarEl: HTMLImageElement;
   private readonly chaosPillEl: HTMLElement;
   private readonly mutationPillEl: HTMLElement;
+  private readonly antiGravPillEl: HTMLElement;
   private readonly battleBarEl: HTMLElement;
   private readonly battleBalloonsEl: HTMLElement;
   private readonly battleScoreEl: HTMLElement;
@@ -162,6 +163,7 @@ export class HUD {
   private cachedItemLabel = '';
   private cachedChaosKey = '';
   private cachedMutKey = '';
+  private cachedAntiGrav = false;
   private cachedRankKey = '';
   private cachedRocketKey = '';
   private cachedThreatKey = '';
@@ -227,6 +229,7 @@ export class HUD {
           <span class="battle-score" id="hud-battle-score">💥 0 POPS</span>
           <span class="battle-clock mono" id="hud-battle-clock">01:30</span>
         </div>
+        <div class="hud-antigrav-pill hidden" id="hud-antigrav-pill">🌀 ANTI-GRAV • BUMP FOR SPIN-BOOST!</div>
         <div class="hud-chaos-pill hidden" id="hud-chaos-pill">🎲 CHAOS MUTATOR</div>
         <div class="hud-mutation-pill hidden" id="hud-mutation-pill">⚡ WORLD MUTATION</div>
       </div>
@@ -387,6 +390,7 @@ export class HUD {
     this.coPilotAvatarEl = this.root.querySelector('#hud-copilot-avatar') as HTMLImageElement;
     this.chaosPillEl = this.root.querySelector('#hud-chaos-pill')!;
     this.mutationPillEl = this.root.querySelector('#hud-mutation-pill')!;
+    this.antiGravPillEl = this.root.querySelector('#hud-antigrav-pill')!;
     this.battleBarEl = this.root.querySelector('#hud-battle-bar')!;
     this.battleBalloonsEl = this.root.querySelector('#hud-battle-balloons')!;
     this.battleScoreEl = this.root.querySelector('#hud-battle-score')!;
@@ -907,6 +911,12 @@ export class HUD {
     } else if (this.cachedChaosKey !== 'off') {
       this.cachedChaosKey = 'off';
       this.chaosPillEl.classList.add('hidden');
+    }
+
+    // MK8 Anti-Gravity Active Pill
+    if (p.isAntiGrav !== this.cachedAntiGrav) {
+      this.cachedAntiGrav = p.isAntiGrav;
+      this.antiGravPillEl.classList.toggle('hidden', !p.isAntiGrav);
     }
 
     // Final-Lap World Mutation Pill

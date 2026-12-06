@@ -113,6 +113,25 @@ export interface SprinklerDef {
   phase: number;
 }
 
+export interface SpinBumperDef {
+  t: number;            // spline progress inside anti-grav zone
+  lateral: number;      // -1..1 fraction of halfWidth
+}
+
+export interface AntiGravZoneDef {
+  tStart: number;       // 0..1 spline start
+  tEnd: number;         // 0..1 spline end (tEnd > tStart)
+  bankAngle: number;    // radians (+ banks right edge up, - banks left edge up)
+  bumpers?: SpinBumperDef[];
+}
+
+export interface ShortcutZoneDef {
+  tStart: number;       // 0..1 spline start
+  tEnd: number;         // 0..1 spline end
+  side: -1 | 1;         // -1 left off-road cut, +1 right off-road cut
+  label: string;
+}
+
 export interface TrackConfig {
   id: TrackTheme;
   cupName: string;
@@ -139,6 +158,8 @@ export interface TrackConfig {
   ramps: RampDef[];
   glideRamps?: GlideRampDef[];
   skyRings?: SkyRingDef[];
+  antiGravZones?: AntiGravZoneDef[];
+  shortcuts?: ShortcutZoneDef[];
   thwomps?: ThwompDef[];
   mowers?: RidingMowerDef[];
   sprinklers?: SprinklerDef[];
@@ -200,6 +221,31 @@ export const TRACKS: TrackConfig[] = [
     skyRings: [
       { t: 0.49, lateral: 0, height: 11.5 },
       { t: 0.53, lateral: -0.15, height: 10.5 },
+    ],
+    antiGravZones: [
+      {
+        tStart: 0.16,
+        tEnd: 0.36,
+        bankAngle: -0.34,
+        bumpers: [
+          { t: 0.21, lateral: -0.35 },
+          { t: 0.27, lateral: 0.32 },
+          { t: 0.32, lateral: -0.25 },
+        ],
+      },
+      {
+        tStart: 0.66,
+        tEnd: 0.84,
+        bankAngle: 0.32,
+        bumpers: [
+          { t: 0.71, lateral: 0.3 },
+          { t: 0.78, lateral: -0.3 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.56, tEnd: 0.63, side: -1, label: 'Hillside Apex Cut' },
+      { tStart: 0.85, tEnd: 0.91, side: 1, label: 'Castle Lawn Cut' },
     ],
     itemBoxProgress: [0.11, 0.36, 0.62, 0.85],
     coinLines: [
@@ -263,6 +309,21 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.38, lateral: 0, height: 12.0 },
       { t: 0.42, lateral: 0.15, height: 11.0 },
     ],
+    antiGravZones: [
+      {
+        tStart: 0.54,
+        tEnd: 0.76,
+        bankAngle: -0.36,
+        bumpers: [
+          { t: 0.59, lateral: 0.3 },
+          { t: 0.66, lateral: -0.32 },
+          { t: 0.72, lateral: 0.28 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.46, tEnd: 0.52, side: -1, label: 'Lagoon Sandbar Cut' },
+    ],
     itemBoxProgress: [0.12, 0.37, 0.61, 0.84],
     coinLines: [
       { tStart: 0.06, count: 5, lateral: 0.3 },
@@ -324,6 +385,30 @@ export const TRACKS: TrackConfig[] = [
     skyRings: [
       { t: 0.63, lateral: 0, height: 12.5 },
       { t: 0.67, lateral: 0.1, height: 11.5 },
+    ],
+    antiGravZones: [
+      {
+        tStart: 0.26,
+        tEnd: 0.48,
+        bankAngle: 0.40,
+        bumpers: [
+          { t: 0.31, lateral: -0.3 },
+          { t: 0.38, lateral: 0.3 },
+          { t: 0.43, lateral: -0.28 },
+        ],
+      },
+      {
+        tStart: 0.78,
+        tEnd: 0.92,
+        bankAngle: -0.38,
+        bumpers: [
+          { t: 0.83, lateral: 0.28 },
+          { t: 0.88, lateral: -0.28 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.16, tEnd: 0.22, side: 1, label: 'Ember Bridge Cut' },
     ],
     thwomps: [
       { t: 0.21, lateral: -0.32, phase: 0.0 },
@@ -396,6 +481,38 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.44, lateral: 0, height: 11.5 },
       { t: 0.74, lateral: 0, height: 12.5 },
     ],
+    antiGravZones: [
+      {
+        tStart: 0.12,
+        tEnd: 0.33,
+        bankAngle: -0.44,
+        bumpers: [
+          { t: 0.17, lateral: -0.3 },
+          { t: 0.23, lateral: 0.3 },
+          { t: 0.29, lateral: -0.25 },
+        ],
+      },
+      {
+        tStart: 0.48,
+        tEnd: 0.67,
+        bankAngle: 0.44,
+        bumpers: [
+          { t: 0.53, lateral: 0.3 },
+          { t: 0.60, lateral: -0.3 },
+        ],
+      },
+      {
+        tStart: 0.80,
+        tEnd: 0.94,
+        bankAngle: -0.40,
+        bumpers: [
+          { t: 0.86, lateral: 0.25 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.04, tEnd: 0.10, side: 1, label: 'Starlight Apex Skip' },
+    ],
     itemBoxProgress: [0.13, 0.35, 0.59, 0.82],
     coinLines: [
       { tStart: 0.04, count: 5, lateral: 0 },
@@ -456,6 +573,20 @@ export const TRACKS: TrackConfig[] = [
     skyRings: [
       { t: 0.52, lateral: 0, height: 11.5 },
       { t: 0.56, lateral: 0.12, height: 10.5 },
+    ],
+    antiGravZones: [
+      {
+        tStart: 0.20,
+        tEnd: 0.40,
+        bankAngle: -0.34,
+        bumpers: [
+          { t: 0.25, lateral: 0.3 },
+          { t: 0.33, lateral: -0.3 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.64, tEnd: 0.72, side: 1, label: 'Neighbor Lawn Cut' },
     ],
     mowers: [
       { t: 0.16, speed: 1.35, range: 0.72, phase: 0.2, color: 0x15803d },
@@ -534,6 +665,21 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.69, lateral: 0, height: 12.0 },
       { t: 0.73, lateral: -0.1, height: 10.5 },
     ],
+    antiGravZones: [
+      {
+        tStart: 0.22,
+        tEnd: 0.44,
+        bankAngle: -0.34,
+        bumpers: [
+          { t: 0.28, lateral: -0.3 },
+          { t: 0.36, lateral: 0.3 },
+          { t: 0.41, lateral: -0.25 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.78, tEnd: 0.86, side: 1, label: 'Cart Corral Cut' },
+    ],
     // Stray motorized shopping-cart hazards patrolling the parking lot & aisles!
     mowers: [
       { t: 0.14, speed: 1.35, range: 0.72, phase: 0.4, color: 0xdc2626 },
@@ -599,6 +745,20 @@ export const TRACKS: TrackConfig[] = [
     skyRings: [
       { t: 0.81, lateral: 0, height: 11.5 },
       { t: 0.85, lateral: 0.1, height: 10.0 },
+    ],
+    antiGravZones: [
+      {
+        tStart: 0.24,
+        tEnd: 0.46,
+        bankAngle: -0.35,
+        bumpers: [
+          { t: 0.30, lateral: 0.3 },
+          { t: 0.39, lateral: -0.3 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.55, tEnd: 0.63, side: -1, label: 'Clubhouse Patio Cut' },
     ],
     // Giant bouncing neon-lime pickleball court sweepers!
     mowers: [
@@ -670,6 +830,20 @@ export const TRACKS: TrackConfig[] = [
       { t: 0.68, lateral: 0, height: 11.2 },
       { t: 0.72, lateral: -0.1, height: 9.8 },
     ],
+    antiGravZones: [
+      {
+        tStart: 0.20,
+        tEnd: 0.42,
+        bankAngle: -0.36,
+        bumpers: [
+          { t: 0.26, lateral: -0.3 },
+          { t: 0.35, lateral: 0.3 },
+        ],
+      },
+    ],
+    shortcuts: [
+      { tStart: 0.76, tEnd: 0.84, side: 1, label: 'Parallel-Park Cut' },
+    ],
     // Sliding DMV waiting-room bench / orange-cone hazards!
     mowers: [
       { t: 0.16, speed: 1.45, range: 0.74, phase: 0.6, color: 0xf97316 },
@@ -696,6 +870,15 @@ export function mirrorTrackConfig(track: TrackConfig): TrackConfig {
     ramps: track.ramps.map((r) => ({ ...r, lateral: -r.lateral })),
     glideRamps: track.glideRamps?.map((g) => ({ ...g, lateral: -g.lateral })),
     skyRings: track.skyRings?.map((s) => ({ ...s, lateral: -s.lateral })),
+    antiGravZones: track.antiGravZones?.map((z) => ({
+      ...z,
+      bankAngle: -z.bankAngle,
+      bumpers: z.bumpers?.map((b) => ({ ...b, lateral: -b.lateral })),
+    })),
+    shortcuts: track.shortcuts?.map((sc) => ({
+      ...sc,
+      side: (sc.side === 1 ? -1 : 1) as -1 | 1,
+    })),
     thwomps: track.thwomps?.map((th) => ({ ...th, lateral: -th.lateral })),
     mowers: track.mowers?.map((m) => ({ ...m, phase: m.phase + Math.PI })),
     sprinklers: track.sprinklers?.map((sp) => ({ ...sp, side: (sp.side === 1 ? -1 : 1) as -1 | 1 })),

@@ -896,31 +896,37 @@ export class AudioEngine {
       }
     }
 
-    // 2. Rhythmic Rhodes / chord stabs on off-beat accents
+    // 2. MK8 Big-Band Brass Section Stabs & Rhythmic Rhodes Chords
     if (!this.starMode && harmFreq > 0 && step % 2 === 0) {
-      this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1650, attack: 0.014, reverb: 0.3, delay, bus: 'music' });
-      this.playSynthVoice(harmFreq * 1.25, 0.18, 'sine', 0.014, { cutoff: 1800, attack: 0.016, reverb: 0.25, delay, bus: 'music' });
+      const isBigBandHit = step % 8 === 0 || step % 16 === 6;
+      if (isBigBandHit) {
+        this.playBrassNote(harmFreq, 0.16, 0.024, delay, 'music');
+        this.playBrassNote(harmFreq * 1.25, 0.15, 0.018, delay, 'music');
+      } else {
+        this.playSynthVoice(harmFreq, 0.22, 'triangle', 0.022, { cutoff: 1650, attack: 0.014, reverb: 0.3, delay, bus: 'music' });
+        this.playSynthVoice(harmFreq * 1.25, 0.18, 'sine', 0.014, { cutoff: 1800, attack: 0.016, reverb: 0.25, delay, bus: 'music' });
+      }
     }
 
-    // 3. Funky slap-bassline
+    // 3. Funky MK8 Slap-Bassline with crisp thumb-slap transient!
     if (step % 2 === 0) {
-      this.playSynthVoice(bassFreq, 0.18, 'triangle', 0.072, { cutoff: 540, attack: 0.005, delay, bus: 'music' });
-      this.playSynthVoice(bassFreq * 2, 0.09, 'sawtooth', 0.018, { cutoff: 950, attack: 0.004, delay, bus: 'music' });
+      this.playSynthVoice(bassFreq, 0.19, 'triangle', 0.078, { cutoff: 620, attack: 0.004, delay, bus: 'music' });
+      this.playSynthVoice(bassFreq * 2, 0.085, 'sawtooth', 0.026, { cutoff: 1350, attack: 0.002, delay, bus: 'music' });
     } else if (step % 4 === 3) {
-      this.playSynthVoice(bassFreq * 2, 0.08, 'triangle', 0.028, { cutoff: 820, attack: 0.004, delay, bus: 'music' });
+      this.playSynthVoice(bassFreq * 2, 0.08, 'sawtooth', 0.032, { cutoff: 1450, attack: 0.002, delay, bus: 'music' });
     }
 
     // 4. Tight studio drum kit
     const beat = step % 8;
     const barEnd = step % 32 >= 28;
     if (beat === 0 || beat === 4) {
-      this.playSynthVoice(130, 0.09, 'sine', 0.082, { slideTo: 42, cutoff: 260, attack: 0.003, delay, bus: 'music' });
+      this.playSynthVoice(134, 0.095, 'sine', 0.088, { slideTo: 42, cutoff: 280, attack: 0.003, delay, bus: 'music' });
     } else if (beat === 2 || beat === 6 || (barEnd && beat === 7)) {
-      this.playSynthVoice(185, 0.05, 'triangle', 0.036, { slideTo: 95, cutoff: 650, attack: 0.002, delay, bus: 'music' });
-      this.playNoiseBurst(0.072, 0.032, 'bandpass', 2100, { q: 1.3, reverb: 0.18, delay, bus: 'music' });
+      this.playSynthVoice(190, 0.052, 'triangle', 0.04, { slideTo: 95, cutoff: 700, attack: 0.002, delay, bus: 'music' });
+      this.playNoiseBurst(0.075, 0.036, 'bandpass', 2200, { q: 1.3, reverb: 0.2, delay, bus: 'music' });
     } else {
       const openHat = beat === 7;
-      this.playNoiseBurst(openHat ? 0.075 : 0.026, openHat ? 0.016 : 0.012, 'highpass', 6800, { delay, bus: 'music' });
+      this.playNoiseBurst(openHat ? 0.08 : 0.026, openHat ? 0.018 : 0.013, 'highpass', 7200, { delay, bus: 'music' });
     }
   }
 
@@ -1197,6 +1203,32 @@ export class AudioEngine {
   public playBalloonPop() {
     this.playNoiseBurst(0.065, 0.24, 'bandpass', 1800, { freqEnd: 420, q: 1.4, attack: 0.002, reverb: 0.25 });
     this.playSynthVoice(520, 0.08, 'triangle', 0.16, { slideTo: 110, cutoff: 2600, attack: 0.002 });
+  }
+
+  public playAntiGravEnter() {
+    this.playSynthVoice(220, 0.34, 'sine', 0.11, { slideTo: 660, cutoff: 3200, attack: 0.02, reverb: 0.45 });
+    this.playSynthVoice(330, 0.28, 'triangle', 0.075, { slideTo: 880, cutoff: 3600, attack: 0.015, delay: 0.04, reverb: 0.4 });
+  }
+
+  public playSpinBoost() {
+    this.playSample('boost', 0.36, { rate: 1.18, reverb: 0.35 });
+    this.playBellNote(783.99, 0.12, 0.085, 0);
+    this.playBellNote(1046.5, 0.15, 0.095, 0.045);
+    this.playBellNote(1567.98, 0.26, 0.10, 0.09);
+    this.playSynthVoice(360, 0.26, 'sawtooth', 0.08, { slideTo: 1120, cutoff: 3400, attack: 0.008, reverb: 0.3 });
+  }
+
+  public playShortcut() {
+    this.playSample('boost', 0.34, { rate: 1.12, reverb: 0.3 });
+    this.playBrassNote(523.25, 0.14, 0.085, 0);
+    this.playBrassNote(659.25, 0.14, 0.09, 0.065);
+    this.playBellNote(1046.5, 0.28, 0.105, 0.12);
+    this.playBellNote(1318.51, 0.30, 0.095, 0.17);
+  }
+
+  public playWallScrape() {
+    this.playNoiseBurst(0.11, 0.095, 'bandpass', 3200, { freqEnd: 1650, q: 3.4, attack: 0.004, reverb: 0.18 });
+    this.playSynthVoice(1420, 0.07, 'sawtooth', 0.032, { slideTo: 860, cutoff: 3200, attack: 0.003 });
   }
 
   /** Plays a hilarious character-specific kart horn when pressing H / L3! */

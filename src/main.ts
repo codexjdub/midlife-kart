@@ -888,6 +888,8 @@ if (enableDebugHooks) {
     triggerMutation: () => engine.debugTriggerMutation(),
     setChaosMutator: (id: ChaosMutatorId) => engine.debugSetChaosMutator(id),
     teleportToGlideRamp: (index = 0) => engine.debugTeleportToGlideRamp(index),
+    teleportToAntiGrav: (index = 0) => engine.debugTeleportToAntiGrav(index),
+    triggerSpinBoost: () => engine.debugTriggerSpinBoost(),
     triggerPhotoFinish: (quickResults = false) => engine.debugTriggerPhotoFinish(quickResults),
     getPolaroid: () => engine.debugGetPolaroid(),
     forceTouchUI: (active: boolean) => hud.setForceTouchUI(active),

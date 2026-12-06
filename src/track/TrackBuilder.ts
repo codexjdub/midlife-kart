@@ -51,6 +51,13 @@ export interface SkyRingInstance {
   mesh: THREE.Group;
 }
 
+export interface SpinBumperInstance {
+  t: number;
+  position: THREE.Vector3;
+  radius: number;
+  mesh: THREE.Group;
+}
+
 export interface CoinInstance {
   id: number;
   position: THREE.Vector3;
@@ -110,6 +117,7 @@ export interface BuiltTrack {
   ramps: RampInstance[];
   glideRamps: GlideRampInstance[];
   skyRings: SkyRingInstance[];
+  spinBumpers: SpinBumperInstance[];
   coins: CoinInstance[];
   thwomps: ThwompInstance[];
   mowers: MowerInstance[];
@@ -826,11 +834,14 @@ function buildRibbonGeometry(
     const lOff = leftOffsetFn(f.halfWidth);
     const rOff = rightOffsetFn(f.halfWidth);
     const v = (i / n) * vRepeatTotal;
+    const bankSin = Math.sin(f.bankAngle);
+    const lClamped = THREE.MathUtils.clamp(lOff, -f.halfWidth - 2.0, f.halfWidth + 2.0);
+    const rClamped = THREE.MathUtils.clamp(rOff, -f.halfWidth - 2.0, f.halfWidth + 2.0);
 
     const pL = f.position.clone().addScaledVector(f.right, lOff);
     const pR = f.position.clone().addScaledVector(f.right, rOff);
-    pL.y += yOffset;
-    pR.y += yOffset;
+    pL.y += yOffset + bankSin * lClamped;
+    pR.y += yOffset + bankSin * rClamped;
 
     positions.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
     normals.push(f.normal.x, f.normal.y, f.normal.z, f.normal.x, f.normal.y, f.normal.z);
@@ -862,6 +873,7 @@ function buildVerticalWallRibbon(
   uRepeatTotal: number,
   skipOpenEdge = false,
   flipU = false,
+  applyBank = false,
 ): THREE.BufferGeometry {
   const frames = spline.frames;
   const n = frames.length;
@@ -875,10 +887,62 @@ function buildVerticalWallRibbon(
     const f1 = frames[(i + 1) % n];
     if (skipOpenEdge && (f0.openEdge || f1.openEdge)) continue;
 
-    const p0 = f0.position.clone().addScaledVector(f0.right, lateralFn(f0.halfWidth));
-    const p1 = f1.position.clone().addScaledVector(f1.right, lateralFn(f1.halfWidth));
+    const lat0 = lateralFn(f0.halfWidth);
+    const lat1 = lateralFn(f1.halfWidth);
+    const p0 = f0.position.clone().addScaledVector(f0.right, lat0);
+    const p1 = f1.position.clone().addScaledVector(f1.right, lat1);
+    const bankY0 = applyBank ? Math.sin(f0.bankAngle) * THREE.MathUtils.clamp(lat0, -f0.halfWidth - 2.0, f0.halfWidth + 2.0) : 0;
+    const bankY1 = applyBank ? Math.sin(f1.bankAngle) * THREE.MathUtils.clamp(lat1, -f1.halfWidth - 2.0, f1.halfWidth + 2.0) : 0;
     const u0 = (flipU ? -1 : 1) * (i / n) * uRepeatTotal;
     const u1 = (flipU ? -1 : 1) * ((i + 1) / n) * uRepeatTotal;
+
+    positions.push(
+      p0.x, p0.y + yBottom, p0.z,
+      p0.x, p0.y + bankY0 + yTop, p0.z,
+      p1.x, p1.y + yBottom, p1.z,
+      p1.x, p1.y + bankY1 + yTop, p1.z,
+    );
+    uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
+
+    indices.push(vCursor, vCursor + 2, vCursor + 1, vCursor + 1, vCursor + 2, vCursor + 3);
+    vCursor += 4;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds glowing electric-blue MK8 Anti-Gravity curb rails strictly along Anti-Grav segments. */
+function buildAntiGravRailRibbon(
+  spline: TrackSpline,
+  side: -1 | 1,
+  yBottom: number,
+  yTop: number,
+): THREE.BufferGeometry | null {
+  const frames = spline.frames;
+  const n = frames.length;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vCursor = 0;
+
+  for (let i = 0; i < n; i++) {
+    const f0 = frames[i];
+    const f1 = frames[(i + 1) % n];
+    if (!f0.isAntiGrav && !f1.isAntiGrav) continue;
+
+    const lat0 = side * (f0.halfWidth + 0.45);
+    const lat1 = side * (f1.halfWidth + 0.45);
+    const p0 = f0.position.clone().addScaledVector(f0.right, lat0);
+    const p1 = f1.position.clone().addScaledVector(f1.right, lat1);
+    p0.y += Math.sin(f0.bankAngle) * lat0;
+    p1.y += Math.sin(f1.bankAngle) * lat1;
+    const u0 = (i / n) * 48;
+    const u1 = ((i + 1) / n) * 48;
 
     positions.push(
       p0.x, p0.y + yBottom, p0.z,
@@ -887,11 +951,11 @@ function buildVerticalWallRibbon(
       p1.x, p1.y + yTop, p1.z,
     );
     uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
-
     indices.push(vCursor, vCursor + 2, vCursor + 1, vCursor + 1, vCursor + 2, vCursor + 3);
     vCursor += 4;
   }
 
+  if (vCursor === 0) return null;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -1157,9 +1221,9 @@ export function buildTrackScene(
     metalness: 0.3,
     side: THREE.DoubleSide,
   });
-  const deckDrop = config.id === 'bowsers_castle' ? -4.8 : config.id === 'rainbow_road' ? -1.4 : -2.4;
-  const leftDeckEdge = buildVerticalWallRibbon(spline, (hw) => -hw - 1.7, deckDrop, 0.14, 32, false);
-  const rightDeckEdge = buildVerticalWallRibbon(spline, (hw) => hw + 1.7, deckDrop, 0.14, 32, false);
+  const deckDrop = config.id === 'bowsers_castle' ? -6.5 : config.id === 'rainbow_road' ? -2.2 : -5.5;
+  const leftDeckEdge = buildVerticalWallRibbon(spline, (hw) => -hw - 1.7, deckDrop, 0.14, 32, false, false, true);
+  const rightDeckEdge = buildVerticalWallRibbon(spline, (hw) => hw + 1.7, deckDrop, 0.14, 32, false, false, true);
   disposables.push(deckWallMat, leftDeckEdge, rightDeckEdge);
   group.add(new THREE.Mesh(leftDeckEdge, deckWallMat), new THREE.Mesh(rightDeckEdge, deckWallMat));
 
@@ -1222,8 +1286,8 @@ export function buildTrackScene(
     });
     const railHeight = config.id === 'bowsers_castle' ? 2.4 : isRainbow ? 1.45 : isPicket ? 1.65 : 1.7;
     const railRepeats = Math.round(spline.totalLength / (isPicket ? 12 : 26));
-    const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false);
-    const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true);
+    const leftRailGeo = buildVerticalWallRibbon(spline, (hw) => -railOffset(hw), 0, railHeight, railRepeats, true, false, isRainbow);
+    const rightRailGeo = buildVerticalWallRibbon(spline, (hw) => railOffset(hw), 0, railHeight, railRepeats, true, true, isRainbow);
     disposables.push(railTex, railMat, leftRailGeo, rightRailGeo);
     group.add(new THREE.Mesh(leftRailGeo, railMat), new THREE.Mesh(rightRailGeo, railMat));
   }
@@ -1385,7 +1449,7 @@ export function buildTrackScene(
     map: boostTex,
     emissiveMap: boostTex,
     emissive: 0xffffff,
-    emissiveIntensity: 0.85,
+    emissiveIntensity: 1.45,
     roughness: 0.2,
     side: THREE.DoubleSide,
   });
@@ -1398,6 +1462,7 @@ export function buildTrackScene(
     const frame = spline.getFrameAtT(bp.t);
     const lat = bp.lateral * frame.halfWidth;
     const pos = frame.position.clone().addScaledVector(frame.right, lat);
+    pos.y += Math.sin(frame.bankAngle) * lat;
     trackBatch.addWorld(
       boostUnitGeo,
       boostMat,
@@ -1406,7 +1471,7 @@ export function buildTrackScene(
       pos.z,
       0,
       Math.atan2(frame.tangent.x, frame.tangent.z),
-      0,
+      -frame.bankAngle,
       1,
       1,
       bp.length ?? 10.2,
@@ -1451,9 +1516,11 @@ export function buildTrackScene(
     const frame = spline.getFrameAtT(rDef.t);
     const lat = rDef.lateral * frame.halfWidth;
     const pos = frame.position.clone().addScaledVector(frame.right, lat);
+    pos.y += Math.sin(frame.bankAngle) * lat;
 
     trackDummy.position.copy(pos);
-    trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), 0);
+    trackDummy.rotation.order = 'YXZ';
+    trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), -frame.bankAngle);
     trackDummy.scale.set(1, 1, 1);
     trackDummy.updateMatrix();
     const rm = trackDummy.matrix;
@@ -1495,7 +1562,7 @@ export function buildTrackScene(
       map: glideTex,
       emissiveMap: glideTex,
       emissive: 0x38bdf8,
-      emissiveIntensity: 0.95,
+      emissiveIntensity: 1.55,
       roughness: 0.18,
       side: THREE.DoubleSide,
     });
@@ -1516,6 +1583,7 @@ export function buildTrackScene(
       const pos = frame.position.clone().addScaledVector(frame.right, lat);
 
       trackDummy.position.copy(pos);
+      trackDummy.rotation.order = 'YXZ';
       trackDummy.rotation.set(0, Math.atan2(frame.tangent.x, frame.tangent.z), 0);
       trackDummy.scale.set(1, 1, 1);
       trackDummy.updateMatrix();
@@ -1541,7 +1609,312 @@ export function buildTrackScene(
     }
   }
 
+  // 9c. MK8 Glowing Electric-Blue Anti-Gravity Entry/Exit Strips & Rails!
+  const agStripMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 2.2,
+    roughness: 0.15,
+    metalness: 0.25,
+    side: THREE.DoubleSide,
+  });
+  const agStripGeo = new THREE.PlaneGeometry(1, 2.2);
+  agStripGeo.rotateX(-Math.PI / 2);
+  const agPylonGeo = new THREE.CylinderGeometry(0.28, 0.36, 4.6, 8);
+  const agPylonMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.6,
+    metalness: 0.65,
+    roughness: 0.25,
+  });
+  disposables.push(agStripMat, agStripGeo, agPylonGeo, agPylonMat);
+
+  if (config.antiGravZones && config.antiGravZones.length > 0) {
+    const leftAgRail = buildAntiGravRailRibbon(spline, -1, 0.14, 1.12);
+    const rightAgRail = buildAntiGravRailRibbon(spline, 1, 0.14, 1.12);
+    if (leftAgRail) {
+      disposables.push(leftAgRail);
+      group.add(new THREE.Mesh(leftAgRail, agStripMat));
+    }
+    if (rightAgRail) {
+      disposables.push(rightAgRail);
+      group.add(new THREE.Mesh(rightAgRail, agStripMat));
+    }
+
+    for (const z of config.antiGravZones) {
+      for (const gateT of [z.tStart, z.tEnd]) {
+        const gf = spline.getFrameAtT(gateT);
+        const yaw = Math.atan2(gf.tangent.x, gf.tangent.z);
+        trackBatch.addWorld(
+          agStripGeo,
+          agStripMat,
+          gf.position.x,
+          gf.position.y + 0.18,
+          gf.position.z,
+          0,
+          yaw,
+          -gf.bankAngle,
+          gf.halfWidth * 2.02,
+          1,
+          1,
+        );
+        for (const s of [-1, 1]) {
+          const lat = s * (gf.halfWidth + 1.0);
+          const pp = gf.position.clone().addScaledVector(gf.right, lat);
+          pp.y += Math.sin(gf.bankAngle) * lat + 2.3;
+          trackBatch.addWorld(agPylonGeo, agPylonMat, pp.x, pp.y, pp.z, 0, yaw, -gf.bankAngle);
+        }
+      }
+    }
+  }
+
+  // 9d. Off-Road Mushroom Shortcut Landmarks (Glowing Lime/Gold Chevrons + Off-Road Guide Strips!)
+  if (config.shortcuts && config.shortcuts.length > 0) {
+    const scCanvas = document.createElement('canvas');
+    scCanvas.width = 256;
+    scCanvas.height = 128;
+    const sctx = scCanvas.getContext('2d')!;
+    sctx.fillStyle = '#052e16';
+    sctx.fillRect(0, 0, 256, 128);
+    sctx.strokeStyle = '#4ade80';
+    sctx.lineWidth = 8;
+    sctx.strokeRect(4, 4, 248, 120);
+    sctx.fillStyle = '#facc15';
+    sctx.font = '900 26px system-ui, sans-serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('SHORTCUT >>>', 128, 64, 224);
+    const scTex = new THREE.CanvasTexture(scCanvas);
+    scTex.colorSpace = THREE.SRGBColorSpace;
+    const scSignMat = new THREE.MeshStandardMaterial({
+      map: scTex,
+      emissiveMap: scTex,
+      emissive: 0x4ade80,
+      emissiveIntensity: 1.35,
+      roughness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    const scSignGeo = new THREE.BoxGeometry(5.8, 2.2, 0.3);
+    const scStripGeo = new THREE.PlaneGeometry(3.4, 3.8);
+    scStripGeo.rotateX(-Math.PI / 2);
+    const scStripMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x22c55e,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    disposables.push(scTex, scSignMat, scSignGeo, scStripGeo, scStripMat);
+
+    for (const sc of config.shortcuts) {
+      const fEntry = spline.getFrameAtT(sc.tStart);
+      const yawEntry = Math.atan2(fEntry.tangent.x, fEntry.tangent.z);
+      const entryLat = sc.side * (fEntry.halfWidth + 3.2);
+      const entryPos = fEntry.position.clone().addScaledVector(fEntry.right, entryLat);
+      trackDummy.position.set(entryPos.x, entryPos.y, entryPos.z);
+      trackDummy.rotation.order = 'YXZ';
+      trackDummy.rotation.set(0, yawEntry + Math.PI, 0);
+      trackDummy.scale.set(1, 1, 1);
+      trackDummy.updateMatrix();
+      trackBatch.addLocal(scSignGeo, scSignMat, trackDummy.matrix, 0, 3.6, 0, 0, 0, 0);
+      trackBatch.addLocal(signPoleGeo, steelMat, trackDummy.matrix, -1.8, 1.8, 0);
+      trackBatch.addLocal(signPoleGeo, steelMat, trackDummy.matrix, 1.8, 1.8, 0);
+
+      // Glowing off-road path chevron tiles across the shortcut cut!
+      const steps = 4;
+      for (let k = 0; k < steps; k++) {
+        const st = THREE.MathUtils.lerp(sc.tStart + 0.008, sc.tEnd - 0.008, k / (steps - 1));
+        const sf = spline.getFrameAtT(st);
+        const slat = sc.side * (sf.halfWidth + 2.8);
+        const sp = sf.position.clone().addScaledVector(sf.right, slat);
+        trackBatch.addWorld(
+          scStripGeo,
+          scStripMat,
+          sp.x,
+          sp.y + 0.16,
+          sp.z,
+          0,
+          Math.atan2(sf.tangent.x, sf.tangent.z),
+          0,
+        );
+      }
+    }
+  }
+
+  // 9e. Animated 3D Spectator Grandstands (Bleachers via trackBatch + Cheering Fans via 2 InstancedMeshes!)
+  interface SpectatorMeta {
+    x: number;
+    y: number;
+    z: number;
+    phase: number;
+    speed: number;
+  }
+  const spectatorMetas: SpectatorMeta[] = [];
+  if (config.id !== 'rainbow_road') {
+    const bleacherStepGeo = new THREE.BoxGeometry(22.0, 1.0, 1.8);
+    const bleacherMat = new THREE.MeshStandardMaterial({
+      color: config.id === 'bowsers_castle' ? 0x334155 : 0xe2e8f0,
+      roughness: 0.65,
+      metalness: 0.15,
+    });
+    const canopyGeo = new THREE.BoxGeometry(22.8, 0.4, 7.6);
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(config.accentColor),
+      roughness: 0.4,
+    });
+    const standPostGeo = new THREE.CylinderGeometry(0.24, 0.24, 7.2, 8);
+    disposables.push(bleacherStepGeo, bleacherMat, canopyGeo, canopyMat, standPostGeo);
+
+    const standPlacements: { t: number; side: -1 | 1 }[] = [
+      { t: 0.032, side: -1 },
+      { t: 0.032, side: 1 },
+      { t: 0.068, side: -1 },
+      { t: 0.50, side: 1 },
+    ];
+    for (const sp of standPlacements) {
+      const sf = spline.getFrameAtT(sp.t);
+      if (sf.openEdge || sf.isAntiGrav) continue;
+      const dist = railOffset(sf.halfWidth) + 2.6;
+      const standPos = sf.position.clone().addScaledVector(sf.right, sp.side * dist);
+      // Face toward the track!
+      const yaw = Math.atan2(sf.tangent.x, sf.tangent.z) + (sp.side === 1 ? -Math.PI / 2 : Math.PI / 2);
+      trackDummy.position.set(standPos.x, standPos.y, standPos.z);
+      trackDummy.rotation.order = 'YXZ';
+      trackDummy.rotation.set(0, yaw, 0);
+      trackDummy.scale.set(1, 1, 1);
+      trackDummy.updateMatrix();
+      const sm = trackDummy.matrix;
+
+      // 3 tiered bleacher steps + awning canopy
+      for (let tier = 0; tier < 3; tier++) {
+        trackBatch.addLocal(bleacherStepGeo, bleacherMat, sm, 0, 0.55 + tier * 1.15, -tier * 1.9);
+      }
+      trackBatch.addLocal(canopyGeo, canopyMat, sm, 0, 7.2, -1.8, 0.12, 0, 0);
+      for (const px of [-10.4, 10.4]) {
+        trackBatch.addLocal(standPostGeo, steelMat, sm, px, 3.6, -4.6);
+      }
+
+      // Populate ~30 cheering spectators per grandstand (3 rows × 10 seats)
+      const localV = new THREE.Vector3();
+      for (let tier = 0; tier < 3; tier++) {
+        for (let seat = 0; seat < 10; seat++) {
+          const sx = -9.4 + seat * 2.08 + ((tier % 2) * 0.45);
+          const sy = 1.65 + tier * 1.15;
+          const sz = -tier * 1.9;
+          localV.set(sx, sy, sz).applyMatrix4(sm);
+          spectatorMetas.push({
+            x: localV.x,
+            y: localV.y,
+            z: localV.z,
+            phase: seat * 0.42 + tier * 0.75 + sp.t * 12,
+            speed: 5.2 + ((seat + tier) % 3) * 0.9,
+          });
+        }
+      }
+    }
+  }
+
+  let spectatorBodyInst: THREE.InstancedMesh | null = null;
+  let spectatorHeadInst: THREE.InstancedMesh | null = null;
+  if (spectatorMetas.length > 0) {
+    const bodyGeo = new THREE.CapsuleGeometry(0.36, 0.62, 4, 6);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+    const headGeo = new THREE.SphereGeometry(0.32, 8, 6);
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+    disposables.push(bodyGeo, bodyMat, headGeo, headMat);
+
+    spectatorBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, spectatorMetas.length);
+    spectatorHeadInst = new THREE.InstancedMesh(headGeo, headMat, spectatorMetas.length);
+    spectatorBodyInst.frustumCulled = false;
+    spectatorHeadInst.frustumCulled = false;
+
+    const jerseyPalette = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7, 0xec4899, 0x06b6d4];
+    const headPalette = [0xfde68a, 0xfdba74, 0xd6a679, 0x92400e, 0xfef08a, 0xffedd5];
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < spectatorMetas.length; i++) {
+      const m = spectatorMetas[i];
+      trackDummy.position.set(m.x, m.y, m.z);
+      trackDummy.rotation.set(0, 0, 0);
+      trackDummy.scale.set(1, 1, 1);
+      trackDummy.updateMatrix();
+      spectatorBodyInst.setMatrixAt(i, trackDummy.matrix);
+      tmpCol.setHex(jerseyPalette[i % jerseyPalette.length]);
+      spectatorBodyInst.setColorAt(i, tmpCol);
+
+      trackDummy.position.set(m.x, m.y + 0.72, m.z);
+      trackDummy.updateMatrix();
+      spectatorHeadInst.setMatrixAt(i, trackDummy.matrix);
+      tmpCol.setHex(headPalette[i % headPalette.length]);
+      spectatorHeadInst.setColorAt(i, tmpCol);
+    }
+    spectatorBodyInst.instanceMatrix.needsUpdate = true;
+    spectatorHeadInst.instanceMatrix.needsUpdate = true;
+    if (spectatorBodyInst.instanceColor) spectatorBodyInst.instanceColor.needsUpdate = true;
+    if (spectatorHeadInst.instanceColor) spectatorHeadInst.instanceColor.needsUpdate = true;
+    group.add(spectatorBodyInst, spectatorHeadInst);
+    disposables.push(spectatorBodyInst, spectatorHeadInst);
+  }
+
   trackBatch.flush(group, disposables);
+
+  // 9f. Rotating MK8 Anti-Gravity Spin-Boost Bumpers!
+  const spinBumpers: SpinBumperInstance[] = [];
+  if (config.antiGravZones && config.antiGravZones.length > 0) {
+    const pedGeo = new THREE.CylinderGeometry(0.9, 1.3, 1.35, 14);
+    const pedMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      metalness: 0.75,
+      roughness: 0.25,
+    });
+    const rotorGeo = new THREE.TorusGeometry(1.55, 0.34, 10, 20);
+    rotorGeo.rotateX(Math.PI / 2);
+    const rotorMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 2.5,
+      roughness: 0.12,
+      metalness: 0.3,
+    });
+    const capGeo = new THREE.OctahedronGeometry(0.82, 0);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 2.2,
+      roughness: 0.1,
+    });
+    disposables.push(pedGeo, pedMat, rotorGeo, rotorMat, capGeo, capMat);
+
+    for (const z of config.antiGravZones) {
+      if (!z.bumpers) continue;
+      for (const b of z.bumpers) {
+        const frame = spline.getFrameAtT(b.t);
+        const lat = b.lateral * frame.halfWidth;
+        const pos = frame.position.clone().addScaledVector(frame.right, lat);
+        pos.y += Math.sin(frame.bankAngle) * lat;
+
+        const bg = new THREE.Group();
+        bg.position.copy(pos);
+        bg.rotation.order = 'YXZ';
+        bg.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
+        bg.rotation.z = -frame.bankAngle;
+
+        const ped = new THREE.Mesh(pedGeo, pedMat);
+        ped.position.y = 0.68;
+        const rotor = new THREE.Mesh(rotorGeo, rotorMat);
+        rotor.position.y = 1.45;
+        const cap = new THREE.Mesh(capGeo, capMat);
+        cap.position.y = 2.05;
+        const halo = makeGlowSprite(0x38bdf8, 5.4, 0.62);
+        halo.position.y = 1.6;
+        bg.add(ped, rotor, cap, halo);
+        group.add(bg);
+        spinBumpers.push({ t: b.t, position: pos, radius: 2.55, mesh: bg });
+      }
+    }
+  }
 
   const skyRings: SkyRingInstance[] = [];
   if (config.skyRings && config.skyRings.length > 0) {
@@ -1946,8 +2319,9 @@ export function buildTrackScene(
       for (let k = 0; k < line.count; k++) {
         const t = (line.tStart + k * 0.0085) % 1;
         const frame = spline.getFrameAtT(t);
-        const pos = frame.position.clone().addScaledVector(frame.right, line.lateral * frame.halfWidth);
-        pos.y += 1.25;
+        const lat = line.lateral * frame.halfWidth;
+        const pos = frame.position.clone().addScaledVector(frame.right, lat);
+        pos.y += Math.sin(frame.bankAngle) * lat + 1.25;
         trackDummy.position.copy(pos);
         trackDummy.rotation.set(0, 0, 0);
         trackDummy.scale.set(1, 1, 1);
@@ -2011,6 +2385,9 @@ export function buildTrackScene(
   thwomps.forEach((t) => markDynamic(t.mesh));
   mowers.forEach((m) => markDynamic(m.mesh));
   skyRings.forEach((sr) => markDynamic(sr.mesh));
+  spinBumpers.forEach((sb) => markDynamic(sb.mesh));
+  markDynamic(spectatorBodyInst);
+  markDynamic(spectatorHeadInst);
 
   group.updateMatrixWorld(true);
   group.traverse((obj) => {
@@ -2028,6 +2405,7 @@ export function buildTrackScene(
     ramps,
     glideRamps,
     skyRings,
+    spinBumpers,
     coins,
     thwomps,
     mowers,
@@ -2050,6 +2428,37 @@ export function buildTrackScene(
         sr.mesh.children[0].rotation.z = time * 1.8 + i;
         sr.mesh.children[1].rotation.z = -time * 2.4 + i;
         sr.mesh.scale.setScalar(ringScale * (1 + Math.sin(time * 4 + i) * 0.05));
+      }
+
+      // Animate rotating MK8 Anti-Gravity Spin-Boost Bumpers!
+      for (let i = 0; i < spinBumpers.length; i++) {
+        const sb = spinBumpers[i];
+        const rotor = sb.mesh.children[1];
+        const cap = sb.mesh.children[2];
+        if (rotor) {
+          rotor.rotation.y = time * 3.8 + i;
+          const s = 1 + Math.sin(time * 6 + i) * 0.08;
+          rotor.scale.set(s, 1, s);
+        }
+        if (cap) {
+          cap.rotation.y = -time * 2.6 + i;
+          cap.position.y = 2.05 + Math.sin(time * 5 + i) * 0.14;
+        }
+      }
+
+      // Animate cheering 3D Spectator Crowds (direct zero-GC matrix Y wave!)
+      if (spectatorBodyInst && spectatorHeadInst && spectatorMetas.length > 0) {
+        const bArr = spectatorBodyInst.instanceMatrix.array as Float32Array;
+        const hArr = spectatorHeadInst.instanceMatrix.array as Float32Array;
+        for (let i = 0; i < spectatorMetas.length; i++) {
+          const m = spectatorMetas[i];
+          const hop = Math.abs(Math.sin(time * m.speed + m.phase)) * 0.42;
+          const o = i * 16;
+          bArr[o + 13] = m.y + hop;
+          hArr[o + 13] = m.y + 0.72 + hop * 1.12;
+        }
+        spectatorBodyInst.instanceMatrix.needsUpdate = true;
+        spectatorHeadInst.instanceMatrix.needsUpdate = true;
       }
 
       // Living world sky orbiters (blimp, hot-air balloons, seagulls, cosmic moons & comets!)

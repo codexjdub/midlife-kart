@@ -31,6 +31,7 @@ export interface GameSettings {
   musicVolume: number; // 0..1
   sfxVolume: number;   // 0..1
   dynamicResolution: boolean;
+  bloomEnabled: boolean;
   voiceAnnouncer: boolean;
   showFps: boolean;
   controllerRumble: boolean;
@@ -48,6 +49,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.85,
   sfxVolume: 0.9,
   dynamicResolution: true,
+  bloomEnabled: true,
   voiceAnnouncer: false,
   showFps: true,
   controllerRumble: true,
@@ -88,6 +90,7 @@ export function loadSettings(): GameSettings {
         musicVolume: typeof p.musicVolume === 'number' ? Math.max(0, Math.min(1, p.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
         sfxVolume: typeof p.sfxVolume === 'number' ? Math.max(0, Math.min(1, p.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
         dynamicResolution: typeof p.dynamicResolution === 'boolean' ? p.dynamicResolution : DEFAULT_SETTINGS.dynamicResolution,
+        bloomEnabled: typeof p.bloomEnabled === 'boolean' ? p.bloomEnabled : DEFAULT_SETTINGS.bloomEnabled,
         voiceAnnouncer: typeof p.voiceAnnouncer === 'boolean' ? p.voiceAnnouncer : DEFAULT_SETTINGS.voiceAnnouncer,
         showFps: typeof p.showFps === 'boolean' ? p.showFps : DEFAULT_SETTINGS.showFps,
         controllerRumble: typeof p.controllerRumble === 'boolean' ? p.controllerRumble : DEFAULT_SETTINGS.controllerRumble,

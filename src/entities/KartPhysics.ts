@@ -64,6 +64,32 @@ export function computeTandemSwap<TRacer, TItem>(
   };
 }
 
+/** Pure MK8-style drift carving & mini-turbo charge solver (exported for unit tests). */
+export function computeDriftSteerAndCharge(
+  steerInput: number,
+  driftDir: -1 | 1,
+  handling: number,
+  driftTurnBonus: number,
+  ultHandlingMult: number,
+  isBraking: boolean,
+  speedFactor: number,
+): { turnRate: number; chargeRate: number } {
+  const align = THREE.MathUtils.clamp(steerInput * driftDir, -1, 1);
+  // Leaning into the apex (align > 0) carves sharper & charges mini-turbo 1.45x faster;
+  // counter-steering outward (align < 0) smoothly widens arc without dropping drift!
+  const steerArc = align >= 0 ? 0.66 + align * 0.78 : 0.66 + align * 0.50;
+  const brakeTighten = isBraking ? 1.32 : 1.0;
+  const turnRate =
+    driftDir *
+    steerArc *
+    (handling + driftTurnBonus) *
+    ultHandlingMult *
+    brakeTighten *
+    speedFactor;
+  const chargeRate = align >= 0 ? 1.0 + align * 1.25 : Math.max(0.55, 1.0 + align * 0.38);
+  return { turnRate, chargeRate };
+}
+
 export class Kart {
   public readonly id: number;
   public racer: RacerConfig;
@@ -76,10 +102,20 @@ export class Kart {
   public position = new THREE.Vector3();
   public heading = Math.PI; // radians, forward = (sin h, 0, cos h)
   public speed = 0;
+  private prevSpeed = 0;
+  public accelPitch = 0;
   public verticalVel = 0;
   public isGrounded = true;
   private readonly projA = {} as TrackProjection;
   private readonly projB = {} as TrackProjection;
+
+  // MK8 Anti-Gravity, Spin-Boost, Shortcuts & Wall-Scrape (v6.0)
+  public isAntiGrav = false;
+  public bankAngle = 0;
+  public spinBoostTimer = 0;
+  public spinBoostCooldown = 0;
+  private shortcutCooldown = 0;
+  private wallScrapeTimer = 0;
 
   // Drift & Mini-Turbo
   public driftDir: -1 | 0 | 1 = 0; // +1 = left, -1 = right
@@ -252,6 +288,14 @@ export class Kart {
     this.blooperTimer = 0;
     this.stallTimer = 0;
     this.towTimer = 0;
+    this.isAntiGrav = false;
+    this.bankAngle = 0;
+    this.spinBoostTimer = 0;
+    this.spinBoostCooldown = 0;
+    this.shortcutCooldown = 0;
+    this.wallScrapeTimer = 0;
+    this.prevSpeed = 0;
+    this.accelPitch = 0;
     this.syncMesh();
   }
 
@@ -273,6 +317,19 @@ export class Kart {
     // Boosts clear Blooper ink in Mario Kart!
     if (this.blooperTimer > 0) this.blooperTimer = 0;
     if (emitEvent) this.events.push('boost');
+  }
+
+  /** MK8 Anti-Gravity Spin-Boost: 360° barrel-spin + instant cyan burst! */
+  public triggerSpinBoost(allowUltimates = true): boolean {
+    if (this.spinBoostCooldown > 0 || this.towTimer > 0 || this.spinoutTimer > 0 || this.squishTimer > 0) {
+      return false;
+    }
+    this.spinBoostTimer = 0.55;
+    this.spinBoostCooldown = 0.95;
+    this.triggerBoost(0.95, 1.32, false);
+    if (allowUltimates) this.addCrisis('trick');
+    this.events.push('spin_boost');
+    return true;
   }
 
   public triggerSpinout(duration = 1.15, dropCoins = true) {
@@ -381,6 +438,10 @@ export class Kart {
     if (this.swapCooldown > 0) this.swapCooldown = Math.max(0, this.swapCooldown - dt);
     if (this.glideRampCooldown > 0) this.glideRampCooldown = Math.max(0, this.glideRampCooldown - dt);
     if (this.skyRingCooldown > 0) this.skyRingCooldown = Math.max(0, this.skyRingCooldown - dt);
+    if (this.spinBoostTimer > 0) this.spinBoostTimer = Math.max(0, this.spinBoostTimer - dt);
+    if (this.spinBoostCooldown > 0) this.spinBoostCooldown = Math.max(0, this.spinBoostCooldown - dt);
+    if (this.shortcutCooldown > 0) this.shortcutCooldown = Math.max(0, this.shortcutCooldown - dt);
+    if (this.wallScrapeTimer > 0) this.wallScrapeTimer = Math.max(0, this.wallScrapeTimer - dt);
     if (this.ultimateTimer > 0) {
       this.ultimateTimer = Math.max(0, this.ultimateTimer - dt);
       if (this.ultimateTimer === 0) {
@@ -399,6 +460,8 @@ export class Kart {
     if (this.towTimer > 0) {
       this.towTimer = Math.max(0, this.towTimer - dt);
       this.isGliding = false;
+      this.isAntiGrav = false;
+      this.bankAngle = 0;
       this.glidePitch = 0;
       const safeFrame = spline.frames[this.lastSafeIndex];
       _towTarget.set(safeFrame.position.x, safeFrame.position.y + 2.2 * this.towTimer, safeFrame.position.z);
@@ -424,11 +487,24 @@ export class Kart {
     const isWheelie = activeUlt === 'vern';
     const isBoosting =
       this.boostTimer > 0 ||
+      this.spinBoostTimer > 0 ||
       isStar ||
       isBullet ||
       activeUlt === 'rick' ||
       activeUlt === 'vern' ||
       activeUlt === 'brenda';
+
+    // MK8 Anti-Gravity Zone tracking & smooth road banking angle
+    const wasAntiGrav = this.isAntiGrav;
+    this.isAntiGrav = frame.isAntiGrav && !this.isGliding && !isBullet;
+    if (this.isAntiGrav && !wasAntiGrav) {
+      this.events.push('anti_grav_enter');
+    }
+    this.bankAngle = THREE.MathUtils.lerp(
+      this.bankAngle,
+      this.isGliding ? 0 : frame.bankAngle,
+      Math.min(1, dt * 8.5),
+    );
 
     // ==================== BULLET BILL AUTO-PILOT ====================
     if (isBullet) {
@@ -485,16 +561,34 @@ export class Kart {
     const absLat = Math.abs(proj.lateral);
     const isOffRoad = !this.isGliding && absLat > frame.halfWidth + 1.0 && !frame.openEdge;
 
+    // MK8 Off-Road Mushroom Shortcut Cut Detection!
+    let inShortcutCut = false;
+    if (spline.config.shortcuts && isBoosting) {
+      for (const sc of spline.config.shortcuts) {
+        if (proj.t >= sc.tStart && proj.t <= sc.tEnd && proj.lateral * sc.side > frame.halfWidth * 0.85) {
+          inShortcutCut = true;
+          if (this.shortcutCooldown <= 0) {
+            this.shortcutCooldown = 4.5;
+            this.triggerBoost(0.8, 1.35, false);
+            if (allowUltimates) this.addCrisis('trick');
+            this.events.push(`shortcut:${sc.label}`);
+          }
+          break;
+        }
+      }
+    }
+
     // Coin top-speed bonus (+1% per coin up to +10%) & Midlife Crisis Ultimate Perks!
     const coinMult = 1 + this.coins * 0.01;
     const shrinkMult = this.shrinkTimer > 0 ? 0.72 : 1.0;
     const squishMult = this.squishTimer > 0 ? 0.52 : 1.0;
     const starMult = isStar ? 1.28 : 1.0;
+    const antiGravMult = this.isAntiGrav ? 1.04 : 1.0;
 
     let ultSpeedMult = 1.0;
     let ultAccelMult = 1.0;
     let ultHandlingMult = 1.0;
-    let offRoadMult = isOffRoad && !isBoosting ? 0.62 : 1.0;
+    let offRoadMult = inShortcutCut ? 1.08 : isOffRoad && !isBoosting ? 0.62 : 1.0;
 
     if (activeUlt === 'gary') {
       // Fresh Cut!: zero off-road drag + grass turbo!
@@ -521,6 +615,7 @@ export class Kart {
       shrinkMult *
       squishMult *
       starMult *
+      antiGravMult *
       ultSpeedMult *
       offRoadMult *
       totalSpeedMult;
@@ -629,19 +724,19 @@ export class Kart {
         this.driftCharge = 0;
         this.driftTier = 0;
       } else {
-        const align = steerInput * this.driftDir;
-        const brakeTighten = input.brake ? 1.28 : 1.0;
-        const driftTurn =
-          this.driftDir *
-          (0.68 + align * 0.64) *
-          (this.tuning.handling + this.tuning.driftTurnBonus) *
-          ultHandlingMult *
-          brakeTighten;
-        turnRate = driftTurn * speedFactor;
+        const driftStep = computeDriftSteerAndCharge(
+          steerInput,
+          this.driftDir,
+          this.tuning.handling,
+          this.tuning.driftTurnBonus,
+          ultHandlingMult,
+          input.brake,
+          speedFactor,
+        );
+        turnRate = driftStep.turnRate;
 
         if (this.isGrounded) {
-          const chargeSpeed = 0.96 + Math.max(0, align) * 0.94;
-          this.driftCharge += dt * chargeSpeed;
+          this.driftCharge += dt * driftStep.chargeRate;
           const prevTier = this.driftTier;
           if (this.driftCharge >= 2.55) this.driftTier = 3;
           else if (this.driftCharge >= 1.45) this.driftTier = 2;
@@ -788,10 +883,33 @@ export class Kart {
         const pushBack = clamped - newProj.lateral;
         this.position.addScaledVector(newProj.frame.right, pushBack);
         if (!this.isGliding) {
-          this.speed *= 0.86;
+          // Forgiving MK8 wall-scrape sliding along track tangent with bright metallic sparks!
+          this.speed *= 0.94;
           const tangentYaw = Math.atan2(newProj.frame.tangent.x, newProj.frame.tangent.z);
           const diff = Math.atan2(Math.sin(tangentYaw - this.heading), Math.cos(tangentYaw - this.heading));
-          this.heading += diff * 0.18;
+          this.heading += diff * 0.28;
+          if (this.speed > 18 && this.wallScrapeTimer <= 0) {
+            this.wallScrapeTimer = 0.24;
+            this.events.push('wall_scrape');
+          }
+        }
+      }
+    }
+
+    // MK8 Anti-Gravity Spin-Boost Bumpers (bump for 360° barrel-spin + instant cyan boost!)
+    if (builtTrack.spinBumpers.length > 0 && !this.isGliding) {
+      for (const sb of builtTrack.spinBumpers) {
+        const dx = this.position.x - sb.position.x;
+        const dz = this.position.z - sb.position.z;
+        const minD = sb.radius + 1.15;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minD * minD && Math.abs(this.position.y - sb.position.y) < 3.6) {
+          const dist = Math.sqrt(Math.max(0.001, dSq));
+          const push = (minD - dist) + 0.55;
+          this.position.x += (dx / dist) * push;
+          this.position.z += (dz / dist) * push;
+          this.triggerSpinBoost(allowUltimates);
+          break;
         }
       }
     }
@@ -960,6 +1078,14 @@ export class Kart {
     this.trackT = newProj.t;
     this.lateral = newProj.lateral;
 
+    // Spring-damped longitudinal acceleration squat & brake nose-dive!
+    const longAccel = (this.speed - this.prevSpeed) / Math.max(0.008, dt);
+    this.prevSpeed = this.speed;
+    const targetAccelPitch = input.brake
+      ? 0.085
+      : THREE.MathUtils.clamp(-longAccel * 0.0022, -0.09, 0.07);
+    this.accelPitch = THREE.MathUtils.lerp(this.accelPitch, targetAccelPitch, Math.min(1, dt * 11));
+
     // Compute smooth road slope pitch relative to heading
     const slopeSin = THREE.MathUtils.clamp(newProj.frame.tangent.y * (dotFwd >= 0 ? 1 : -1), -0.4, 0.4);
     const slopePitch = this.isGliding
@@ -1005,6 +1131,10 @@ export class Kart {
       isWheelie,
       scaleMult: kartScale,
       isDistant,
+      isAntiGrav: this.isAntiGrav,
+      bankAngle: this.bankAngle,
+      spinBoostTimer: this.spinBoostTimer,
+      accelPitch: this.accelPitch,
     });
 
     return newProj;

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CUPS, TRACKS, getCupById, mirrorTrackConfig } from '../src/data/tracks';
 import { RACERS } from '../src/data/racers';
 import { getCombinedStats } from '../src/data/garage';
-import { TrackSpline, TrackProjection } from '../src/track/TrackSpline';
+import { TrackSpline, TrackProjection, computeAntiGravBank } from '../src/track/TrackSpline';
 import { ParticleSystem } from '../src/effects/ParticleSystem';
 import { SkidMarkSystem } from '../src/effects/SkidMarkSystem';
 import {
@@ -13,7 +13,9 @@ import {
   LapCheckpointState,
   computeGlideVerticalStep,
   computeTandemSwap,
+  computeDriftSteerAndCharge,
 } from '../src/entities/KartPhysics';
+import { DEFAULT_SETTINGS } from '../src/core/Settings';
 import { GhostPlayer, StoredGhost, encodeGhostCode, decodeGhostCode } from '../src/core/GhostRecorder';
 import { ReplayRecorder } from '../src/core/ReplayRecorder';
 import { RIVAL_PERSONALITIES, getRivalTrashTalk } from '../src/entities/AIController';
@@ -537,4 +539,63 @@ test('v5.0 Garage stat combining, Mirror track flipping, Ghost Codes, ReplayReco
     true,
   );
 });
+
+test('v6.0 MK8 Overdrive: Anti-Gravity banking, Spin-Boost Bumpers, Shortcuts, Mirror flip, MK8 Drift carving & Bloom setting', () => {
+  // 1. Every one of the 8 courses has Anti-Gravity banked zones with Spin-Boost Bumpers & Off-Road Shortcuts
+  for (const cfg of TRACKS) {
+    assert.ok(cfg.antiGravZones && cfg.antiGravZones.length >= 1, `${cfg.id} must have >=1 Anti-Grav zone`);
+    const totalBumpers = cfg.antiGravZones.reduce((acc, z) => acc + (z.bumpers?.length ?? 0), 0);
+    assert.ok(totalBumpers >= 2, `${cfg.id} must have >=2 Spin-Boost Bumpers`);
+    assert.ok(cfg.shortcuts && cfg.shortcuts.length >= 1, `${cfg.id} must have >=1 Off-Road Shortcut`);
+
+    const spline = new TrackSpline(cfg);
+    const z0 = cfg.antiGravZones[0];
+    const midT = (z0.tStart + z0.tEnd) * 0.5;
+    const midFrame = spline.getFrameAtT(midT);
+    assert.equal(midFrame.isAntiGrav, true, `${cfg.id} mid-zone frame should be isAntiGrav`);
+    assert.ok(
+      Math.abs(midFrame.bankAngle - z0.bankAngle) < 0.03,
+      `${cfg.id} mid-zone bankAngle should match config`,
+    );
+
+    // Banked groundY at lateral=+6 should differ from lateral=-6 with exact sin(bankAngle) sign
+    const pPlus = spline.getWorldPoint(midT, 6, 0);
+    const pMinus = spline.getWorldPoint(midT, -6, 0);
+    const expectedDiff = Math.sin(midFrame.bankAngle) * 12;
+    assert.ok(
+      Math.abs((pPlus.y - pMinus.y) - expectedDiff) < 0.25,
+      `${cfg.id} banked road surface height lift must match sin(bankAngle)`,
+    );
+
+    // Mirror Mode must invert Anti-Grav bankAngle, bumper lateral, and shortcut side
+    const mirrored = mirrorTrackConfig(cfg);
+    assert.equal(mirrored.antiGravZones![0].bankAngle, -z0.bankAngle);
+    assert.equal(mirrored.antiGravZones![0].bumpers![0].lateral, -z0.bumpers![0].lateral);
+    assert.equal(mirrored.shortcuts![0].side, -cfg.shortcuts![0].side);
+  }
+
+  // 2. computeAntiGravBank smoothly eases from 0 at zone boundary to full bankAngle in interior
+  const testZone = [{ tStart: 0.2, tEnd: 0.4, bankAngle: 0.36 }];
+  assert.deepEqual(computeAntiGravBank(0.1, testZone), { isAntiGrav: false, bankAngle: 0 });
+  const edge = computeAntiGravBank(0.205, testZone);
+  const mid = computeAntiGravBank(0.30, testZone);
+  assert.equal(edge.isAntiGrav, true);
+  assert.ok(edge.bankAngle > 0 && edge.bankAngle < mid.bankAngle, 'bankAngle should ease in smoothly');
+  assert.ok(Math.abs(mid.bankAngle - 0.36) < 1e-6);
+
+  // 3. MK8 Drift carving: leaning into the apex carves tighter & charges mini-turbo faster than neutral or counter-steer
+  const insideApex = computeDriftSteerAndCharge(1.0, 1, 1.8, 0.7, 1.0, false, 1.0);
+  const neutral = computeDriftSteerAndCharge(0.0, 1, 1.8, 0.7, 1.0, false, 1.0);
+  const counterSteer = computeDriftSteerAndCharge(-1.0, 1, 1.8, 0.7, 1.0, false, 1.0);
+  const brakeDrift = computeDriftSteerAndCharge(1.0, 1, 1.8, 0.7, 1.0, true, 1.0);
+
+  assert.ok(insideApex.turnRate > neutral.turnRate, 'inside steer must tighten drift arc');
+  assert.ok(neutral.turnRate > counterSteer.turnRate && counterSteer.turnRate > 0, 'counter-steer must widen arc smoothly without reversing drift');
+  assert.ok(insideApex.chargeRate >= neutral.chargeRate * 1.45, 'inside apex lean must charge mini-turbo >=1.45x faster');
+  assert.ok(brakeDrift.turnRate > insideApex.turnRate, 'brake-drifting must tighten cornering for 200cc');
+
+  // 4. Post-FX Bloom setting defaults to enabled
+  assert.equal(DEFAULT_SETTINGS.bloomEnabled, true);
+});
+
 

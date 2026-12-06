@@ -37,6 +37,7 @@ import { ParticleSystem } from '../effects/ParticleSystem';
 import { SkidMarkSystem } from '../effects/SkidMarkSystem';
 import { createEnvCubeTexture } from '../effects/WorldShaders';
 import { ChaseCamera } from '../effects/ChaseCamera';
+import { PostFXPipeline } from '../effects/PostFX';
 import { InputManager, ControlInput, ResolvedGlyphStyle } from './InputManager';
 import { AudioEngine } from './AudioEngine';
 import { GameSettings, RaceWeather, loadSettings } from './Settings';
@@ -142,6 +143,7 @@ export class GameEngine {
   private readonly chaseCam: ChaseCamera;
   private readonly camera2: THREE.PerspectiveCamera;
   private readonly chaseCam2: ChaseCamera;
+  private readonly postFx: PostFXPipeline;
   private readonly spotlight: SpotlightStudio;
   public readonly input: InputManager;
   public readonly audio: AudioEngine;
@@ -312,6 +314,7 @@ export class GameEngine {
     this.chaseCam = new ChaseCamera(this.camera);
     this.camera2 = new THREE.PerspectiveCamera(64, window.innerWidth / (window.innerHeight * 0.5), 0.3, 1500);
     this.chaseCam2 = new ChaseCamera(this.camera2);
+    this.postFx = new PostFXPipeline(this.renderer, this.scene, this.camera);
     this.spotlight = new SpotlightStudio();
     this.input = new InputManager();
     this.audio = new AudioEngine();
@@ -505,6 +508,7 @@ export class GameEngine {
     this.camera2.aspect = w / Math.max(1, h * 0.5);
     this.camera2.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.postFx.setSize(w, h, this.currentDpr);
     this.pauseFrameRendered = false;
     this.renderer.shadowMap.needsUpdate = true;
   };
@@ -537,6 +541,8 @@ export class GameEngine {
           : Math.min(nativeDpr, 1.5);
     this.currentDpr = this.maxDprCap;
     this.renderer.setPixelRatio(this.currentDpr);
+    this.postFx.setQuality(next.graphics, next.bloomEnabled);
+    this.postFx.setSize(window.innerWidth, window.innerHeight, this.currentDpr);
     const shadowsOn = next.graphics !== 'low';
     this.renderer.shadowMap.enabled = shadowsOn;
     if (this.sunLight) {
@@ -1408,6 +1414,7 @@ export class GameEngine {
           this.lowFpsAccum = 0;
           this.currentDpr = Math.max(0.75, Math.round((this.currentDpr - 0.15) * 100) / 100);
           this.renderer.setPixelRatio(this.currentDpr);
+          this.postFx.setSize(window.innerWidth, window.innerHeight, this.currentDpr);
         }
       } else if (this.smoothedFps > 58) {
         this.highFpsAccum += rawDt;
@@ -1416,6 +1423,7 @@ export class GameEngine {
           this.highFpsAccum = 0;
           this.currentDpr = Math.min(this.maxDprCap, Math.round((this.currentDpr + 0.15) * 100) / 100);
           this.renderer.setPixelRatio(this.currentDpr);
+          this.postFx.setSize(window.innerWidth, window.innerHeight, this.currentDpr);
         }
       }
     }
@@ -1532,7 +1540,11 @@ export class GameEngine {
         }
         this.renderer.setScissorTest(false);
         this.renderer.setViewport(0, 0, w, h);
-        this.renderer.render(this.scene, this.camera);
+        if (this.postFx.isActive()) {
+          this.postFx.render();
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
       }
 
       if (this.paused) this.pauseFrameRendered = true;
@@ -2497,6 +2509,27 @@ export class GameEngine {
             } else if (ev === 'fall') {
               this.audio.playSlip();
               this.showAnnouncement('LAKITU RESCUE!', 1.3);
+            } else if (ev === 'anti_grav_enter') {
+              this.audio.playAntiGravEnter();
+              this.input.rumble(0.18, 0.35, 110);
+              this.particles.burst(kart.position, 0x38bdf8, 16, 12, 0.9);
+              this.showAnnouncement('🌀 ANTI-GRAVITY!', 1.25);
+            } else if (ev === 'spin_boost') {
+              this.audio.playSpinBoost();
+              this.input.rumble(0.32, 0.55, 140);
+              this.particles.burst(kart.position, 0x38bdf8, 22, 16, 1.15);
+              this.ultimateFx?.spawnPulseRing(kart.position, 0x38bdf8, 7.6, 0.36);
+              this.showAnnouncement('🌀 SPIN BOOST!!', 1.25);
+            } else if (ev.startsWith('shortcut:')) {
+              const scName = ev.slice('shortcut:'.length);
+              this.audio.playShortcut();
+              this.input.rumble(0.26, 0.48, 130);
+              this.particles.burst(kart.position, 0x4ade80, 18, 13, 1.0);
+              this.showAnnouncement(`⚡ SHORTCUT! ${scName.toUpperCase()}`, 1.45);
+            } else if (ev === 'wall_scrape') {
+              this.audio.playWallScrape();
+              this.input.rumble(0.22, 0.32, 85);
+              this.particles.burst(kart.position, 0xfef08a, 10, 11, 0.72);
             }
           }
         }
@@ -2515,6 +2548,17 @@ export class GameEngine {
         _fxPos.set(backX, kart.position.y + 0.38, backZ);
         _fxVel.set((Math.random() - 0.5) * 6.5, 3.2 + Math.random() * 3.2, (Math.random() - 0.5) * 6.5);
         this.particles.emit(_fxPos, _fxVel, col, 0.8 + kart.driftTier * 0.14, 0.32);
+      } else if (kart.isAntiGrav && kart.speed > 20 && Math.random() < 0.38) {
+        const side = Math.random() < 0.5 ? -1.15 : 1.15;
+        const fwdX = Math.sin(kart.heading);
+        const fwdZ = Math.cos(kart.heading);
+        _fxPos.set(
+          kart.position.x - fwdX * 0.4 - fwdZ * side,
+          kart.position.y + 0.25,
+          kart.position.z - fwdZ * 0.4 + fwdX * side,
+        );
+        _fxVel.set(-fwdX * 5 + (Math.random() - 0.5) * 2.5, 0.8 + Math.random() * 1.2, -fwdZ * 5 + (Math.random() - 0.5) * 2.5);
+        this.particles.emit(_fxPos, _fxVel, 0x38bdf8, 0.52, 0.28);
       } else if (kart.isDrafting && Math.random() < 0.45) {
         _fxPos.set(
           kart.position.x + (Math.random() - 0.5) * 2.2,
@@ -2584,7 +2628,7 @@ export class GameEngine {
       }
     }
 
-    // Kart-to-Kart collisions (scaled for Kaiju Karts!)
+    // Kart-to-Kart collisions (scaled for Kaiju Karts + MK8 Anti-Gravity Bump Spin-Boosts!)
     const scaleRadiusMult = raceModifiers.kartScale ?? 1.0;
     for (let i = 0; i < this.karts.length; i++) {
       for (let j = i + 1; j < this.karts.length; j++) {
@@ -2620,6 +2664,18 @@ export class GameEngine {
             if (a.isPlayer || b.isPlayer) {
               this.audio.playHit();
               this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+            }
+          } else if (a.isAntiGrav || b.isAntiGrav) {
+            // Iconic MK8 Anti-Gravity Bump Spin-Boost: bumping rivals grants BOTH karts a cyan Spin-Boost!
+            const spunA = a.triggerSpinBoost(raceModifiers.allowUltimates !== false);
+            const spunB = b.triggerSpinBoost(raceModifiers.allowUltimates !== false);
+            if ((spunA && a.isPlayer) || (spunB && b.isPlayer)) {
+              const pKart = a.isPlayer ? a : b;
+              this.audio.playSpinBoost();
+              this.input.rumble(0.32, 0.55, 140);
+              this.particles.burst(pKart.position, 0x38bdf8, 22, 16, 1.15);
+              this.ultimateFx?.spawnPulseRing(pKart.position, 0x38bdf8, 7.6, 0.36);
+              this.showAnnouncement('🌀 SPIN BOOST!!', 1.25);
             }
           }
         }
@@ -3324,6 +3380,32 @@ export class GameEngine {
     return { aiKartId: aiKart.id, aiName: aiKart.racer.name };
   }
 
+  public debugTeleportToAntiGrav(index = 0) {
+    if (!this.spline || !this.playerKart) return false;
+    const zones = this.spline.config.antiGravZones;
+    if (!zones || zones.length === 0) return false;
+    const z = zones[index] ?? zones[0];
+    const midT = (z.tStart + z.tEnd) * 0.5;
+    this.debugTeleport(midT, 0, 52);
+    this.playerKart.isAntiGrav = true;
+    this.playerKart.bankAngle = z.bankAngle;
+    this.playerKart.syncMesh();
+    return true;
+  }
+
+  public debugTriggerSpinBoost() {
+    if (!this.playerKart) return false;
+    this.playerKart.spinBoostCooldown = 0;
+    const ok = this.playerKart.triggerSpinBoost(true);
+    if (ok) {
+      this.audio.playSpinBoost();
+      this.particles?.burst(this.playerKart.position, 0x38bdf8, 22, 16, 1.15);
+      this.ultimateFx?.spawnPulseRing(this.playerKart.position, 0x38bdf8, 7.6, 0.36);
+      this.showAnnouncement('🌀 SPIN BOOST!!', 1.25);
+    }
+    return ok;
+  }
+
   public debugGetState() {
     return {
       phase: this.phase,
@@ -3334,6 +3416,7 @@ export class GameEngine {
       memoryGeometries: this.renderer.info.memory.geometries,
       memoryTextures: this.renderer.info.memory.textures,
       dpr: this.currentDpr,
+      bloomActive: this.postFx.isActive(),
       smoothedFps: Math.round(this.smoothedFps),
       realFps: this.realFps,
       portraits3DLoaded: getLoaded3DPortraitCount(),
@@ -3343,6 +3426,7 @@ export class GameEngine {
       sprinklerCount: this.builtTrack?.sprinklers.length ?? 0,
       glideRampCount: this.builtTrack?.glideRamps.length ?? 0,
       skyRingCount: this.builtTrack?.skyRings.length ?? 0,
+      spinBumperCount: this.builtTrack?.spinBumpers.length ?? 0,
       mutationActive: Boolean(this.builtTrack?.mutation.active),
       mutationTitle: this.builtTrack?.mutation.meta.title ?? null,
       chaosEnabled: this.chaosState.enabled,
@@ -3362,6 +3446,9 @@ export class GameEngine {
             rank: this.playerKart.rank,
             boostTimer: this.playerKart.boostTimer,
             isGliding: this.playerKart.isGliding,
+            isAntiGrav: this.playerKart.isAntiGrav,
+            bankAngle: this.playerKart.bankAngle,
+            spinBoostTimer: this.playerKart.spinBoostTimer,
             crisisMeter: this.playerKart.crisisMeter,
             ultimateTimer: this.playerKart.ultimateTimer,
             ultimateRacerId: this.playerKart.ultimateRacerId,
@@ -3387,6 +3474,7 @@ export class GameEngine {
   public dispose() {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.onResize);
+    this.postFx.dispose();
     this.spotlight.dispose();
     this.input.dispose();
     this.audio.stopMusic();

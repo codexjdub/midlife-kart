@@ -11,6 +11,8 @@ export interface TrackFrame {
   halfWidth: number;
   openEdge: boolean;
   curvature: number; // signed curvature for AI cornering
+  isAntiGrav: boolean;
+  bankAngle: number; // radians; >0 lifts +right edge, <0 lifts -left edge
 }
 
 export interface TrackProjection {
@@ -23,6 +25,35 @@ export interface TrackProjection {
 }
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+/** Pure helper: smoothly eases Anti-Gravity banking in/out across zone boundaries. */
+export function computeAntiGravBank(
+  t: number,
+  zones?: { tStart: number; tEnd: number; bankAngle: number }[],
+): { isAntiGrav: boolean; bankAngle: number } {
+  if (!zones || zones.length === 0) {
+    return { isAntiGrav: false, bankAngle: 0 };
+  }
+  const wrapped = ((t % 1) + 1) % 1;
+  for (const z of zones) {
+    if (wrapped >= z.tStart && wrapped <= z.tEnd) {
+      const span = Math.max(0.001, z.tEnd - z.tStart);
+      const easeLen = Math.min(0.025, span * 0.25);
+      const distIn = wrapped - z.tStart;
+      const distOut = z.tEnd - wrapped;
+      let weight = 1;
+      if (distIn < easeLen) {
+        const u = distIn / easeLen;
+        weight = u * u * (3 - 2 * u);
+      } else if (distOut < easeLen) {
+        const u = distOut / easeLen;
+        weight = u * u * (3 - 2 * u);
+      }
+      return { isAntiGrav: true, bankAngle: z.bankAngle * weight };
+    }
+  }
+  return { isAntiGrav: false, bankAngle: 0 };
+}
 
 export class TrackSpline {
   public readonly config: TrackConfig;
@@ -73,6 +104,7 @@ export class TrackSpline {
         frac,
       );
       const openEdge = Boolean(cpA.openEdge && cpB.openEdge);
+      const ag = computeAntiGravBank(t, config.antiGravZones);
 
       if (position.x < minX) minX = position.x;
       if (position.x > maxX) maxX = position.x;
@@ -89,6 +121,8 @@ export class TrackSpline {
         halfWidth,
         openEdge,
         curvature: 0,
+        isAntiGrav: ag.isAntiGrav,
+        bankAngle: ag.bankAngle,
       });
     }
 
@@ -127,8 +161,11 @@ export class TrackSpline {
 
     const pos = new THREE.Vector3().lerpVectors(f0.position, f1.position, frac);
     const right = new THREE.Vector3().lerpVectors(f0.right, f1.right, frac).normalize();
+    const bankAngle = THREE.MathUtils.lerp(f0.bankAngle, f1.bankAngle, frac);
+    const halfWidth = THREE.MathUtils.lerp(f0.halfWidth, f1.halfWidth, frac);
+    const clampedLat = THREE.MathUtils.clamp(lateralOffset, -halfWidth - 2.0, halfWidth + 2.0);
     pos.addScaledVector(right, lateralOffset);
-    pos.y += heightOffset;
+    pos.y += Math.sin(bankAngle) * clampedLat + heightOffset;
     return pos;
   }
 
@@ -238,12 +275,17 @@ export class TrackSpline {
     const frac = THREE.MathUtils.clamp(segForward / segLen, -0.5, 0.5);
 
     const interpT = (((bestIdx + frac) / n) % 1 + 1) % 1;
-    const groundY =
+    const lateral = relX * frame.right.x + relZ * frame.right.z;
+    const interpBank =
+      frac >= 0
+        ? THREE.MathUtils.lerp(frame.bankAngle, nextFrame.bankAngle, frac)
+        : THREE.MathUtils.lerp(frame.bankAngle, prevFrame.bankAngle, -frac);
+    const clampedLat = THREE.MathUtils.clamp(lateral, -frame.halfWidth - 2.0, frame.halfWidth + 2.0);
+    const baseY =
       frac >= 0
         ? THREE.MathUtils.lerp(frame.position.y, nextFrame.position.y, frac)
         : THREE.MathUtils.lerp(frame.position.y, prevFrame.position.y, -frac);
-
-    const lateral = relX * frame.right.x + relZ * frame.right.z;
+    const groundY = baseY + Math.sin(interpBank) * clampedLat;
 
     out.index = bestIdx;
     out.t = interpT;

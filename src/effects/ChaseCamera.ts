@@ -181,13 +181,14 @@ export class ChaseCamera {
     const rightX = -fwdZ;
     const rightZ = fwdX;
 
-    // Mario Kart 8 Deluxe corner look-ahead: subtly shift look target into the drift apex!
-    const targetDriftLook = rearView ? 0 : kart.driftDir * 1.95;
-    this.smoothDriftOffset = THREE.MathUtils.lerp(this.smoothDriftOffset, targetDriftLook, Math.min(1, dt * 5.2));
+    // Mario Kart 8 Deluxe corner look-ahead: shift look target into the drift apex!
+    const targetDriftLook = rearView ? 0 : kart.driftDir * 2.35;
+    this.smoothDriftOffset = THREE.MathUtils.lerp(this.smoothDriftOffset, targetDriftLook, Math.min(1, dt * 5.8));
 
-    const boosting = kart.boostTimer > 0 || kart.starTimer > 0 || kart.bulletTimer > 0 || kart.ultimateTimer > 0;
+    const spinBoosting = kart.spinBoostTimer > 0;
+    const boosting = kart.boostTimer > 0 || spinBoosting || kart.starTimer > 0 || kart.bulletTimer > 0 || kart.ultimateTimer > 0;
     const isGliding = kart.isGliding;
-    const dist = kart.bulletTimer > 0 ? 13.6 : isGliding ? 12.8 : boosting ? 12.2 : 10.6;
+    const dist = kart.bulletTimer > 0 ? 13.6 : isGliding ? 12.8 : spinBoosting ? 12.6 : boosting ? 12.2 : 10.6;
     const height = kart.bulletTimer > 0 ? 5.2 : isGliding ? 5.75 : boosting ? 4.75 : 5.1;
 
     this.desiredPosTmp.set(
@@ -219,22 +220,25 @@ export class ChaseCamera {
       if (this.shakeTimer === 0) this.shakeIntensity = 0;
     }
 
-    // Dynamic Mario Kart 8 drift horizon banking (subtle kinetic lean into corners!)
-    const targetBank = rearView ? 0 : kart.driftDir * 0.044;
-    this.smoothBank = THREE.MathUtils.lerp(this.smoothBank, targetBank, Math.min(1, dt * 6));
+    // Dynamic Mario Kart 8 Anti-Gravity horizon banking + kinetic drift roll!
+    const antiGravBank = rearView ? 0 : kart.bankAngle * 0.65;
+    const targetBank = rearView ? 0 : antiGravBank + kart.driftDir * 0.055;
+    this.smoothBank = THREE.MathUtils.lerp(this.smoothBank, targetBank, Math.min(1, dt * 6.5));
     this.camera.up.set(rightX * Math.sin(this.smoothBank), Math.cos(this.smoothBank), rightZ * Math.sin(this.smoothBank)).normalize();
 
-    // Dynamic Mario Kart speed FOV feel (scales further for Glider flight & 250cc Warp!)
+    // Dynamic Mario Kart speed FOV feel (extra punch on Spin-Boost & Glider!)
     const targetFov =
       kart.bulletTimer > 0
         ? 82
-        : isGliding
-          ? 74
-          : boosting
-            ? 76
-            : 64 + Math.min(11, Math.abs(kart.speed) * 0.1);
+        : spinBoosting
+          ? 79
+          : isGliding
+            ? 74
+            : boosting
+              ? 76
+              : 64 + Math.min(11, Math.abs(kart.speed) * 0.1) + (kart.isAntiGrav ? 2.5 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7.5));
       this.camera.updateProjectionMatrix();
     }
 

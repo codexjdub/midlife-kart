@@ -3948,3 +3948,23 @@ button:active {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==================== V6.0 MK8 OVERDRIVE HUD PILL ==================== */
+.hud-antigrav-pill {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #e0f2fe;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(37, 99, 235, 0.92));
+  border: 2px solid #7dd3fc;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.72), 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: agPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes agPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 14px rgba(56, 189, 248, 0.65); }
+  50% { transform: scale(1.04); box-shadow: 0 0 24px rgba(125, 211, 252, 0.95); }
+}
+

@@ -364,6 +364,14 @@ export class Menus {
 
         <div class="settings-group settings-toggle-row">
           <div>
+            <div class="settings-label">✨ Post-FX Bloom (HDR Glow)</div>
+            <small class="settings-hint">Selective Switch-style glow on Anti-Grav rails, boost pads, flames &amp; sparks</small>
+          </div>
+          <input id="inp-bloom" type="checkbox" ${draft.bloomEnabled ? 'checked' : ''} class="settings-check" />
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
             <div class="settings-label">🎙 Broadcast Voice Announcer</div>
             <small class="settings-hint">Speaks big Ultimate, Mutation &amp; Photo-Finish callouts via browser TTS</small>
           </div>
@@ -645,6 +653,13 @@ export class Menus {
         dynCheck.addEventListener('change', () => {
           this.callbacks.onUiClick?.();
           draft = { ...draft, dynamicResolution: dynCheck.checked };
+          applyDraft();
+        });
+
+        const bloomCheck = this.settingsLayer.querySelector('#inp-bloom') as HTMLInputElement;
+        bloomCheck.addEventListener('change', () => {
+          this.callbacks.onUiClick?.();
+          draft = { ...draft, bloomEnabled: bloomCheck.checked };
           applyDraft();
         });
 
@@ -979,11 +994,11 @@ export class Menus {
       <div class="screen title-screen">
         <div class="title-card mk-title-card">
           <div class="title-top-row">
-            <div class="checkered-ribbon">🔥 ${TRACKS.length} COURSES • GARAGE • BALLOON BATTLE • 2P SPLIT-SCREEN</div>
+            <div class="checkered-ribbon">🌀 ANTI-GRAV • ✨ HDR BLOOM • ⚡ SHORTCUTS • 8 COURSES • 2P SPLIT-SCREEN</div>
             <span class="version-badge" id="app-version-badge" title="${APP_BUILD_LABEL}">${APP_VERSION}</span>
           </div>
           <h1 class="game-logo mk-logo">MIDLIFE <span>KART</span></h1>
-          <p class="game-subtitle">Ultimate Arcade Kart Racer • 8 Legends • Custom 3D Garage • Dynamic Weather • Photo &amp; Replay!</p>
+          <p class="game-subtitle">MK8 Overdrive • Banked Anti-Grav Hover-Wheels • Spin-Boosts • Selective Bloom • 8 Courses &amp; Battle!</p>
 
           <div class="cc-selector cc-4" role="group" aria-label="Engine Class">
             ${([50, 100, 150, 200] as const)

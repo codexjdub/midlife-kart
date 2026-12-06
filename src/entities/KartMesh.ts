@@ -70,6 +70,10 @@ export interface KartVisualRig {
     isWheelie?: boolean;
     scaleMult?: number;
     isDistant?: boolean;
+    isAntiGrav?: boolean;
+    bankAngle?: number;
+    spinBoostTimer?: number;
+    accelPitch?: number;
   }) => void;
   setCastShadow: (enabled: boolean) => void;
   dispose: () => void;
@@ -713,6 +717,18 @@ export function buildKartMesh(
   const wheels: THREE.Mesh[] = [];
   const frontWheelPivots: THREE.Group[] = [];
   const allWheelPivots: THREE.Group[] = [];
+  const wheelSigns: number[] = [];
+  const hoverRings: THREE.Group[] = [];
+
+  const hoverRingGeo = new THREE.TorusGeometry(0.42, 0.075, 8, 18);
+  hoverRingGeo.rotateY(Math.PI / 2);
+  const hoverRingMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 2.8,
+    roughness: 0.1,
+    metalness: 0.2,
+  });
 
   const wheelDefs = [
     { x: 1.22, y: 0.45, z: 1.22, front: true, scale: 0.94 },
@@ -729,10 +745,23 @@ export function buildKartMesh(
     const rims = new THREE.Mesh(rimPairGeo, rimMat);
     tire.add(rims);
 
-    pivot.add(tire);
+    // MK8 Anti-Gravity cyan hover thruster ring mounted on outer hub (faces down when folded 90°!)
+    const sign = Math.sign(wd.x);
+    const hGroup = new THREE.Group();
+    hGroup.position.set(sign * 0.24 * wd.scale, 0, 0);
+    hGroup.scale.setScalar(wd.scale);
+    const hRing = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+    const hGlow = makeGlowSprite(0x38bdf8, 1.35, 0.85);
+    hGlow.position.set(sign * 0.16, 0, 0);
+    hGroup.add(hRing, hGlow);
+    hGroup.visible = false;
+
+    pivot.add(tire, hGroup);
     bodyGroup.add(pivot);
     wheels.push(tire);
     allWheelPivots.push(pivot);
+    wheelSigns.push(sign);
+    hoverRings.push(hGroup);
     if (wd.front) frontWheelPivots.push(pivot);
   }
 
@@ -1007,6 +1036,7 @@ export function buildKartMesh(
 
   let wheelAngle = 0;
   let gliderDeploy = 0;
+  let antiGravBlend = 0;
   let animTick = 0;
   let emissiveDirty = false;
   let currentCastShadow = true;
@@ -1090,34 +1120,56 @@ export function buildKartMesh(
         return;
       }
 
-      wheelAngle += p.speed * p.dt * 2.0;
-      for (const w of wheels) w.rotation.x = wheelAngle;
-      for (const piv of frontWheelPivots) {
-        piv.rotation.y = THREE.MathUtils.lerp(piv.rotation.y, p.steer * 0.42, 0.28);
+      // Smooth MK8 Anti-Gravity 90° folding hover-wheels + magnetic cushion levitation!
+      const agTarget = p.isAntiGrav && !p.isGliding ? 1 : 0;
+      antiGravBlend = THREE.MathUtils.lerp(antiGravBlend, agTarget, Math.min(1, p.dt * 9.5));
+      const agVisible = antiGravBlend > 0.08;
+      wheelAngle += p.speed * p.dt * (2.0 + antiGravBlend * 1.6);
+      for (let i = 0; i < allWheelPivots.length; i++) {
+        const piv = allWheelPivots[i];
+        wheels[i].rotation.x = wheelAngle;
+        const targetFoldZ = -wheelSigns[i] * (Math.PI * 0.48) * antiGravBlend;
+        piv.rotation.z = targetFoldZ;
+        const hr = hoverRings[i];
+        hr.visible = agVisible;
+        if (agVisible) {
+          const pulse = 0.88 + Math.sin(p.time * 18 + i * 1.2) * 0.14;
+          hr.scale.setScalar((i >= 2 ? 1.16 : 0.94) * antiGravBlend * pulse);
+        }
       }
+      for (const piv of frontWheelPivots) {
+        piv.rotation.y = THREE.MathUtils.lerp(piv.rotation.y, p.steer * 0.42 * (1 - antiGravBlend * 0.5), 0.28);
+      }
+      bodyGroup.position.y = antiGravBlend > 0.01 ? antiGravBlend * (0.34 + Math.sin(p.time * 10) * 0.06) : 0;
 
-      const targetSlideYaw = p.driftDir !== 0 ? p.driftDir * 0.36 + p.steer * 0.14 : p.steer * 0.06;
+      const targetSlideYaw = p.driftDir !== 0 ? p.driftDir * 0.40 + p.steer * 0.16 : p.steer * 0.07;
       if (p.spinoutTimer > 0) {
         bodyGroup.rotation.y = p.spinoutTimer * 15;
+      } else if ((p.spinBoostTimer ?? 0) > 0) {
+        // Juicy MK8 360° Anti-Gravity Spin-Boost barrel spin!
+        const prog = 1 - Math.min(1, (p.spinBoostTimer ?? 0) / 0.55);
+        bodyGroup.rotation.y = prog * Math.PI * 2;
       } else if (p.trickTimer > 0) {
         bodyGroup.rotation.y = (1 - p.trickTimer / 0.55) * Math.PI * 2;
       } else {
-        bodyGroup.rotation.y = THREE.MathUtils.lerp(bodyGroup.rotation.y, targetSlideYaw, 0.22);
+        bodyGroup.rotation.y = THREE.MathUtils.lerp(bodyGroup.rotation.y, targetSlideYaw, 0.24);
       }
 
+      const roadBankRoll = -(p.bankAngle ?? 0);
       const targetRoll = p.isGliding
         ? -p.steer * 0.34
-        : -(p.steer * 0.11 + p.driftDir * 0.13);
-      bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, targetRoll, 0.2);
+        : roadBankRoll - (p.steer * 0.13 + p.driftDir * 0.16);
+      bodyGroup.rotation.z = THREE.MathUtils.lerp(bodyGroup.rotation.z, targetRoll, 0.22);
 
+      const suspPitch = p.accelPitch ?? 0;
       const targetPitch = p.isWheelie
         ? -0.34
         : p.isGliding
           ? -(p.glidePitch ?? 0) * 0.28
           : p.trickTimer > 0
             ? -0.35 * Math.sin((p.trickTimer / 0.55) * Math.PI)
-            : p.slopePitch;
-      bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, 0.2);
+            : p.slopePitch + suspPitch;
+      bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, targetPitch, 0.22);
 
       // Animate Hang-Glider smooth deploy/retract + flutter!
       const gliderTarget = p.isGliding ? 1 : 0;
